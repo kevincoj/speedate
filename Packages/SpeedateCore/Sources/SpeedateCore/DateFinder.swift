@@ -2,7 +2,7 @@ import Foundation
 
 /// One date found in text.
 public struct DateHit: Equatable, Sendable {
-    /// Where the date phrase sits in the original text (several if fragments were merged).
+    /// Where the date and time phrases sit in the text (removed from the title).
     public var ranges: [NSRange]
     public var start: Date
     /// Length of an explicit range like "3-4pm"; 0 when none was given.
@@ -12,101 +12,336 @@ public struct DateHit: Equatable, Sendable {
     public var confidence: Confidence
 }
 
-/// Finds dates with Apple's built-in date detector, then corrects its known quirks.
+/// Finds dates and times with Speedate's own rules, resolved against a "now" that callers pass in.
+///
+/// Relative phrases ("tomorrow", "thurs", "in 2 days") are resolved here rather than by Apple's
+/// date detector, because the detector always uses the real clock and can't be tested against a fixed
+/// "now". The detector is kept only as a fallback for unusual absolute date formats, which don't depend on "now".
 public final class DateFinder {
     private let detector: NSDataDetector
-    private static let weekdayBefore = Patterns.regex(#"\b(\#(Patterns.weekdayNames))\.?,?\s+$"#)
 
     public init() {
         detector = try! NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue)
     }
 
-    public func find(in text: String, now: Date = Date(), calendar: Calendar = .current) -> [DateHit] {
-        // Hide deadline words so "due Thu 11:59pm" is read as a point in time, not "from now until Thu".
-        let masked = text.blanking(Patterns.deadlineMask.allMatches(in: text).map(\.range))
-        let ns = text as NSString
+    // MARK: Pieces found in the text
 
-        var hits: [DateHit] = []
-        for m in detector.matches(in: masked, options: [], range: NSRange(location: 0, length: ns.length)) {
-            guard var date = m.date else { continue }
-            let full = ns.substring(with: m.range)
-            var range = m.range
-
-            // "dinner fri 7pm": keep "dinner" for the title, but still let it imply a time.
-            if let meal = Patterns.leadingMeal.firstMatch(in: full) {
-                range = NSRange(location: range.location + meal.range.length, length: range.length - meal.range.length)
-            }
-            let phrase = ns.substring(with: range)
-
-            let hasTime = Patterns.time.matches(in: full)
-            var hasDay = Patterns.day.matches(in: phrase)
-
-            // "sun 2pm": the detector skips some weekday abbreviations right before a time.
-            if hasTime && !hasDay,
-               let wd = Self.weekdayBefore.firstMatch(in: ns.substring(to: range.location)),
-               let named = Patterns.weekdayNumber(ns.substring(to: range.location).substring(wd.range(at: 1))) {
-                let tc = calendar.dateComponents([.hour, .minute], from: date)
-                var target = DateComponents()
-                target.weekday = named
-                target.hour = tc.hour
-                target.minute = tc.minute
-                if let next = calendar.nextDate(after: now.addingTimeInterval(-1), matching: target, matchingPolicy: .nextTime) {
-                    date = next
-                    range = NSRange(location: wd.range.location, length: NSMaxRange(range) - wd.range.location)
-                    hasDay = true
-                }
-            }
-            let hasMonthDay = Patterns.monthDay.matches(in: phrase)
-            let hasYear = Patterns.year.matches(in: phrase)
-            var confidence: Confidence = .confident
-
-            if !hasTime {
-                date = calendar.startOfDay(for: date)
-            }
-            if hasTime && !hasDay {
-                // A bare time ("3pm") means the next time it comes around, which is an assumption.
-                confidence = .guess
-                if date < now, let next = calendar.date(byAdding: .day, value: 1, to: date) {
-                    date = next
-                }
-            }
-            if hasMonthDay && !hasYear && date < calendar.startOfDay(for: now),
-               let next = calendar.date(byAdding: .year, value: 1, to: date) {
-                // No year given: the next time that date comes around.
-                date = next
-            }
-            if hasMonthDay, let wd = Patterns.weekday.firstMatch(in: phrase),
-               let named = Patterns.weekdayNumber(phrase.substring(wd.range)),
-               named != calendar.component(.weekday, from: date) {
-                // "Saturday, Dec 6" but Dec 6 is a Sunday: keep the date, flag it for checking.
-                confidence = .guess
-            }
-
-            hits.append(DateHit(ranges: [range], start: date, duration: max(0, m.duration),
-                                hasTime: hasTime, hasDay: hasDay, confidence: confidence))
-        }
-        return Self.mergeFragments(hits, calendar: calendar)
+    enum DayKind: Equatable {
+        case absolute(year: Int?, month: Int, day: Int, namedWeekday: Int?)
+        case relative(days: Int)
+        case weekday(Int, next: Bool)
+        case nextWeek
     }
 
-    /// Joins a date-only match with a time-only match ("Saturday, Dec 6" … "from 12–3pm").
-    static func mergeFragments(_ hits: [DateHit], calendar: Calendar) -> [DateHit] {
-        var result = hits
-        var i = 0
-        while i < result.count {
-            let a = result[i]
-            if a.hasDay && !a.hasTime,
-               let j = result.indices.first(where: { $0 != i && result[$0].hasTime && !result[$0].hasDay }) {
-                let t = result[j]
-                let tc = calendar.dateComponents([.hour, .minute], from: t.start)
-                if let merged = calendar.date(bySettingHour: tc.hour ?? 0, minute: tc.minute ?? 0, second: 0, of: a.start) {
-                    result[i] = DateHit(ranges: a.ranges + t.ranges, start: merged, duration: t.duration,
-                                        hasTime: true, hasDay: true, confidence: a.confidence)
-                    result.remove(at: j)
-                    if j < i { i -= 1 }
-                }
-            }
-            i += 1
+    struct DayMatch {
+        var range: NSRange
+        var kind: DayKind
+        /// "tonight" is a day with a built-in (vague) time.
+        var impliedTime: TimeMatch?
+    }
+
+    struct TimeMatch {
+        var range: NSRange
+        var hour: Int
+        var minute: Int
+        var end: (hour: Int, minute: Int)?
+        var confidence: Confidence
+        var vague: Bool
+        /// Vague words that are part of the title ("lunch") stay in it; "morning" etc. are removed.
+        var removeFromTitle: Bool
+    }
+
+    // MARK: Patterns
+
+    private static let wd = Patterns.weekdayNames
+    private static let mon = Patterns.monthNames
+    private static let numberWords = "a|an|one|two|three|four|five|six|seven|eight|nine|ten"
+    private static let meridiem = #"(a\.?m\.?|p\.?m\.?)"#
+
+    private static let dayAfterTomorrow = Patterns.regex(#"\b(?:the\s+)?day\s+after\s+tomorrow\b"#)
+    private static let iso = Patterns.regex(#"\b(\d{4})-(\d{1,2})-(\d{1,2})\b"#)
+    private static let numeric = Patterns.regex(#"(?:\b(\#(wd))\.?,?\s+)?(?<![\d/.:])\b(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?(?![\d/])"#)
+    private static let monthFirst = Patterns.regex(#"(?:\b(\#(wd))\.?,?\s+)?\b(\#(mon))\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+((?:19|20)\d{2})\b)?"#)
+    private static let dayFirst = Patterns.regex(#"(?:\b(\#(wd))\.?,?\s+)?\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(\#(mon))\b\.?(?:,?\s+((?:19|20)\d{2})\b)?"#)
+    private static let nextWeek = Patterns.regex(#"\bnext\s+week\b"#)
+    private static let inN = Patterns.regex(#"\bin\s+(\d{1,2}|\#(numberWords))\s+(days?|weeks?)\b"#)
+    private static let relativeWord = Patterns.regex(#"\b(today|tonight|tomorrow|yesterday)\b"#)
+    private static let weekday = Patterns.regex(#"\b(?:(this|next|coming)\s+)?(\#(wd))\b\.?"#)
+
+    private static let timeRange = Patterns.regex(
+        #"(?<![\d/:.-])\b(\d{1,2})(?::(\d{2}))?\s*\#(meridiem)?\s*(?:-|–|—|\bto\b|\buntil\b|\btill\b)\s*(\d{1,2})(?::(\d{2}))?\s*\#(meridiem)?(?![a-z\d])"#
+    )
+    private static let timeWithMeridiem = Patterns.regex(#"(?<![\d/:.])\b(\d{1,2})(?::(\d{2}))?\s*\#(meridiem)(?![a-z])"#)
+    private static let timeWithColon = Patterns.regex(#"(?<![\d/:.])\b(\d{1,2}):(\d{2})\b"#)
+    private static let noonMidnight = Patterns.regex(#"\b(?:at\s+)?(noon|midnight)\b"#)
+    private static let atBareHour = Patterns.regex(#"\bat\s+(\d{1,2})\b(?![:/\d]|\s*(?:a\.?m|p\.?m|st\b|nd\b|rd\b|th\b|%))"#)
+    private static let vagueWords: [(String, Int, Bool)] = [
+        ("morning", 9, true), ("afternoon", 14, true), ("evening", 18, true),
+        ("breakfast", 9, false), ("brunch", 11, false), ("lunch", 12, false), ("dinner", 19, false), ("supper", 19, false),
+    ]
+    private static let vague = Patterns.regex(#"\b(morning|afternoon|evening|breakfast|brunch|lunch|dinner|supper)\b"#)
+
+    // MARK: Finding
+
+    public func find(in text: String, now: Date = Date(), calendar: Calendar = .current) -> [DateHit] {
+        let days = Self.findDays(in: text)
+        let dayRanges = days.map(\.range)
+        let (times, vagueTimes) = Self.findTimes(in: text, avoiding: dayRanges)
+
+        var hits = pair(days: days, times: times, vague: vagueTimes, now: now, calendar: calendar)
+        if hits.isEmpty {
+            hits = detectorFallback(in: text, calendar: calendar, now: now)
         }
-        return result
+        return hits
+    }
+
+    static func findDays(in text: String) -> [DayMatch] {
+        var found: [DayMatch] = []
+        func free(_ r: NSRange) -> Bool { !found.contains { NSIntersectionRange($0.range, r).length > 0 } }
+        func int(_ m: NSTextCheckingResult, _ i: Int) -> Int? {
+            m.range(at: i).location == NSNotFound ? nil : Int(text.substring(m.range(at: i)))
+        }
+        func weekdayGroup(_ m: NSTextCheckingResult, _ i: Int) -> Int? {
+            m.range(at: i).location == NSNotFound ? nil : Patterns.weekdayNumber(text.substring(m.range(at: i)))
+        }
+
+        for m in dayAfterTomorrow.allMatches(in: text) where free(m.range) {
+            found.append(DayMatch(range: m.range, kind: .relative(days: 2)))
+        }
+        for m in iso.allMatches(in: text) where free(m.range) {
+            if let y = int(m, 1), let mo = int(m, 2), let d = int(m, 3) {
+                found.append(DayMatch(range: m.range, kind: .absolute(year: y, month: mo, day: d, namedWeekday: nil)))
+            }
+        }
+        for m in numeric.allMatches(in: text) where free(m.range) {
+            guard let mo = int(m, 2), let d = int(m, 3), (1...12).contains(mo), (1...31).contains(d) else { continue }
+            var y = int(m, 4)
+            if let yy = y, yy < 100 { y = 2000 + yy }
+            found.append(DayMatch(range: m.range, kind: .absolute(year: y, month: mo, day: d, namedWeekday: weekdayGroup(m, 1))))
+        }
+        // Month-first before day-first, so "midterm 2 dec 8" reads as Dec 8 (the "2" stays in the title).
+        for m in monthFirst.allMatches(in: text) where free(m.range) {
+            guard let mo = Patterns.monthNumber(text.substring(m.range(at: 2))), let d = int(m, 3), (1...31).contains(d) else { continue }
+            found.append(DayMatch(range: m.range, kind: .absolute(year: int(m, 4), month: mo, day: d, namedWeekday: weekdayGroup(m, 1))))
+        }
+        for m in dayFirst.allMatches(in: text) where free(m.range) {
+            guard let mo = Patterns.monthNumber(text.substring(m.range(at: 3))), let d = int(m, 2), (1...31).contains(d) else { continue }
+            found.append(DayMatch(range: m.range, kind: .absolute(year: int(m, 4), month: mo, day: d, namedWeekday: weekdayGroup(m, 1))))
+        }
+        for m in nextWeek.allMatches(in: text) where free(m.range) {
+            found.append(DayMatch(range: m.range, kind: .nextWeek))
+        }
+        for m in inN.allMatches(in: text) where free(m.range) {
+            let raw = text.substring(m.range(at: 1)).lowercased()
+            let n = Int(raw) ?? ["a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+                                 "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10][raw] ?? 1
+            let unit = text.substring(m.range(at: 2)).lowercased()
+            found.append(DayMatch(range: m.range, kind: .relative(days: unit.hasPrefix("week") ? n * 7 : n)))
+        }
+        for m in relativeWord.allMatches(in: text) where free(m.range) {
+            switch text.substring(m.range(at: 1)).lowercased() {
+            case "today": found.append(DayMatch(range: m.range, kind: .relative(days: 0)))
+            case "tomorrow": found.append(DayMatch(range: m.range, kind: .relative(days: 1)))
+            case "yesterday": found.append(DayMatch(range: m.range, kind: .relative(days: -1)))
+            default:  // tonight
+                let t = TimeMatch(range: m.range, hour: 19, minute: 0, end: nil, confidence: .guess, vague: true, removeFromTitle: true)
+                found.append(DayMatch(range: m.range, kind: .relative(days: 0), impliedTime: t))
+            }
+        }
+        for m in weekday.allMatches(in: text) where free(m.range) {
+            guard let n = weekdayGroup(m, 2) else { continue }
+            let isNext = m.range(at: 1).location != NSNotFound && text.substring(m.range(at: 1)).lowercased() == "next"
+            found.append(DayMatch(range: m.range, kind: .weekday(n, next: isNext)))
+        }
+        return found.sorted { $0.range.location < $1.range.location }
+    }
+
+    static func findTimes(in text: String, avoiding taken: [NSRange]) -> (explicit: [TimeMatch], vague: [TimeMatch]) {
+        var found: [TimeMatch] = []
+        var used = taken
+        func free(_ r: NSRange) -> Bool { !used.contains { NSIntersectionRange($0, r).length > 0 } }
+        func int(_ m: NSTextCheckingResult, _ i: Int) -> Int? {
+            m.range(at: i).location == NSNotFound ? nil : Int(text.substring(m.range(at: i)))
+        }
+        func mer(_ m: NSTextCheckingResult, _ i: Int) -> Bool? {  // true = pm
+            m.range(at: i).location == NSNotFound ? nil : text.substring(m.range(at: i)).lowercased().hasPrefix("p")
+        }
+        func add(_ t: TimeMatch) { found.append(t); used.append(t.range) }
+
+        for m in timeRange.allMatches(in: text) where free(m.range) {
+            guard let h1 = int(m, 1), let h2 = int(m, 4) else { continue }
+            let m1 = int(m, 2) ?? 0, m2 = int(m, 5) ?? 0
+            let p1 = mer(m, 3), p2 = mer(m, 6)
+            // Needs am/pm or a colon somewhere, so "pages 40-50" or "3-2" aren't read as times.
+            guard p1 != nil || p2 != nil || m.range(at: 2).location != NSNotFound || m.range(at: 5).location != NSNotFound,
+                  h1 <= 23, h2 <= 23, m1 < 60, m2 < 60 else { continue }
+            let (end, endSure) = p2.map { (to24(h2, pm: $0), true) } ?? ambiguous(h2)
+            let start: Int
+            var sure = endSure
+            if let p1 {
+                start = to24(h1, pm: p1)
+            } else if let p2 {
+                // "3-4pm" → both pm; "11-1pm" → 11am, since 11pm would be after the end.
+                let same = to24(h1, pm: p2)
+                start = (same * 60 + m1 <= end * 60 + m2) ? same : to24(h1, pm: !p2)
+            } else {
+                let (h, s) = ambiguous(h1)
+                start = h
+                sure = sure && s
+            }
+            add(TimeMatch(range: m.range, hour: start, minute: m1, end: (end, m2), confidence: sure ? .confident : .guess, vague: false, removeFromTitle: true))
+        }
+        for m in timeWithMeridiem.allMatches(in: text) where free(m.range) {
+            guard let h = int(m, 1), (1...12).contains(h), let pm = mer(m, 3) else { continue }
+            add(TimeMatch(range: m.range, hour: to24(h, pm: pm), minute: int(m, 2) ?? 0, end: nil, confidence: .confident, vague: false, removeFromTitle: true))
+        }
+        for m in timeWithColon.allMatches(in: text) where free(m.range) {
+            guard let h = int(m, 1), let mi = int(m, 2), h <= 23, mi < 60 else { continue }
+            let (hour, sure) = ambiguous(h)
+            add(TimeMatch(range: m.range, hour: hour, minute: mi, end: nil, confidence: sure ? .confident : .guess, vague: false, removeFromTitle: true))
+        }
+        for m in noonMidnight.allMatches(in: text) where free(m.range) {
+            let noon = text.substring(m.range(at: 1)).lowercased() == "noon"
+            add(TimeMatch(range: m.range, hour: noon ? 12 : 23, minute: noon ? 0 : 59, end: nil, confidence: .confident, vague: false, removeFromTitle: true))
+        }
+        for m in atBareHour.allMatches(in: text) where free(m.range) {
+            guard let h = int(m, 1), (1...12).contains(h) else { continue }
+            add(TimeMatch(range: m.range, hour: ambiguous(h).0, minute: 0, end: nil, confidence: .guess, vague: false, removeFromTitle: true))
+        }
+
+        var vagueFound: [TimeMatch] = []
+        for m in vague.allMatches(in: text) where free(m.range) {
+            let word = text.substring(m.range(at: 1)).lowercased()
+            guard let (_, hour, remove) = vagueWords.first(where: { $0.0 == word }) else { continue }
+            vagueFound.append(TimeMatch(range: m.range, hour: hour, minute: 0, end: nil, confidence: .guess, vague: true, removeFromTitle: remove))
+        }
+        return (found.sorted { $0.range.location < $1.range.location }, vagueFound)
+    }
+
+    private static func to24(_ h: Int, pm: Bool) -> Int {
+        if h > 12 { return h }
+        return pm ? (h == 12 ? 12 : h + 12) : (h == 12 ? 0 : h)
+    }
+
+    /// An hour with no am/pm: 13–23 and 0 are 24-hour times; 1–7 and 12 read as afternoon/evening, 8–11 as morning (a guess).
+    private static func ambiguous(_ h: Int) -> (Int, Bool) {
+        switch h {
+        case 0, 13...23: return (h, true)
+        case 12: return (12, false)
+        case 1...7: return (h + 12, false)
+        default: return (h, false)
+        }
+    }
+
+    // MARK: Putting days and times together
+
+    private func pair(days: [DayMatch], times: [TimeMatch], vague: [TimeMatch], now: Date, calendar: Calendar) -> [DateHit] {
+        var unused = times
+        var hits: [DateHit] = []
+
+        for (i, day) in days.enumerated() {
+            let nextDayStart = i + 1 < days.count ? days[i + 1].range.location : Int.max
+            let prevDayEnd = i > 0 ? NSMaxRange(days[i - 1].range) : 0
+            // The time that follows this day (before the next day), else one just before it.
+            var time: TimeMatch?
+            if let j = unused.firstIndex(where: { $0.range.location >= NSMaxRange(day.range) && $0.range.location < nextDayStart })
+                ?? unused.lastIndex(where: { NSMaxRange($0.range) <= day.range.location && $0.range.location >= prevDayEnd }) {
+                time = unused.remove(at: j)
+            }
+            if time == nil { time = day.impliedTime ?? (i == 0 ? vague.first : nil) }
+
+            guard let (date, dayConfidence) = resolve(day.kind, time: time, now: now, calendar: calendar) else { continue }
+            hits.append(makeHit(day: date, dayRange: day.range, dayConfidence: dayConfidence, time: time, calendar: calendar))
+        }
+
+        // Times with no day: the next time that clock time comes around, as a guess.
+        for t in unused {
+            let today = calendar.startOfDay(for: now)
+            var hit = makeHit(day: today, dayRange: nil, dayConfidence: .guess, time: t, calendar: calendar)
+            if hit.start < now, let next = calendar.date(byAdding: .day, value: 1, to: hit.start) {
+                hit.start = next
+            }
+            hit.hasDay = false
+            hits.append(hit)
+        }
+        return hits.sorted { $0.ranges[0].location < $1.ranges[0].location }
+    }
+
+    private func makeHit(day: Date, dayRange: NSRange?, dayConfidence: Confidence, time: TimeMatch?, calendar: Calendar) -> DateHit {
+        var ranges = dayRange.map { [$0] } ?? []
+        guard let time else {
+            return DateHit(ranges: ranges, start: day, duration: 0, hasTime: false, hasDay: true, confidence: dayConfidence)
+        }
+        if time.removeFromTitle, time.range != dayRange { ranges.append(time.range) }
+        let start = calendar.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: day) ?? day
+        var duration: TimeInterval = 0
+        if let end = time.end, var endDate = calendar.date(bySettingHour: end.hour, minute: end.minute, second: 0, of: day) {
+            if endDate <= start { endDate = calendar.date(byAdding: .day, value: 1, to: endDate) ?? endDate }  // "9pm-1am"
+            duration = endDate.timeIntervalSince(start)
+        }
+        let confidence: Confidence = (dayConfidence == .guess || time.confidence == .guess) ? .guess : .confident
+        return DateHit(ranges: ranges.isEmpty ? [time.range] : ranges, start: start, duration: duration,
+                       hasTime: true, hasDay: true, confidence: confidence)
+    }
+
+    /// Turns a day phrase into a calendar day relative to `now`.
+    private func resolve(_ kind: DayKind, time: TimeMatch?, now: Date, calendar: Calendar) -> (Date, Confidence)? {
+        let today = calendar.startOfDay(for: now)
+        let todayWeekday = calendar.component(.weekday, from: now)
+        func add(_ days: Int) -> Date { calendar.date(byAdding: .day, value: days, to: today)! }
+        // Weeks run Monday–Sunday: index 0 = Monday … 6 = Sunday.
+        func mondayIndex(_ weekday: Int) -> Int { (weekday + 5) % 7 }
+
+        switch kind {
+        case .relative(let days):
+            return (add(days), .confident)
+
+        case .nextWeek:
+            return (add(7 - mondayIndex(todayWeekday)), .guess)
+
+        case .weekday(let w, let isNext):
+            if isNext {
+                // "next friday" = the Friday of next week.
+                return (add(7 - mondayIndex(todayWeekday) + mondayIndex(w)), .guess)
+            }
+            var delta = (w - todayWeekday + 7) % 7
+            if delta == 0, let time, let at = calendar.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: today), at < now {
+                delta = 7  // "mon 4pm" said on Monday evening → next Monday
+            }
+            return (add(delta), .confident)
+
+        case .absolute(let year, let month, let day, let named):
+            var c = DateComponents(year: year ?? calendar.component(.year, from: now), month: month, day: day)
+            guard var date = calendar.date(from: c), calendar.component(.day, from: date) == day else { return nil }
+            if year == nil && date < today {
+                // No year given: the next time that date comes around.
+                c.year! += 1
+                date = calendar.date(from: c) ?? date
+            }
+            // "Saturday, Dec 6" when Dec 6 is a Sunday: keep the date, flag it for checking.
+            let mismatch = named.map { $0 != calendar.component(.weekday, from: date) } ?? false
+            return (date, mismatch ? .guess : .confident)
+        }
+    }
+
+    /// Unusual absolute formats Apple's detector knows and the rules above don't ("December the 4th").
+    /// Only used when the phrase names a month or a numeric date, so it never depends on the real clock.
+    private func detectorFallback(in text: String, calendar: Calendar, now: Date) -> [DateHit] {
+        let masked = text.blanking(Patterns.deadlineMask.allMatches(in: text).map(\.range))
+        let system = Calendar.current
+        return detector.matches(in: masked, options: [], range: NSRange(location: 0, length: (text as NSString).length)).compactMap { m in
+            let phrase = text.substring(m.range)
+            guard let date = m.date, Patterns.monthDay.matches(in: phrase) else { return nil }
+            let c = system.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+            let hasYear = Patterns.year.matches(in: phrase)
+            guard let month = c.month, let day = c.day,
+                  let (start, conf) = resolve(.absolute(year: hasYear ? c.year : nil, month: month, day: day, namedWeekday: nil),
+                                              time: nil, now: now, calendar: calendar) else { return nil }
+            if Patterns.explicitTime.matches(in: phrase), let h = c.hour, let mi = c.minute,
+               let timed = calendar.date(bySettingHour: h, minute: mi, second: 0, of: start) {
+                return DateHit(ranges: [m.range], start: timed, duration: max(0, m.duration), hasTime: true, hasDay: true, confidence: conf)
+            }
+            return DateHit(ranges: [m.range], start: start, duration: 0, hasTime: false, hasDay: true, confidence: conf)
+        }
     }
 }

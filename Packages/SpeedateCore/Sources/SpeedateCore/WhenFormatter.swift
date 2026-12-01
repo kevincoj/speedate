@@ -13,6 +13,10 @@ public enum WhenFormatter {
         if when.isDeadline {
             return "Due \(day), \(time(when.end, calendar: calendar))"
         }
+        if !calendar.isDate(when.start, inSameDayAs: when.end), when.end.timeIntervalSince(when.start) < 24 * 3600 {
+            // Overnight ("9:00 PM–1:00 AM"): reads back as ending the next day.
+            return "\(day), \(time(when.start, calendar: calendar))–\(time(when.end, calendar: calendar))"
+        }
         if !calendar.isDate(when.start, inSameDayAs: when.end) {
             return "\(day), \(time(when.start, calendar: calendar)) – \(dayString(when.end, now: now, calendar: calendar)), \(time(when.end, calendar: calendar))"
         }

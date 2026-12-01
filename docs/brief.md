@@ -66,6 +66,9 @@ Not runnable yet: signing still needs the Personal Team set (see Where we left o
 ## Decisions (and why)
 - Native Swift app instead of the kit's default single page/script: needs global hotkeys, screen capture and on-device text recognition across all apps. (2026-11-30)
 - No AI in v1: rules plus Apple's built-in date detection are fast, free and private. The confirmation popup covers the gaps. (2026-11-30)
+- Dates are now worked out by Speedate's own rules, with Apple's date detector only as a backup for unusual fixed-date formats. Why: the detector can't be told what "now" is, so results drifted day to day and couldn't be tested against a fixed table. Same speed and privacy. (2026-11-30)
+- Mass testing: a phrase table (`tests/parser-cases.txt`) with a fixed "now" (Mon Nov 30 2026, 9 PM); `scripts/check.sh` runs everything and prints expected vs. got. Every reported bug is added there first. (2026-11-30)
+- A place written after the time without "at" counts only if it ends in a place word (Hall, Ballroom…) or is "building room" ("ms 6229"); text starting with with/for/about/to/re stays in the title. "building + short room" without a place word is shown as a guess. (2026-11-30)
 - Google Calendar is the main backend, with Apple Calendar supported, behind one shared calendar interface. (2026-11-30)
 - Fill confident fields, pre-select guesses, leave unknowns blank, so a correct guess costs nothing and a wrong one is fixed by typing. (2026-11-30)
 - Milestone 1 saves to the Google calendar "Speedate" through the Mac Calendar app (Google account added there). Direct Google sign-in stays in milestone 2. (2026-11-30)
@@ -75,6 +78,8 @@ Not runnable yet: signing still needs the Personal Team set (see Where we left o
 - Positioning: free, on-device, student-focused, keyboard-first Mac tool. iPhone/Android/Gmail already have AI "add to calendar" features; the Mac is where built-in options are weakest. Live Text was tried and didn't work well for this. (2026-11-30)
 
 ## Known limits
+- "tn" means tonight only when nothing else in the text names a day.
+- Open rule decisions (shown in the table's open section): time already passed today, "tonight" after 7pm, "next friday", bare hour ("tmr 7"), past dates rolling to next year, "mwf", end before start, the same day named twice.
 - Quick-add: a weekday written as a single letter ("M 3-4pm") isn't understood.
 - Quick-add: "Saturday, Dec 6" when Dec 6 is a Sunday keeps Dec 6 and shows the date as a guess (italic) to check.
 - Rooms: a building with a 3-digit room is only recognized after "in"/"at" ("in Royce 190"), so course codes like "CS 161" aren't taken for places.
@@ -85,7 +90,7 @@ Not runnable yet: signing still needs the Personal Team set (see Where we left o
 
 ## Where we left off
 2026-11-30:
-- Done: brief, spec and project set up; the quick-add parsing engine is built and passes all 28 checks (office hours, PS6 deadline, BBQ paragraph, ranges, all-day, year roll-over, locations, edit-the-When-field round trips).
-- Written but not yet run: the menu bar app, the ⌃⌥⌘A hotkey, the quick-add popup, and saving to the "Speedate" calendar. It compiles cleanly (checked with a build that skips signing).
-- Open: signing. Xcode hasn't created a signing certificate yet, and the Personal Team's ID isn't known. Next session: open the project in Xcode once, pick the Personal Team under Signing & Capabilities (or give Claude the Team ID for `Config/Signing.xcconfig`), then build, run and try milestone 1 end to end.
-- Then: acceptance check of milestone 1, mark it done, start milestone 2 (Google sign-in).
+- Milestone 1 built, signed and running. Owner hand-tested: core works. Their 5 fixes are done (building before place word, 1–4 digit rooms, place after the time without "at", shorthand, no fake noon). A review then found the place-after-time rule too broad; tightened and covered by the table.
+- New: own date rules + phrase table with fixed "now"; `scripts/check.sh` passes (48 unit tests, 38/38 strict phrases).
+- Open: owner to decide rules for the 11 open phrases; then re-test in the app, run the acceptance check, and mark milestone 1 done.
+- Then: milestone 2 (Google sign-in).

@@ -22,6 +22,9 @@ At the start of every session, read `docs/brief.md`: what this is, the standing 
 - Save evidence (screenshots, outputs) in `evidence/` inside this folder, which is git-ignored.
 - If I change my mind mid-way, stop, tell me where things stand, and re-plan with me.
 
+## Parser bugs
+- Whenever I report a parsing bug, first add the phrase with its expected result to `tests/parser-cases.txt` (strict section), see it fail, then fix it. Same for bugs a review finds.
+
 ## Before saying "done"
 - Run the checks and try the actual thing (open it, run it, screenshot it). Show me evidence, not "should work".
 - Re-check every standing rule against the final version.
@@ -31,8 +34,9 @@ At the start of every session, read `docs/brief.md`: what this is, the standing 
 
 ## Technical notes
 - Layout: `Speedate.xcodeproj` (app, menu bar only) + `Speedate/` (app code, auto-synced folder) + `Packages/SpeedateCore` (parsing rules, no UI) + `Config/` (signing xcconfig, entitlements).
-- Checks: `cd Packages/SpeedateCore && swift test` (parsing). App build: `xcodebuild -project Speedate.xcodeproj -scheme Speedate -derivedDataPath build/DerivedData build`.
+- Checks: `scripts/check.sh` runs everything (unit tests + the phrase table `tests/parser-cases.txt`, printed as expected vs. got, with "now" fixed at Mon Nov 30 2026 9:00 PM Los Angeles). `swift run parsecheck` in `Packages/SpeedateCore` prints just the table. App build: `xcodebuild -project Speedate.xcodeproj -scheme Speedate -derivedDataPath build/DerivedData build`.
 - Signing: automatic, Personal Team `BQJPF9CQ5Y` set on the target in Xcode, fixed bundle ID `dev.speedate.Speedate`. Keep these stable or macOS re-asks for permissions. Hardened runtime is on, so calendar access needs the `personal-information.calendars` entitlement.
-- Apple's date detector quirks (handled in `DateFinder`): it reads "due Fri" as a span from now, so deadline words are blanked before detection; date-only results come back at noon; it can't take a reference date, so tests use the real clock and check shape, not fixed dates; it skips "sun"/some abbreviations before a time.
+- Dates are resolved by Speedate's own rules in `DateFinder` (weekdays, today/tomorrow, in N days, next week, month/numeric dates, times, ranges), always against the `now` passed in. Apple's date detector can't take a reference date (always the real clock), so it's only a fallback for odd absolute formats. Its quirks if it's ever used more: reads "due Fri" as a span from now, defaults date-only to noon, misses "next week" and "sun 2pm".
+- Older XCTest files use the real clock and check shape; new cases belong in the phrase table instead.
 - Swift language mode 5 for the app and package (avoids strict-concurrency churn).
 - Never commit Google OAuth client secrets or tokens.

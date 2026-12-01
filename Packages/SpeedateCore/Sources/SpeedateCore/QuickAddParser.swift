@@ -14,8 +14,9 @@ public final class QuickAddParser {
 
     public func parse(_ text: String, now: Date = Date(), calendar: Calendar = .current) -> EventDraft {
         var draft = EventDraft()
-        let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !input.isEmpty else { return draft }
+        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty else { return draft }
+        let input = Shorthand.expand(typed)
 
         let hits = finder.find(in: input, now: now, calendar: calendar)
         let isDeadline = Patterns.deadline.matches(in: input)
@@ -23,10 +24,15 @@ public final class QuickAddParser {
 
         // Whatever isn't the date, the deadline words or the place is the title.
         var rest = input.blanking((hits.first?.ranges ?? []) + Patterns.deadline.allMatches(in: input).map(\.range))
-        if let place = LocationFinder.find(in: rest) {
-            draft.location = place.value
-            draft.locationConfidence = place.confidence
-            rest = rest.blanking([place.range])
+        let dateEnd = hits.first?.ranges.map(NSMaxRange).max()
+        if let place = LocationFinder.find(in: rest, afterDate: dateEnd) {
+            let without = rest.blanking([place.range])
+            // Never let the place swallow the whole title ("physics lab tues 2pm" is a title, not a place).
+            if !Self.cleanTitle(without).isEmpty {
+                draft.location = place.value
+                draft.locationConfidence = place.confidence
+                rest = without
+            }
         }
 
         draft.title = Self.cleanTitle(rest)
@@ -36,13 +42,13 @@ public final class QuickAddParser {
             draft.titleConfidence = isDeadline ? .confident : .guess
         }
 
-        draft.notes = Self.notes(for: input, now: now)
+        draft.notes = Self.notes(for: typed, now: now)  // exactly as typed
         return draft
     }
 
     /// Re-reads the popup's "When" field after the user edits it.
     public func parseWhen(_ text: String, now: Date = Date(), calendar: Calendar = .current) -> When? {
-        let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let input = Shorthand.expand(text.trimmingCharacters(in: .whitespacesAndNewlines))
         guard let hit = finder.find(in: input, now: now, calendar: calendar).first else { return nil }
         var when = Self.when(from: hit, isDeadline: Patterns.deadline.matches(in: input), calendar: calendar)
         when.confidence = .confident  // the user typed it
