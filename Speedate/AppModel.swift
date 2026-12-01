@@ -251,7 +251,7 @@ final class AppModel: ObservableObject, EventSending {
                     let why = settingsMessage ?? "No calendar you own was found."
                     settingsMessage = why + " Events still go to \(destinationName) until a Google calendar is chosen."
                     bubble.show(.failure, "Signed in, but couldn't load your Google calendars", detail: why, actions: [
-                        .init("Try again") { [weak self] in Task { await self?.finishGoogleSetup() } },
+                        tryGoogleSetupAgain,
                     ])
                     return
                 }
@@ -269,7 +269,7 @@ final class AppModel: ObservableObject, EventSending {
         if !alreadyLoaded {
             guard await refreshGoogleCalendars(selectDefault: true), !googleCalendarID.isEmpty else {
                 bubble.show(.failure, "Still couldn't load your Google calendars", detail: settingsMessage, actions: [
-                    .init("Try again") { [weak self] in Task { await self?.finishGoogleSetup() } },
+                    tryGoogleSetupAgain,
                 ])
                 return
             }
@@ -278,6 +278,10 @@ final class AppModel: ObservableObject, EventSending {
         settingsMessage = nil
         bubble.show(.success, "Signed in to Google", detail: googleEmail, actions: [], autoHide: 3)
         await outbox.retry(states: [.pending, .waitingForSignIn], using: self)
+    }
+
+    private var tryGoogleSetupAgain: BubbleController.Action {
+        .init("Try again") { [weak self] in Task { await self?.finishGoogleSetup() } }
     }
 
     func cancelSignIn() { auth.cancelSignIn() }

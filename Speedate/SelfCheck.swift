@@ -110,7 +110,7 @@ enum SelfCheck {
         draft.title = "Self-check (never sent)"
         let original = OutboxItem(draft: draft, sourceText: "self-check",
                                   destination: Destination(provider: .google, calendarID: "", calendarName: "Speedate"))
-        try? model.outbox.add(original)
+        _ = try? model.outbox.add(original)
 
         model.edit(original)
         check(model.outbox.item(original.id) != nil, "Edit: the event stays queued while you edit it")
