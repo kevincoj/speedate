@@ -1,0 +1,272 @@
+import AppKit
+import SpeedateCore
+
+/// A floating panel that takes keyboard focus without pulling other apps out of the foreground.
+final class QuickAddPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+/// The Spotlight-style quick-add box: type an event, see the parsed fields live, Enter to add.
+final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
+    private enum Field { case title, when, location }
+
+    private let parser: QuickAddParser
+    private let onSubmit: (EventDraft, String) -> Void
+
+    private let panel: QuickAddPanel
+    private let query = NSTextField()
+    private let titleField = NSTextField()
+    private let whenField = NSTextField()
+    private let locationField = NSTextField()
+    private let calendarLabel = NSTextField(labelWithString: "")
+    private let hint = NSTextField(labelWithString: "Tab to edit · Esc to cancel · ⏎ to add")
+    private let message = NSTextField(labelWithString: "")
+
+    private var draft = EventDraft()
+    /// Fields the user has typed into; live parsing no longer overwrites them.
+    private var edited: Set<Field> = []
+    private var shownAt: CFAbsoluteTime = 0
+
+    init(parser: QuickAddParser, calendarName: String, onSubmit: @escaping (EventDraft, String) -> Void) {
+        self.parser = parser
+        self.onSubmit = onSubmit
+        panel = QuickAddPanel(contentRect: NSRect(x: 0, y: 0, width: 640, height: 10),
+                              styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        super.init()
+        calendarLabel.stringValue = calendarName
+        buildPanel()
+    }
+
+    // MARK: Showing and hiding
+
+    func show(prefill: String? = nil, draft restored: EventDraft? = nil) {
+        shownAt = CFAbsoluteTimeGetCurrent()
+        query.stringValue = prefill ?? ""
+        edited = []
+        message.stringValue = ""
+        if let restored {
+            draft = restored
+            edited = [.title, .when, .location]
+            render(force: true)
+        } else {
+            reparse()
+        }
+
+        let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
+        if let visible = screen?.visibleFrame {
+            panel.layoutIfNeeded()
+            let size = panel.frame.size
+            panel.setFrameOrigin(NSPoint(x: visible.midX - size.width / 2, y: visible.minY + visible.height * 0.68 - size.height / 2))
+        }
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(query)
+        query.currentEditor()?.selectedRange = NSRange(location: query.stringValue.utf16.count, length: 0)
+
+        DispatchQueue.main.async { [shownAt] in
+            log.debug("Quick-add visible in \(Int((CFAbsoluteTimeGetCurrent() - shownAt) * 1000)) ms")
+        }
+    }
+
+    private func hide() {
+        panel.orderOut(nil)
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        // Clicking elsewhere cancels, like Spotlight. Nothing is added.
+        hide()
+    }
+
+    // MARK: Parsing and display
+
+    private func reparse() {
+        let parsed = parser.parse(query.stringValue)
+        if !edited.contains(.title) {
+            draft.title = parsed.title
+            draft.titleConfidence = parsed.titleConfidence
+        }
+        if !edited.contains(.when) {
+            draft.apply(parsed.when)
+        }
+        if !edited.contains(.location) {
+            draft.location = parsed.location
+            draft.locationConfidence = parsed.locationConfidence
+        }
+        draft.notes = parsed.notes
+        render(force: false)
+    }
+
+    private func render(force: Bool) {
+        if force || !edited.contains(.title) {
+            show(draft.title, confidence: draft.titleConfidence, in: titleField)
+        }
+        if force || !edited.contains(.when) {
+            show(WhenFormatter.string(for: draft.when), confidence: draft.dateConfidence, in: whenField)
+        }
+        if force || !edited.contains(.location) {
+            show(draft.location, confidence: draft.locationConfidence, in: locationField)
+        }
+    }
+
+    /// Confident = normal text, guess = italic (and selected when you Tab to it), unknown = empty with a placeholder.
+    private func show(_ text: String, confidence: Confidence, in field: NSTextField) {
+        field.stringValue = text
+        let size = NSFont.systemFontSize + 1
+        field.font = confidence == .guess
+            ? NSFontManager.shared.convert(.systemFont(ofSize: size), toHaveTrait: .italicFontMask)
+            : .systemFont(ofSize: size)
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        guard let field = obj.object as? NSTextField else { return }
+        message.stringValue = ""
+        switch field {
+        case query:
+            reparse()
+        case titleField:
+            edited.insert(.title)
+            draft.title = titleField.stringValue
+            draft.titleConfidence = draft.title.isEmpty ? .unknown : .confident
+        case whenField:
+            edited.insert(.when)
+            draft.apply(parser.parseWhen(whenField.stringValue))
+        case locationField:
+            edited.insert(.location)
+            draft.location = locationField.stringValue
+            draft.locationConfidence = draft.location.isEmpty ? .unknown : .confident
+        default:
+            break
+        }
+    }
+
+    // MARK: Keys
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)):
+            submit()
+            return true
+        case #selector(NSResponder.cancelOperation(_:)):
+            hide()
+            return true
+        case #selector(NSResponder.insertTab(_:)) where control === query:
+            // From the typing box, jump to the first field that needs checking: a guess or an empty one.
+            let fields: [(NSTextField, Confidence)] = [(titleField, draft.titleConfidence),
+                                                      (whenField, draft.dateConfidence),
+                                                      (locationField, draft.locationConfidence)]
+            let target = fields.first { $0.1 != .confident }?.0 ?? titleField
+            panel.makeFirstResponder(target)  // selects all its text, so typing replaces a guess
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func submit() {
+        guard draft.canSave else {
+            message.stringValue = edited.contains(.when) && !whenField.stringValue.isEmpty
+                ? "Couldn't read that date. Try “fri 3pm” or “Dec 4”."
+                : "Add a date to save, e.g. “fri 3pm”."
+            panel.makeFirstResponder(edited.contains(.when) ? whenField : query)
+            return
+        }
+        let text = query.stringValue
+        hide()
+        onSubmit(draft, text)  // saving happens in the background; the box is already gone
+    }
+
+    // MARK: Layout
+
+    private func buildPanel() {
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.isMovableByWindowBackground = true
+        panel.level = .floating
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.delegate = self
+        for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            panel.standardWindowButton(button)?.isHidden = true
+        }
+
+        let background = NSVisualEffectView()
+        background.material = .popover
+        background.state = .active
+        background.blendingMode = .behindWindow
+        panel.contentView = background
+
+        query.font = .systemFont(ofSize: 22)
+        query.placeholderString = "math 33a office hours thurs 3-4pm ms 6229"
+        query.isBordered = false
+        query.drawsBackground = false
+        query.focusRingType = .none
+        query.delegate = self
+        query.cell?.isScrollable = true
+        query.cell?.wraps = false
+
+        let divider = NSBox()
+        divider.boxType = .separator
+
+        for (field, placeholder) in [(titleField, "No title"), (whenField, "No date yet, e.g. “fri 3pm”"), (locationField, "No location")] {
+            field.placeholderString = placeholder
+            field.isBordered = false
+            field.drawsBackground = false
+            field.focusRingType = .default
+            field.font = .systemFont(ofSize: NSFont.systemFontSize + 1)
+            field.delegate = self
+            field.cell?.isScrollable = true
+            field.cell?.wraps = false
+        }
+        calendarLabel.textColor = .secondaryLabelColor
+        calendarLabel.font = .systemFont(ofSize: NSFont.systemFontSize + 1)
+
+        func label(_ s: String) -> NSTextField {
+            let l = NSTextField(labelWithString: s)
+            l.textColor = .secondaryLabelColor
+            l.alignment = .right
+            return l
+        }
+        let grid = NSGridView(views: [
+            [label("Title"), titleField],
+            [label("When"), whenField],
+            [label("Location"), locationField],
+            [label("Calendar"), calendarLabel],
+        ])
+        grid.rowSpacing = 8
+        grid.columnSpacing = 12
+        grid.column(at: 0).width = 64
+
+        message.textColor = .systemRed
+        hint.textColor = .tertiaryLabelColor
+        hint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        let footer = NSStackView(views: [message, NSView(), hint])
+        footer.orientation = .horizontal
+
+        let stack = NSStackView(views: [query, divider, grid, footer])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 12
+        stack.edgeInsets = NSEdgeInsets(top: 18, left: 20, bottom: 14, right: 20)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        background.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: background.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: background.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: background.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: background.bottomAnchor),
+            background.widthAnchor.constraint(equalToConstant: 640),
+            query.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40),
+            divider.widthAnchor.constraint(equalTo: query.widthAnchor),
+            grid.widthAnchor.constraint(equalTo: query.widthAnchor),
+            footer.widthAnchor.constraint(equalTo: query.widthAnchor),
+        ])
+
+        // Tab order: typing box → title → when → location → back to the typing box.
+        query.nextKeyView = titleField
+        titleField.nextKeyView = whenField
+        whenField.nextKeyView = locationField
+        locationField.nextKeyView = query
+    }
+}

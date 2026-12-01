@@ -55,10 +55,10 @@ Builder's detail lives in `docs/spec.md`.
 - The checks (including the extraction test set) must pass before anything is called done.
 
 ## How to run it
-To be filled in during milestone 1: how to build and launch, where the menu bar icon appears, and which permissions to approve on first run (Screen Recording for capture, Calendar access for Apple Calendar, Google sign-in in the browser).
+Not runnable yet: signing still needs the Personal Team set (see Where we left off). Once it is: open `Speedate.xcodeproj` in Xcode and press ⌘R. A calendar icon appears in the menu bar (no Dock icon). Press ⌃⌥⌘A for quick-add. The first save asks for Calendar access; approve it. Later milestones add Screen Recording (capture) and Google sign-in.
 
 ## Milestones
-1. **Quick-add works.** Menu bar app plus quick-add hotkey. Type an event, see the parsed fields in the popup, Enter saves to Apple Calendar. (Apple first because it needs no sign-in setup.) (planned)
+1. **Quick-add works.** Menu bar app plus quick-add hotkey. Type an event, see the parsed fields in the popup, Enter saves to Apple Calendar. (Apple first because it needs no sign-in setup.) (in progress: parsing done and checked; app written and compiles, not yet run)
 2. **Google Calendar.** Sign in with Google, choose a calendar, quick-add saves to Google Calendar in the background with an "Added ✓" notification and retry on failure. Settings lets me choose Apple or Google.
 3. **Screen capture.** Capture hotkey → drag → text read on-device → dates found → single-event popup or checklist → save. Includes the extraction rules in the spec.
 4. **Make it reliable.** Run the extraction test set (real screenshots: Canvas, syllabus table, flyer, prose paragraph, email with header dates, group chat), tune the rules, confirm the ~300ms target with timing logs, then polish.
@@ -68,13 +68,24 @@ To be filled in during milestone 1: how to build and launch, where the menu bar 
 - No AI in v1: rules plus Apple's built-in date detection are fast, free and private. The confirmation popup covers the gaps. (2026-11-30)
 - Google Calendar is the main backend, with Apple Calendar supported, behind one shared calendar interface. (2026-11-30)
 - Fill confident fields, pre-select guesses, leave unknowns blank, so a correct guess costs nothing and a wrong one is fixed by typing. (2026-11-30)
+- Milestone 1 saves to the Google calendar "Speedate" through the Mac Calendar app (Google account added there). Direct Google sign-in stays in milestone 2. (2026-11-30)
+- Xcode project with automatic signing under the Personal Team and a fixed app ID, so macOS remembers permissions across rebuilds. (2026-11-30)
+- Quick-add shows the parsed fields live as you type; one Enter saves. Guesses are shown in italics. (2026-11-30)
+- After a successful save, the menu bar icon briefly shows a check mark (the full "Added ✓" notification is milestone 2). A failed save shows a message with Retry / Edit / Discard. (2026-11-30)
 - Positioning: free, on-device, student-focused, keyboard-first Mac tool. iPhone/Android/Gmail already have AI "add to calendar" features; the Mac is where built-in options are weakest. Live Text was tried and didn't work well for this. (2026-11-30)
 
 ## Known limits
+- Quick-add: a weekday written as a single letter ("M 3-4pm") isn't understood.
+- Quick-add: "Saturday, Dec 6" when Dec 6 is a Sunday keeps Dec 6 and shows the date as a guess (italic) to check.
+- Rooms: a building with a 3-digit room is only recognized after "in"/"at" ("in Royce 190"), so course codes like "CS 161" aren't taken for places.
 - While the Google sign-in setup is in "testing" mode, only test users I add can sign in, and sign-ins expire about weekly (re-sign-in needed). Fine for personal use. Sharing widely needs Google's verification review.
 - Title guesses from plain paragraphs will sometimes be awkward. The popup is the fix.
 - Ambiguous text (a bare "4" in a table, "tomorrow" in an old message) may be misread.
 - Dates with no year assume the next time that date comes around.
 
 ## Where we left off
-2026-11-30: Idea shaped in a claude.ai chat, brief and spec saved, project set up. Next: build milestone 1 (quick-add to Apple Calendar).
+2026-11-30:
+- Done: brief, spec and project set up; the quick-add parsing engine is built and passes all 28 checks (office hours, PS6 deadline, BBQ paragraph, ranges, all-day, year roll-over, locations, edit-the-When-field round trips).
+- Written but not yet run: the menu bar app, the ⌃⌥⌘A hotkey, the quick-add popup, and saving to the "Speedate" calendar. It compiles cleanly (checked with a build that skips signing).
+- Open: signing. Xcode hasn't created a signing certificate yet, and the Personal Team's ID isn't known. Next session: open the project in Xcode once, pick the Personal Team under Signing & Capabilities (or give Claude the Team ID for `Config/Signing.xcconfig`), then build, run and try milestone 1 end to end.
+- Then: acceptance check of milestone 1, mark it done, start milestone 2 (Google sign-in).
