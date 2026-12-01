@@ -23,8 +23,8 @@ final class CaptureController {
     /// (A blank picture isn't enough: the reader only loads fully when it sees text.)
     func warmUp() {
         guard let sample = Self.picture(["Warm up", "study group tmr 4pm in Powell Library"]) else { return }
-        DispatchQueue.global(qos: .utility).async { [extractor] in
-            _ = extractor.extract((try? TextReader.read(sample)) ?? [])
+        Task.detached(priority: .utility) {
+            _ = CaptureExtractor().extract((try? TextReader.read(sample)) ?? [])  // its own copy: never shared with a capture
         }
     }
 
@@ -60,8 +60,8 @@ final class CaptureController {
         task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         // -i: drag to select (Esc cancels) · -x: no sound · -o: no window shadow
         task.arguments = ["-i", "-x", "-o", file.path]
-        task.terminationHandler = { _ in
-            Task { @MainActor [weak self] in self?.finished(file) }
+        task.terminationHandler = { [weak self] _ in
+            Task { @MainActor in self?.finished(file) }
         }
         do {
             try task.run()
@@ -79,15 +79,15 @@ final class CaptureController {
             return
         }
         let now = Date()
-        DispatchQueue.global(qos: .userInitiated).async { [extractor] in
+        // (The controller lives as long as the app, so holding it here is fine.)
+        Task.detached(priority: .userInitiated) { [extractor, self] in
             let image = TextReader.load(file)
             try? FileManager.default.removeItem(at: file)  // the image is never kept
             let readStart = CFAbsoluteTimeGetCurrent()
             let lines = image.flatMap { try? TextReader.read($0) } ?? []
             let readTime = CFAbsoluteTimeGetCurrent() - readStart
             let result = extractor.extract(lines, now: now)
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
+            await MainActor.run {
                 self.present(result, near: point)
                 let total = Int((CFAbsoluteTimeGetCurrent() - released) * 1000)
                 self.lastTiming = (Int(readTime * 1000), total)

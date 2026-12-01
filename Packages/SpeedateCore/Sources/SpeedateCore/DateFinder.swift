@@ -20,7 +20,7 @@ public struct DateHit: Equatable, Sendable {
 /// Relative phrases ("tomorrow", "thurs", "in 2 days") are resolved here rather than by Apple's
 /// date detector, because the detector always uses the real clock and can't be tested against a fixed
 /// "now". The detector is kept only as a fallback for unusual absolute date formats, which don't depend on "now".
-public final class DateFinder {
+public final class DateFinder: @unchecked Sendable {  // only constants after init: safe to share between threads
     private let detector: NSDataDetector
 
     public init() {
