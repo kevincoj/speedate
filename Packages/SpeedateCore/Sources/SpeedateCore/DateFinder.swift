@@ -32,6 +32,8 @@ public final class DateFinder {
         case weekday(Int, next: Bool)
         /// Class-schedule letters ("mwf", "tth"): the next of these days.
         case anyOf([Int])
+        /// "due 1st", "on the 15th": the next time that day of the month comes around.
+        case dayOfMonth(Int)
         case nextWeek
     }
 
@@ -74,10 +76,23 @@ public final class DateFinder {
     private static let relativeWord = Patterns.regex(#"\b(today|tonight|tomorrow|yesterday)\b"#)
     private static let weekday = Patterns.regex(#"\b(?:(this|next|coming)\s+)?(\#(wd))\b\.?"#)
 
+    /// Ordinals that are never dates ("2nd floor", "1st draft"). Extend here.
+    static let ordinalNouns = ["floor", "draft", "place", "year", "period", "round", "try", "half", "quarter", "time", "edition"]
+    /// "due 1st", "by the 3rd", "on the 15th": an ordinal is a day of the month only right after these words.
+    private static let ordinalDay = Patterns.regex(
+        #"(?:\b(?:due|on|by|before|until)\s+(?:the\s+)?|\bthe\s+)(\d{1,2})(?:st|nd|rd|th)\b(?!\s+(?:\#(ordinalNouns.joined(separator: "|")))s?\b)"#
+    )
+
     /// "mwf", "tth", "tr", "mw": two or more class-schedule day letters.
     private static let dayLetters = Patterns.regex(#"\b((?:m|tu|th|t|w|r|f){2,5})\b"#)
-    /// A bare number right after a day ("tmr 7") when nothing but the end, punctuation or a place/companion follows.
-    private static let bareNumberAfterDay = Patterns.regex(#"^\s+(\d{1,2})\b(?=\s*$|\s*[,;.!?)]|\s+(?:at|in|@|with|w/|for|and)\b)"#)
+    /// What may follow a bare hour or range after a day: the end, punctuation, or a place/companion.
+    private static let bareEnd = #"(?=\s*$|\s*[,;.!?)]|\s+(?:at|in|@|with|w/|for|and)\b)"#
+    /// A bare number right after a day ("tmr 7").
+    private static let bareNumberAfterDay = Patterns.regex(#"^\s+(\d{1,2})\b\#(bareEnd)"#)
+    /// A bare range right after a day ("wed 10-11").
+    private static let bareRangeAfterDay = Patterns.regex(#"^\s+(\d{1,2})\s*(?:-|–|—|to)\s*(\d{1,2})\b\#(bareEnd)"#)
+    /// A bare number or range right before a day ("standup 7 tmr", "dinner 7-9 sat"). Only used with a context word.
+    private static let bareBeforeDay = Patterns.regex(#"(?<![\w/:.-])(\d{1,2})(?:\s*(?:-|–|—|to)\s*(\d{1,2}))?\s+$"#)
 
     private static let timeRange = Patterns.regex(
         #"(?<![\d/:.-])\b(\d{1,2})(?::(\d{2}))?\#(meridiem)?\s*(?:-|–|—|\bto\b|\buntil\b|\btill\b)\s*(\d{1,2})(?::(\d{2}))?\#(meridiem)?(?![a-z\d])"#
@@ -96,8 +111,7 @@ public final class DateFinder {
 
     public func find(in text: String, now: Date = Date(), calendar: Calendar = .current) -> [DateHit] {
         let days = Self.findDays(in: text)
-        let dayRanges = days.map(\.range)
-        let (times, vagueTimes) = Self.findTimes(in: text, avoiding: dayRanges)
+        let (times, vagueTimes) = Self.findTimes(in: text, days: days)
 
         var hits = pair(days: days, times: times, vague: vagueTimes, now: now, calendar: calendar)
         if hits.isEmpty {
@@ -138,6 +152,10 @@ public final class DateFinder {
         for m in dayFirst.allMatches(in: text) where free(m.range) {
             guard let mo = Patterns.monthNumber(text.substring(m.range(at: 3))), let d = int(m, 2), (1...31).contains(d) else { continue }
             found.append(DayMatch(range: m.range, kind: .absolute(year: int(m, 4), month: mo, day: d, namedWeekday: weekdayGroup(m, 1))))
+        }
+        for m in ordinalDay.allMatches(in: text) where free(m.range) {
+            guard let d = int(m, 1), (1...31).contains(d) else { continue }
+            found.append(DayMatch(range: m.range, kind: .dayOfMonth(d)))
         }
         for m in nextWeek.allMatches(in: text) where free(m.range) {
             found.append(DayMatch(range: m.range, kind: .nextWeek))
@@ -186,7 +204,8 @@ public final class DateFinder {
         return days.count >= 2 ? days : nil
     }
 
-    static func findTimes(in text: String, avoiding taken: [NSRange]) -> (explicit: [TimeMatch], vague: [TimeMatch]) {
+    static func findTimes(in text: String, days: [DayMatch]) -> (explicit: [TimeMatch], vague: [TimeMatch]) {
+        let taken = days.map(\.range)
         var found: [TimeMatch] = []
         var used = taken
         func free(_ r: NSRange) -> Bool { !used.contains { NSIntersectionRange($0, r).length > 0 } }
@@ -238,15 +257,48 @@ public final class DateFinder {
             guard let h = int(m, 1), (1...12).contains(h) else { continue }
             add(TimeMatch(range: m.range, hour: TimeContext.hour(forBare: h, in: text), minute: 0, end: nil, confidence: .guess, vague: false, removeFromTitle: true))
         }
-        // "dinner tmr 7", "quiz tmr 2": a bare 1–12 right after a day is an hour, read with the context words
-        // in TimeContext (default 1–7 PM, 8–11 AM, 12 noon), always as a guess.
+        // Bare hours and ranges next to a day, read with the context words in TimeContext
+        // (default 1–7 PM, 8–11 AM, 12 noon), always as a guess:
+        //   right after a day:  "dinner tmr 7", "quiz tmr 2", "wed 10-11"
+        //   right before a day: "standup 7 tmr", "dinner 7-9 sat", only with a context word, so "hw 3 tmr" stays a title.
         let ns = text as NSString
-        for day in taken {
-            let after = NSMaxRange(day)
-            guard after < ns.length, let m = bareNumberAfterDay.firstMatch(in: ns.substring(from: after)) else { continue }
-            let r = NSRange(location: after + m.range(at: 1).location, length: m.range(at: 1).length)
-            guard free(r), let h = Int(ns.substring(with: r)), (1...12).contains(h) else { continue }
-            add(TimeMatch(range: r, hour: TimeContext.hour(forBare: h, in: text), minute: 0, end: nil, confidence: .guess, vague: false, removeFromTitle: true))
+        let hasContext = TimeContext.kind(in: text) != nil
+        func bareRange(_ h1: Int, _ h2: Int, _ r: NSRange) -> TimeMatch? {
+            guard (1...12).contains(h1), (1...12).contains(h2), h1 != h2 else { return nil }
+            let start = TimeContext.hour(forBare: h1, in: text)
+            var end = TimeContext.hour(forBare: h2, in: text)
+            if end <= start && end + 12 <= 24 && start < 12 { end += 12 }  // "11-1" → 11 AM–1 PM
+            return TimeMatch(range: r, hour: start, minute: 0, end: (end % 24, 0), confidence: .guess, vague: false, removeFromTitle: true)
+        }
+        for day in days {
+            let after = NSMaxRange(day.range)
+            if after < ns.length {
+                let tail = ns.substring(from: after)
+                if let m = bareRangeAfterDay.firstMatch(in: tail),
+                   let h1 = Int(tail.substring(m.range(at: 1))), let h2 = Int(tail.substring(m.range(at: 2))) {
+                    let r = NSRange(location: after + m.range(at: 1).location, length: NSMaxRange(m.range(at: 2)) - m.range(at: 1).location)
+                    if free(r), let t = bareRange(h1, h2, r) { add(t); continue }
+                }
+                if let m = bareNumberAfterDay.firstMatch(in: tail) {
+                    let r = NSRange(location: after + m.range(at: 1).location, length: m.range(at: 1).length)
+                    if free(r), let h = Int(ns.substring(with: r)), (1...12).contains(h) {
+                        add(TimeMatch(range: r, hour: TimeContext.hour(forBare: h, in: text), minute: 0, end: nil, confidence: .guess, vague: false, removeFromTitle: true))
+                        continue
+                    }
+                }
+            }
+            // Before the day: needs a context word, and not before a calendar date ("midterm 2 dec 8").
+            if case .absolute = day.kind { continue }
+            guard hasContext, day.range.location > 0,
+                  let m = bareBeforeDay.firstMatch(in: ns.substring(to: day.range.location)) else { continue }
+            let r = m.range
+            let numbers = NSRange(location: r.location, length: (m.range(at: 2).location == NSNotFound ? NSMaxRange(m.range(at: 1)) : NSMaxRange(m.range(at: 2))) - r.location)
+            guard free(numbers), let h1 = Int(text.substring(m.range(at: 1))) else { continue }
+            if m.range(at: 2).location != NSNotFound, let h2 = Int(text.substring(m.range(at: 2))) {
+                if let t = bareRange(h1, h2, numbers) { add(t) }
+            } else if (1...12).contains(h1) {
+                add(TimeMatch(range: numbers, hour: TimeContext.hour(forBare: h1, in: text), minute: 0, end: nil, confidence: .guess, vague: false, removeFromTitle: true))
+            }
         }
 
         var vagueFound: [TimeMatch] = []
@@ -391,6 +443,18 @@ public final class DateFinder {
                 return delta
             }
             return (add(options.min() ?? 0), .guess)
+
+        case .dayOfMonth(let d):
+            // The next time that day of the month comes around (today counts); skips months without it (31st).
+            for offset in 0...12 {
+                guard let month = calendar.date(byAdding: .month, value: offset, to: today) else { continue }
+                var c = calendar.dateComponents([.year, .month], from: month)
+                c.day = d
+                if let date = calendar.date(from: c), calendar.component(.day, from: date) == d, date >= today {
+                    return (date, .confident)
+                }
+            }
+            return nil
 
         case .absolute(let year, let month, let day, let named):
             var c = DateComponents(year: year ?? calendar.component(.year, from: now), month: month, day: day)
