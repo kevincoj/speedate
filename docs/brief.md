@@ -60,7 +60,7 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 ## Milestones
 1. **Quick-add works.** Menu bar app plus quick-add hotkey. Type an event, see the parsed fields in the popup, Enter saves to Apple Calendar. (Apple first because it needs no sign-in setup.) (done 2026-11-30: owner re-test passed; independent review passed)
 2. **Google Calendar.** (done 2026-12-01: owner tested sign-in, Google save, Undo, offline → quit → reopen → sent automatically, and the "In production" switch; final review's fixes made) Sign in with Google, choose a calendar, quick-add saves to Google Calendar in the background with an "Added ✓" notification and retry on failure. Settings lets me choose Apple or Google.
-3. **Screen capture.** Capture hotkey → drag → text read on-device → dates found → single-event popup or checklist → save. Includes the extraction rules in the spec.
+3. **Screen capture.** (step 1 built 2026-12-01, owner to try: capture → best event in the popup; step 2 = checklist) Capture hotkey → drag → text read on-device → dates found → single-event popup or checklist → save. Includes the extraction rules in the spec.
 4. **Make it reliable.** Run the extraction test set (real screenshots: Canvas, syllabus table, flyer, prose paragraph, email with header dates, group chat), tune the rules, confirm the ~300ms target with timing logs, then polish.
 
 ## Decisions (and why)
@@ -70,6 +70,9 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 - Date rules decided by the owner: a day already past is kept but flagged; "tonight" after 7 PM = next full hour; "next friday" = Friday of next week (guess); bare hour after a day: 1–7 PM, 8–11 AM, 12 noon (guess); past date within 3 months stays this year (guess), older → next year; "mwf" → next matching day (guess); end before start → overnight only PM→AM, otherwise 1 hour (guess); same day named twice → the mention with the time sets the date, the other stays in the title; "this fri" is sure. (2026-11-30)
 - Bare hours read context words (lists in one place, `TimeContext.swift`): evening words → 5–12 PM (12 = midnight); morning words → 5–11 AM; lunch → 11 AM, 12 noon, 1–2 PM; otherwise 1–7 PM / 8–11 AM. Always a guess. Short and any-case am/pm (11p, 9a, 10A, 9 P.M.) accepted; a lone a/p only when attached or last. Explicit am/pm is always sure and beats context; a time with no date goes to its next occurrence. (2026-11-30)
 - A number or range before a day is an hour only with a context word ("standup 7 tmr" → 7 AM; "hw 3 tmr" stays a title). A bare range right after a day is a time ("wed 10-11" → 10–11 AM), before a day it needs a context word ("read ch 3-4 fri" stays a title). Ordinals are dates only after due/on/by/before/until/the, never before floor/draft/place/year/period/round/try/half/quarter/time/edition; the next time that day of the month comes around. (2026-11-30)
+- Milestone 3 in two steps: (1) capture → the best event in the familiar popup, with "N more dates found"; (2) the checklist. Best event = the first upcoming one in reading order (top to bottom); a past one only if nothing is upcoming. Text but no date → popup with a guessed title and empty date; no text at all → "No text found" bubble. Checklist (step 2): upcoming ticked, past unticked; Enter adds ticked, ⌘Enter adds all including past. (2026-12-01)
+- Capture uses macOS's own drag-to-select into a private temporary file that's deleted right after reading; the clipboard is never touched. Text is read with Apple's on-device recognition in "accurate" mode: "fast" misread words on the stand-ins (e.g. "Paty"); accurate reads in ~90 ms (slowest ~230 ms). Reader and word rules are loaded at launch so the first capture is quick (~130 ms from drag release to popup, not counting macOS's capture step). (2026-12-01)
+- Capture checks: tests/capture-cases.txt (committed stand-ins and expected results, also drawn as images and read with real recognition); the owner's real screenshots go in tests/private-fixtures/ (git-ignored, never in history) with a .txt of what's expected, and run automatically when present. (2026-12-01)
 - "tmr"/"tomorrow" between 12:00 and 4:00 AM means later today, as a guess (you haven't slept yet). After 4 AM it's the next day, sure. (2026-12-01)
 - Screenshots (milestone 3): relative dates are read relative to when the text was written (chat/email/post timestamp in the capture), not when it was captured; with no timestamp, use now and mark relative dates as guesses. Details and test cases in the spec. (2026-12-01)
 - Bubble layout: Undo on the title's line at the right, centered on the title; several failure actions on a second line under the text; tight padding. Measured by the app self-check. (2026-12-01)
@@ -90,6 +93,9 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 - Positioning: free, on-device, student-focused, keyboard-first Mac tool. iPhone/Android/Gmail already have AI "add to calendar" features; the Mac is where built-in options are weakest. Live Text was tried and didn't work well for this. (2026-11-30)
 
 ## Known limits
+- Capture: which lines count as "when it was written" is a set of rules (Today/Yesterday + time, a weekday with an exact-minute time like "Mon 3:12 PM", a past date alone on a line, "Sent:", "Posted …"). A chat time on a round quarter hour ("Mon 3:00 PM") is read as an event, not a timestamp. To tune in milestone 4 with real screenshots.
+- Capture: "largest line = title" uses text width per character; an all-caps line can look bigger than it is.
+- The spec's BBQ example says "Saturday, Dec 6", but Dec 6, 2026 is a Sunday: Speedate keeps Dec 6 and marks it a guess.
 - Other calendar apps show a new event only after they sync with Google (Apple Calendar on a timer; set Refresh Calendars to every minute or Push). Speedate's save itself is immediate.
 - If the network looks connected but isn't (e.g. hotel Wi-Fi before logging in), the first "Couldn't add" can still take ~15 s and say "Google didn't answer in time". Truly offline is reported at once.
 - Small review findings not fixed (owner to decide): no bubble when an expired sign-in is found during an automatic retry (menu still shows it); Google's rate-limit 403 waits for you instead of retrying; a token error other than "expired" retries silently; Apple Undo says "Removed" even if the event was already gone; a new bubble replaces an open failure bubble (the event stays in the menu's waiting count); bubble buttons need a click (no keyboard).
@@ -111,8 +117,8 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 - Dates with no year assume the next time that date comes around, unless it passed within the last 3 months (then it stays this year, flagged as a guess).
 
 ## Where we left off
-2026-12-01 (session 3):
-- Milestone 2 done. Owner tested sign-in, saving to Google, Undo and the offline test (quit and reopen while offline, sent automatically later). Google sign-in is "In production", with a public home page and privacy policy at kevincoj.github.io/speedate-site.
-- Final review fixes: Edit on a failed event keeps the original until the edit is confirmed; an unreadable outbox file is set aside and reported, never wiped; Google becomes the default only once a calendar has loaded. The offline bubble now appears at once. Checks: 64 unit tests, 86/86 phrases, app self-check with 13 checks.
-- Next: milestone 3 (screen capture). Spec is ready, including the "written-at" reference date. Small review findings left for the owner to decide are listed under Known limits.
-- Not yet published: the privacy-policy wording fix in site/ (waiting for the owner's OK to push).
+2026-12-01 (session 3, later):
+- Milestone 2 done and pushed. Public home + privacy pages live.
+- Milestone 3 step 1 built: ⌃⌥⌘E (or Capture… in the menu) → drag → popup next to the selection with the best event, "Read as of …", "N more dates found", "This date has passed"; no date → popup with empty When; no text → "No text found"; Screen Recording permission prompt + Open Settings bubble. Checks: 18 capture cases (text and stand-in images) + app self-check of the whole capture path; all pass.
+- Next: owner tries it by hand (first time: allow Screen Recording, restart Speedate). Then step 2, the checklist.
+- Open: macOS's own capture step isn't timed yet (the log line "Capture: … popup after N ms" includes it from drag release).

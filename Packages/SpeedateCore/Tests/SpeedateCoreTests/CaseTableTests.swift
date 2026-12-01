@@ -15,3 +15,14 @@ final class CaseTableTests: XCTestCase {
         _ = CaseTable.run(try CaseTable.load().filter { !$0.strict })
     }
 }
+
+/// Every case in tests/capture-cases.txt must pass (text laid out like a screenshot, no image).
+final class CaptureCaseTests: XCTestCase {
+    func testCaptureCasesPass() throws {
+        let results = CaptureCases.run(try CaptureCases.load())
+        XCTAssertGreaterThan(results.count, 15)
+        for r in results where !r.passed {
+            XCTFail("\(r.testCase.name) (line \(r.testCase.line)): \(r.mismatches.joined(separator: "; ")) · got \(r.got.joined(separator: " / "))")
+        }
+    }
+}

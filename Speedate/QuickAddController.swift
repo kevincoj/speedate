@@ -22,6 +22,10 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     private let calendarLabel = NSTextField(labelWithString: "")
     private let hint = NSTextField(labelWithString: "Tab to edit · Esc to cancel · ⏎ to add")
     private let message = NSTextField(labelWithString: "")
+    /// For captures: "Read as of Sat Nov 28, 9:41 PM · 2 more dates found".
+    private let info = NSTextField(labelWithString: "")
+    /// A capture's notes (the captured text) stay as they are even if you type in the top box.
+    private var keepNotes = false
 
     private var draft = EventDraft()
     /// Fields the user has typed into; live parsing no longer overwrites them.
@@ -51,6 +55,8 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         query.stringValue = prefill ?? ""
         edited = []
         message.stringValue = ""
+        info.stringValue = ""
+        keepNotes = false
         if let restored {
             draft = restored
             edited = [.title, .when, .location]
@@ -78,6 +84,36 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     var onCancel: (() -> Void)?
     private var submitting = false
 
+    /// A captured event: the fields filled from the screenshot, placed next to `point` (screen coordinates),
+    /// with the cursor in the first field that needs checking (a guess or an empty one).
+    func showCaptured(_ captured: EventDraft, summary: String, info infoText: String, near point: NSPoint) {
+        show(prefill: summary, draft: captured)
+        keepNotes = true
+        info.stringValue = infoText
+
+        // Next to where the selection ended, kept on screen.
+        let screen = NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) } ?? NSScreen.main
+        if let visible = screen?.visibleFrame {
+            let size = panel.frame.size
+            var origin = NSPoint(x: point.x + 16, y: point.y - size.height - 16)
+            if origin.y < visible.minY + 8 { origin.y = point.y + 16 }  // no room below: go above
+            origin.x = min(max(origin.x, visible.minX + 8), visible.maxX - size.width - 8)
+            origin.y = min(max(origin.y, visible.minY + 8), visible.maxY - size.height - 8)
+            panel.setFrameOrigin(origin)
+        }
+        let fields: [(NSTextField, Confidence)] = [(titleField, draft.titleConfidence),
+                                                  (whenField, draft.dateConfidence),
+                                                  (locationField, draft.locationConfidence)]
+        if let target = fields.first(where: { $0.1 != .confident })?.0 { panel.makeFirstResponder(target) }
+    }
+
+    /// What the self-check reads back.
+    var shownTitle: String { titleField.stringValue }
+    var shownWhen: String { whenField.stringValue }
+    var shownInfo: String { info.stringValue }
+    var isShown: Bool { panel.isVisible }
+    func close() { hide() }
+
     private func hide() {
         let wasVisible = panel.isVisible
         panel.orderOut(nil)
@@ -104,7 +140,7 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
             draft.location = parsed.location
             draft.locationConfidence = parsed.locationConfidence
         }
-        draft.notes = parsed.notes
+        if !keepNotes { draft.notes = parsed.notes }
         render(force: false)
     }
 
@@ -254,7 +290,10 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         message.textColor = .systemRed
         hint.textColor = .tertiaryLabelColor
         hint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        let footer = NSStackView(views: [message, NSView(), hint])
+        info.textColor = .secondaryLabelColor
+        info.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        info.lineBreakMode = .byTruncatingTail
+        let footer = NSStackView(views: [message, info, NSView(), hint])
         footer.orientation = .horizontal
 
         let stack = NSStackView(views: [query, divider, grid, footer])

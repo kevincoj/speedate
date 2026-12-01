@@ -10,6 +10,9 @@ public struct DateHit: Equatable, Sendable {
     public var hasTime: Bool
     public var hasDay: Bool
     public var confidence: Confidence
+    /// Came from a word that depends on "now" (tomorrow, friday, next week, the 15th, or a time with no day),
+    /// rather than a full date. Screenshots with no written-at time mark these as guesses.
+    public var isRelative: Bool = false
 }
 
 /// Finds dates and times with Speedate's own rules, resolved against a "now" that callers pass in.
@@ -347,6 +350,7 @@ public final class DateFinder {
             guard let (date, dayConfidence) = resolve(day.kind, time: time, now: now, calendar: calendar) else { continue }
             var hit = makeHit(day: date, dayRange: day.keepInTitle ? nil : day.range, dayConfidence: dayConfidence, time: time, calendar: calendar)
             if day.keepInTitle, hit.ranges.isEmpty || hit.ranges == [day.range] { hit.ranges = time.map { [$0.range] } ?? [] }
+            if case .absolute = day.kind {} else { hit.isRelative = true }
 
             // "tonight" said after 7 PM: the next full hour.
             if let implied = day.impliedTime, time?.range == implied.range, hit.start < now,
@@ -376,6 +380,7 @@ public final class DateFinder {
                 hit.start = next
             }
             hit.hasDay = false
+            hit.isRelative = true
             hits.append(hit)
         }
         return hits.sorted { $0.ranges[0].location < $1.ranges[0].location }
