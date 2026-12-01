@@ -23,7 +23,7 @@ final class AppModel: ObservableObject, EventSending {
     let auth = GoogleAuth()
     lazy var google = GoogleCalendarClient(auth: auth)
     let apple = AppleCalendarProvider()
-    let outbox = Outbox(fileURL: Outbox.defaultFileURL)
+    let outbox: Outbox
     let bubble = BubbleController()
 
     /// Called when anything the menu shows changes.
@@ -34,13 +34,17 @@ final class AppModel: ObservableObject, EventSending {
 
     private let defaults = UserDefaults.standard
     private let pathMonitor = NWPathMonitor()
-    private var online = true
+    /// Kept up to date by the network monitor (settable for the self-check).
+    var online = true
     private var retryTimer: Timer?
     /// Sends you started (first try, Retry): these always report back; automatic retries only report success.
     private var reportAll: Set<UUID> = []
+    /// The queued event being edited: held back from sending, replaced only when the edit is confirmed.
+    private var editing: UUID?
 
     /// `automaticRetry: false` is for the self-check, which must never send anything.
-    init(automaticRetry: Bool = true) {
+    init(automaticRetry: Bool = true, outboxURL: URL = Outbox.defaultFileURL) {
+        outbox = Outbox(fileURL: outboxURL)
         provider = Destination.Provider(rawValue: defaults.string(forKey: "provider") ?? "") ?? .apple
         googleCalendarID = defaults.string(forKey: "googleCalendarID") ?? ""
         googleCalendarName = defaults.string(forKey: "googleCalendarName") ?? "Speedate"
@@ -52,6 +56,11 @@ final class AppModel: ObservableObject, EventSending {
 
         outbox.onResult = { [weak self] item, result in self?.report(item, result) }
         if automaticRetry { startAutomaticRetry() }
+        if let problem = outbox.loadProblem {
+            DispatchQueue.main.async { [weak self] in
+                self?.bubble.show(.failure, "Some waiting events couldn't be read", detail: problem, actions: [])
+            }
+        }
     }
 
     private func changed() { onChange?() }
@@ -85,6 +94,10 @@ final class AppModel: ObservableObject, EventSending {
                         actions: [.init("Edit") { [weak self] in self?.onEdit?(sourceText, draft) }])
             return
         }
+        if let old = editing {
+            outbox.remove(old)  // the edited version is safely queued; now drop the original
+            editing = nil
+        }
         waitingCount = outbox.waitingCount
         changed()
         reportAll.insert(item.id)
@@ -92,8 +105,12 @@ final class AppModel: ObservableObject, EventSending {
     }
 
     func send(_ item: OutboxItem) async -> SendResult {
+        if item.id == editing { return .offline("Being edited.") }  // keep it; don't send the old version
         switch item.destination.provider {
         case .google:
+            // No connection: keep it and say so at once, instead of waiting for the request to time out.
+            // It's sent automatically when the connection comes back.
+            guard online else { return .offline("No internet connection. Will send when you're back online.") }
             guard auth.isConfigured else { return .needsSignIn("Google sign-in isn't set up yet.") }
             guard auth.isSignedIn else { return .needsSignIn("Not signed in to Google. Sign in to send.") }
             guard !item.destination.calendarID.isEmpty else { return .failed("No Google calendar chosen. Choose one in Settings.") }
@@ -151,11 +168,17 @@ final class AppModel: ObservableObject, EventSending {
         Task { await outbox.retry(states: [.pending, .waitingForSignIn, .failed], using: self) }
     }
 
-    private func edit(_ item: OutboxItem) {
-        outbox.remove(item.id)  // a new one is queued when you press Enter again
-        waitingCount = outbox.waitingCount
-        changed()
+    /// Reopens the popup with the event. The original stays queued (not sent) until the edit is confirmed.
+    func edit(_ item: OutboxItem) {
+        editing = item.id
         onEdit?(item.sourceText, item.draft)
+    }
+
+    /// The popup was closed without saving: the original is kept and sent as before.
+    func cancelEdit() {
+        guard editing != nil else { return }
+        editing = nil
+        Task { await outbox.retry(using: self) }
     }
 
     private func discard(_ item: OutboxItem) {
@@ -222,18 +245,39 @@ final class AppModel: ObservableObject, EventSending {
             do {
                 try await auth.signIn()
                 googleSignedIn = true
-                await refreshGoogleCalendars(selectDefault: true)
-                provider = .google  // Google becomes the default after signing in
-                settingsMessage = nil
                 NSApp.activate(ignoringOtherApps: true)
-                bubble.show(.success, "Signed in to Google", detail: googleEmail, actions: [], autoHide: 3)
-                await outbox.retry(states: [.pending, .waitingForSignIn], using: self)
+                guard await refreshGoogleCalendars(selectDefault: true), !googleCalendarID.isEmpty else {
+                    // Signed in, but no calendar to save to: say so and keep saving where it did before.
+                    let why = settingsMessage ?? "No calendar you own was found."
+                    settingsMessage = why + " Events still go to \(destinationName) until a Google calendar is chosen."
+                    bubble.show(.failure, "Signed in, but couldn't load your Google calendars", detail: why, actions: [
+                        .init("Try again") { [weak self] in Task { await self?.finishGoogleSetup() } },
+                    ])
+                    return
+                }
+                await finishGoogleSetup(alreadyLoaded: true)
             } catch GoogleAuthError.cancelled {
                 settingsMessage = nil
             } catch {
                 settingsMessage = error.localizedDescription
             }
         }
+    }
+
+    /// After sign-in (or "Try again"): use Google once a calendar is chosen, then send what was waiting.
+    func finishGoogleSetup(alreadyLoaded: Bool = false) async {
+        if !alreadyLoaded {
+            guard await refreshGoogleCalendars(selectDefault: true), !googleCalendarID.isEmpty else {
+                bubble.show(.failure, "Still couldn't load your Google calendars", detail: settingsMessage, actions: [
+                    .init("Try again") { [weak self] in Task { await self?.finishGoogleSetup() } },
+                ])
+                return
+            }
+        }
+        provider = .google  // Google becomes the default after signing in
+        settingsMessage = nil
+        bubble.show(.success, "Signed in to Google", detail: googleEmail, actions: [], autoHide: 3)
+        await outbox.retry(states: [.pending, .waitingForSignIn], using: self)
     }
 
     func cancelSignIn() { auth.cancelSignIn() }
@@ -248,7 +292,9 @@ final class AppModel: ObservableObject, EventSending {
         }
     }
 
-    func refreshGoogleCalendars(selectDefault: Bool = false) async {
+    /// Loads your Google calendars. Returns false (with the reason in `settingsMessage`) if it couldn't.
+    @discardableResult
+    func refreshGoogleCalendars(selectDefault: Bool = false) async -> Bool {
         do {
             let (calendars, email) = try await google.listCalendars()
             googleCalendars = calendars
@@ -264,12 +310,19 @@ final class AppModel: ObservableObject, EventSending {
             } else if let current {
                 googleCalendarName = current.name
             }
+            // Only true when the chosen calendar really is one of yours (not left over from another account).
+            if !calendars.contains(where: { $0.id == googleCalendarID }) {
+                settingsMessage = "No Google calendar you own was found."
+                return false
+            }
+            return true
         } catch GoogleAuthError.signedOut {
             googleSignedIn = false
             settingsMessage = "Google sign-in has expired. Sign in again."
         } catch {
             settingsMessage = "Couldn't load your Google calendars: \(error.localizedDescription)"
         }
+        return false
     }
 
     func refreshAppleCalendars() async {

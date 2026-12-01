@@ -59,7 +59,7 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 
 ## Milestones
 1. **Quick-add works.** Menu bar app plus quick-add hotkey. Type an event, see the parsed fields in the popup, Enter saves to Apple Calendar. (Apple first because it needs no sign-in setup.) (done 2026-11-30: owner re-test passed; independent review passed)
-2. **Google Calendar.** (in progress: sign-in, Google save and Undo confirmed by the owner 2026-12-01; offline test and "In production" switch left) Sign in with Google, choose a calendar, quick-add saves to Google Calendar in the background with an "Added ✓" notification and retry on failure. Settings lets me choose Apple or Google.
+2. **Google Calendar.** (done 2026-12-01: owner tested sign-in, Google save, Undo, offline → quit → reopen → sent automatically, and the "In production" switch; final review's fixes made) Sign in with Google, choose a calendar, quick-add saves to Google Calendar in the background with an "Added ✓" notification and retry on failure. Settings lets me choose Apple or Google.
 3. **Screen capture.** Capture hotkey → drag → text read on-device → dates found → single-event popup or checklist → save. Includes the extraction rules in the spec.
 4. **Make it reliable.** Run the extraction test set (real screenshots: Canvas, syllabus table, flyer, prose paragraph, email with header dates, group chat), tune the rules, confirm the ~300ms target with timing logs, then polish.
 
@@ -91,7 +91,8 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 
 ## Known limits
 - Other calendar apps show a new event only after they sync with Google (Apple Calendar on a timer; set Refresh Calendars to every minute or Push). Speedate's save itself is immediate.
-- When offline, the first "Couldn't add" bubble can take 15–20 s and may say "Google didn't answer in time" instead of "No internet connection" (fix proposed, not approved yet).
+- If the network looks connected but isn't (e.g. hotel Wi-Fi before logging in), the first "Couldn't add" can still take ~15 s and say "Google didn't answer in time". Truly offline is reported at once.
+- Small review findings not fixed (owner to decide): no bubble when an expired sign-in is found during an automatic retry (menu still shows it); Google's rate-limit 403 waits for you instead of retrying; a token error other than "expired" retries silently; Apple Undo says "Removed" even if the event was already gone; a new bubble replaces an open failure bubble (the event stays in the menu's waiting count); bubble buttons need a click (no keyboard).
 - Google sign-in setup: after sign-in works in "Testing", the consent screen is switched to "In production" without Google's verification, so sign-ins stop expiring weekly. Trade-offs: Google shows an "unverified app" warning on the sign-in screen (click Advanced › Go to Speedate), and an unverified app is capped at 100 users. Fine for personal use; sharing widely needs Google's verification.
 - Still open in the table: "meeting tmr 3 a lot of people" (the lone-"a" guard blocks the 3 PM guess → all-day) and "show and tell tmr 9" ("show" is an evening word → 9 PM).
 - "show" counts as an evening word, so "show and tell tmr 9" → 9 PM.

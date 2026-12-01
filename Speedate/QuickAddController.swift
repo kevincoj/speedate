@@ -74,8 +74,14 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         }
     }
 
+    /// Called when the popup closes without saving (Esc, or clicking elsewhere).
+    var onCancel: (() -> Void)?
+    private var submitting = false
+
     private func hide() {
+        let wasVisible = panel.isVisible
         panel.orderOut(nil)
+        if wasVisible && !submitting { onCancel?() }
     }
 
     func windowDidResignKey(_ notification: Notification) {
@@ -177,7 +183,9 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
             return
         }
         let text = query.stringValue
+        submitting = true
         hide()
+        submitting = false
         onSubmit(draft, text)  // saving happens in the background; the box is already gone
     }
 

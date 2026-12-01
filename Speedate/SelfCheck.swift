@@ -1,4 +1,5 @@
 import AppKit
+import SpeedateCore
 
 /// `Speedate --self-check`: opens the real windows, measures them, prints results, and quits.
 /// Run by scripts/check.sh. It never sends events and doesn't register shortcuts.
@@ -41,6 +42,8 @@ enum SelfCheck {
         check(!window.styleMask.contains(.resizable), "Settings has a fixed size")
 
         checkBubble(check)
+        checkOffline(check)
+        checkEditKeepsEvent(check)
         finish(failures)
     }
 
@@ -75,6 +78,53 @@ enum SelfCheck {
             check(false, "Failure bubble shows Retry")
         }
         bubble.hide()
+    }
+
+    /// Offline: a Google event is marked "No internet connection" at once, without trying to reach Google.
+    /// (The calendar ID is empty, so even if it did get past the offline check it couldn't send anything.)
+    private static func checkOffline(_ check: @escaping (Bool, String) -> Void) {
+        let model = AppModel(automaticRetry: false)
+        model.online = false
+        var draft = EventDraft()
+        draft.title = "Self-check (never sent)"
+        let item = OutboxItem(draft: draft, sourceText: "self-check",
+                              destination: Destination(provider: .google, calendarID: "", calendarName: "Speedate"))
+        let started = Date()
+        var result: SendResult?
+        Task { @MainActor in result = await model.send(item) }
+        while result == nil && Date().timeIntervalSince(started) < 25 { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        let seconds = Date().timeIntervalSince(started)
+        var offlineMessage = false
+        if case .offline(let m) = result, m.hasPrefix("No internet connection") { offlineMessage = true }
+        print("      Offline send answered in \(String(format: "%.2f", seconds)) s: \(result.map { "\($0)" } ?? "no answer")")
+        check(offlineMessage && seconds < 0.5, "Offline: Google event is kept with “No internet connection” immediately")
+    }
+
+    /// Edit on a failed event: cancelling keeps it; confirming the edit replaces it. Uses a temporary outbox, offline.
+    private static func checkEditKeepsEvent(_ check: @escaping (Bool, String) -> Void) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("speedate-selfcheck-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let model = AppModel(automaticRetry: false, outboxURL: dir.appendingPathComponent("outbox.json"))
+        model.online = false
+        var draft = EventDraft()
+        draft.title = "Self-check (never sent)"
+        let original = OutboxItem(draft: draft, sourceText: "self-check",
+                                  destination: Destination(provider: .google, calendarID: "", calendarName: "Speedate"))
+        try? model.outbox.add(original)
+
+        model.edit(original)
+        check(model.outbox.item(original.id) != nil, "Edit: the event stays queued while you edit it")
+        model.cancelEdit()
+        check(model.outbox.item(original.id) != nil, "Edit then cancel (Esc / click away): the event is kept")
+
+        model.edit(original)
+        var edited = draft
+        edited.title = "Self-check edited (never sent)"
+        model.submit(edited, sourceText: "self-check edited")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        let titles = model.outbox.items.map(\.draft.title)
+        check(titles == ["Self-check edited (never sent)"], "Edit then Enter: the edited version replaces the original")
+        model.bubble.hide()
     }
 
     private static func finish(_ failures: [String]) {

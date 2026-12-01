@@ -45,6 +45,28 @@ final class OutboxTests: XCTestCase {
                           destination: Destination(provider: .google, calendarID: "cal123", calendarName: "Speedate"))
     }
 
+    func testUnreadableOutboxIsSetAsideNotWiped() throws {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let damaged = Data(#"[{"from": "a future version", "unknown": true}]"#.utf8)
+        try damaged.write(to: file)
+
+        let outbox = Outbox(fileURL: file)
+        XCTAssertTrue(outbox.items.isEmpty)
+        XCTAssertNotNil(outbox.loadProblem, "you're told the waiting events couldn't be read")
+        let kept = try FileManager.default.contentsOfDirectory(at: file.deletingLastPathComponent(), includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix("outbox-unreadable-") }
+        XCTAssertEqual(kept.count, 1, "the unreadable file is kept aside")
+        XCTAssertEqual(try Data(contentsOf: kept[0]), damaged, "with its contents untouched")
+
+        // Saving a new event doesn't touch the set-aside copy.
+        try outbox.add(item())
+        XCTAssertEqual(try Data(contentsOf: kept[0]), damaged)
+    }
+
+    func testNoOutboxFileIsNotAProblem() {
+        XCTAssertNil(Outbox(fileURL: file).loadProblem)
+    }
+
     func testOfflineEventSurvivesQuitAndIsSentWhenBackOnline() async throws {
         let google = FakeCalendar()
         google.online = false
