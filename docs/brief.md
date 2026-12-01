@@ -68,6 +68,7 @@ Not runnable yet: signing still needs the Personal Team set (see Where we left o
 - No AI in v1: rules plus Apple's built-in date detection are fast, free and private. The confirmation popup covers the gaps. (2026-11-30)
 - Dates are now worked out by Speedate's own rules, with Apple's date detector only as a backup for unusual fixed-date formats. Why: the detector can't be told what "now" is, so results drifted day to day and couldn't be tested against a fixed table. Same speed and privacy. (2026-11-30)
 - Date rules decided by the owner: a day already past is kept but flagged; "tonight" after 7 PM = next full hour; "next friday" = Friday of next week (guess); bare hour after a day: 1–7 PM, 8–11 AM, 12 noon (guess); past date within 3 months stays this year (guess), older → next year; "mwf" → next matching day (guess); end before start → overnight only PM→AM, otherwise 1 hour (guess); same day named twice → the mention with the time sets the date, the other stays in the title; "this fri" is sure. (2026-11-30)
+- Bare hours read context words (lists in one place, `TimeContext.swift`): evening words → 5–12 PM (12 = midnight); morning words → 5–11 AM; lunch → 11 AM, 12 noon, 1–2 PM; otherwise 1–7 PM / 8–11 AM. Always a guess. Short and any-case am/pm (11p, 9a, 10A, 9 P.M.) accepted; a lone a/p only when attached or last. Explicit am/pm is always sure and beats context; a time with no date goes to its next occurrence. (2026-11-30)
 - Mass testing: a phrase table (`tests/parser-cases.txt`) with a fixed "now" (Mon Nov 30 2026, 9 PM); `scripts/check.sh` runs everything and prints expected vs. got. Every reported bug is added there first. (2026-11-30)
 - A place written after the time without "at" counts only if it ends in a place word (Hall, Ballroom…) or is "building room" ("ms 6229"); text starting with with/for/about/to/re stays in the title. "building + short room" without a place word is shown as a guess. (2026-11-30)
 - Google Calendar is the main backend, with Apple Calendar supported, behind one shared calendar interface. (2026-11-30)
@@ -93,6 +94,6 @@ Not runnable yet: signing still needs the Personal Team set (see Where we left o
 ## Where we left off
 2026-11-30:
 - Milestone 1 built, signed and running. Owner hand-tested: core works. Their 5 fixes are done (building before place word, 1–4 digit rooms, place after the time without "at", shorthand, no fake noon). A review then found the place-after-time rule too broad; tightened and covered by the table.
-- New: own date rules + phrase table with fixed "now"; open cases decided and made strict. `scripts/check.sh` passes (46 unit tests, 53/53 strict phrases).
+- New: own date rules + phrase table with fixed "now"; open cases decided and made strict. `scripts/check.sh` passes (46 unit tests, 71/71 strict phrases), including the re-test bugs (context-aware bare hours, short am/pm).
 - Open: owner re-tests in the app; then run the acceptance check and mark milestone 1 done.
 - Then: milestone 2 (Google sign-in).

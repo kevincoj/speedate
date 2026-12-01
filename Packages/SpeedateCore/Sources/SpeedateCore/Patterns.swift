@@ -12,7 +12,7 @@ enum Patterns {
 
     /// Words that make an entry a deadline instead of a meeting.
     static let deadline = regex(
-        #"\b(due|deadline|submit(?:ted)?\s+by|turn(?:ed)?\s+in|closes|no\s+later\s+than)\b|\bby\s+(?=\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)|noon\b|midnight\b|11:59|(?:today|tonight|tomorrow|this|next|end\s+of)\b|(?:\#(weekdayNames)|\#(monthNames))\b|\d{1,2}/\d{1,2})"#
+        #"\b(due|deadline|submit(?:ted)?\s+by|turn(?:ed)?\s+in|closes|no\s+later\s+than)\b|\bby\s+(?=\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)|\d{1,2}(?::\d{2})?[ap]\b|noon\b|midnight\b|11:59|(?:today|tonight|tomorrow|this|next|end\s+of)\b|(?:\#(weekdayNames)|\#(monthNames))\b|\d{1,2}/\d{1,2})"#
     )
 
     /// Deadline words hidden from the date detector: it reads "due Fri" as a span starting now.

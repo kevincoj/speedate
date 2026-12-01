@@ -37,6 +37,7 @@ At the start of every session, read `docs/brief.md`: what this is, the standing 
 - Checks: `scripts/check.sh` runs everything (unit tests + the phrase table `tests/parser-cases.txt`, printed as expected vs. got, with "now" fixed at Mon Nov 30 2026 9:00 PM Los Angeles). `swift run parsecheck` in `Packages/SpeedateCore` prints just the table. App build: `xcodebuild -project Speedate.xcodeproj -scheme Speedate -derivedDataPath build/DerivedData build`.
 - Signing: automatic, Personal Team `BQJPF9CQ5Y` set on the target in Xcode, fixed bundle ID `dev.speedate.Speedate`. Keep these stable or macOS re-asks for permissions. Hardened runtime is on, so calendar access needs the `personal-information.calendars` entitlement.
 - Dates are resolved by Speedate's own rules in `DateFinder` (weekdays, today/tomorrow, in N days, next week, month/numeric dates, times, ranges), always against the `now` passed in. Apple's date detector can't take a reference date (always the real clock), so it's only a fallback for odd absolute formats. Its quirks if it's ever used more: reads "due Fri" as a span from now, defaults date-only to noon, misses "next week" and "sun 2pm".
+- Time-of-day context words (evening / morning / lunch) live only in `Packages/SpeedateCore/Sources/SpeedateCore/TimeContext.swift`.
 - Older XCTest files use the real clock and check shape; new cases belong in the phrase table instead.
 - Swift language mode 5 for the app and package (avoids strict-concurrency churn).
 - Never commit Google OAuth client secrets or tokens.
