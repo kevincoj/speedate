@@ -52,7 +52,7 @@ public struct CaptureResult: Sendable {
 
 /// Turns the lines read from a screenshot into events, with the spec's rules (no AI):
 /// rows → blocks, sent/posted times as the reference date, one event per date, then title, place and notes.
-public final class CaptureExtractor {
+public final class CaptureExtractor: @unchecked Sendable {  // only constants after init: safe to share between threads
     private let finder: DateFinder
     private let parser: QuickAddParser
 
