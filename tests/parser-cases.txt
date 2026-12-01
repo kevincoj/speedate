@@ -100,3 +100,10 @@ hw 3 by 11p                             | Hw 3                   | deadline Mon 
 
 ## open
 # Results are shown, not checked. Each needs a rule decision.
+# Found by the final milestone 1 review (2026-11-30):
+standup 7 tmr
+office hours wed 10-11
+meeting tmr 3 a lot of people
+show and tell tmr 9
+rent due 1st
+breakfast tmr 7
