@@ -73,6 +73,8 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 - Milestone 2 choices: saved/failed shown in a small bubble under the menu bar icon (not macOS notifications); Undo in the "Added ✓" bubble; Google is the default after sign-in, Apple Calendar stays an option; Settings window from the menu (⌘,). Google permissions: only "see your calendar list" + "create/change/delete events on calendars you own". Sign-in token in the Keychain only. (2026-11-30)
 - Unsent events (offline, signed out) are kept on disk, survive quitting, and retry automatically; covered by a check. (2026-11-30)
 - Google client ID/secret live only in `Speedate/GoogleOAuth.plist` (git-ignored); `scripts/check-secrets.sh` runs before every push and blocks it if credentials are tracked or in history. (2026-11-30)
+- Quick-add default is ⇧⌘D (⌃⌥⌘A was awkward). Both shortcuts can be re-recorded in Settings › Shortcuts; problems (taken, clash with a macOS or Speedate shortcut, no ⌘/⌃/⌥) are shown right there. The capture shortcut has its own recorder now and turns on in milestone 3. (2026-11-30)
+- Settings opens at a fixed size that fits all its controls; checked by the app self-check in `scripts/check.sh`. (2026-11-30)
 - Mass testing: a phrase table (`tests/parser-cases.txt`) with a fixed "now" (Mon Nov 30 2026, 9 PM); `scripts/check.sh` runs everything and prints expected vs. got. Every reported bug is added there first. (2026-11-30)
 - A place written after the time without "at" counts only if it ends in a place word (Hall, Ballroom…) or is "building room" ("ms 6229"); text starting with with/for/about/to/re stays in the title. "building + short room" without a place word is shown as a guess. (2026-11-30)
 - Google Calendar is the main backend, with Apple Calendar supported, behind one shared calendar interface. (2026-11-30)
@@ -87,7 +89,8 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 - Google sign-in setup: after sign-in works in "Testing", the consent screen is switched to "In production" without Google's verification, so sign-ins stop expiring weekly. Trade-offs: Google shows an "unverified app" warning on the sign-in screen (click Advanced › Go to Speedate), and an unverified app is capped at 100 users. Fine for personal use; sharing widely needs Google's verification.
 - Still open in the table: "meeting tmr 3 a lot of people" (the lone-"a" guard blocks the 3 PM guess → all-day) and "show and tell tmr 9" ("show" is an evening word → 9 PM).
 - "show" counts as an evening word, so "show and tell tmr 9" → 9 PM.
-- If ⌃⌥⌘A is taken by another app, the only sign is a line in the menu bar menu.
+- ⇧⌘D is a global shortcut, so it takes over ⇧⌘D inside other apps (e.g. Finder's "Desktop", Safari's "Add to Reading List"). Change it in Settings if that gets in the way.
+- Whether Settings gets keyboard focus can't be checked automatically (macOS only grants focus after a real click); the self-check reports it as "by hand".
 - After a "no Calendar access" error, choosing Open Settings drops that event; it has to be typed again.
 - "tn" means tonight only when nothing else in the text names a day.
 - A bare number after a day is read as an hour ("quiz tmr 2" → 2 PM, as a guess). Accepted trade-off; documented in the table.

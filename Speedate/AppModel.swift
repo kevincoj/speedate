@@ -39,7 +39,8 @@ final class AppModel: ObservableObject, EventSending {
     /// Sends you started (first try, Retry): these always report back; automatic retries only report success.
     private var reportAll: Set<UUID> = []
 
-    init() {
+    /// `automaticRetry: false` is for the self-check, which must never send anything.
+    init(automaticRetry: Bool = true) {
         provider = Destination.Provider(rawValue: defaults.string(forKey: "provider") ?? "") ?? .apple
         googleCalendarID = defaults.string(forKey: "googleCalendarID") ?? ""
         googleCalendarName = defaults.string(forKey: "googleCalendarName") ?? "Speedate"
@@ -50,7 +51,7 @@ final class AppModel: ObservableObject, EventSending {
         waitingCount = outbox.waitingCount
 
         outbox.onResult = { [weak self] item, result in self?.report(item, result) }
-        startAutomaticRetry()
+        if automaticRetry { startAutomaticRetry() }
     }
 
     private func changed() { onChange?() }
