@@ -114,6 +114,19 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             blocks[i].heading = row
         }
 
+        // A list is one event per line, each with its own title and date, so a date never takes the next line's time:
+        // every line has its own day, and either every line has its own time or none does
+        // ("Midterm 1: 9:00 am – 9:50 am Friday, October 9" / "Final exam: 3:00 pm – 6:00 pm Monday, December 14").
+        // Anything else (a flyer's "Friday, December 4" above "7–10 PM", a paragraph that wraps) joins across lines.
+        blocks = blocks.flatMap { block -> [Block] in
+            guard block.rows.count >= 2 else { return [block] }
+            let found = block.rows.map { finder.find(in: Shorthand.expand($0.clean), now: now, calendar: calendar) }
+            let timed = found.map { $0.contains(where: \.hasTime) }
+            guard found.allSatisfy({ $0.contains(where: \.hasDay) }), timed.allSatisfy({ $0 }) || !timed.contains(true)
+            else { return [block] }
+            return block.rows.map { Block(rows: [$0], reference: block.reference, heading: block.heading) }
+        }
+
         // A block with no timestamp above it uses the latest one in the capture, if any.
         let latest = allTimestamps.max { $0.date < $1.date }
         for i in blocks.indices where blocks[i].reference == nil { blocks[i].reference = latest }
@@ -396,10 +409,12 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         func adjacent(_ a: Range<String.Index>, _ b: Range<String.Index>) -> Bool {
             text[a.upperBound..<b.lowerBound].allSatisfy { $0 == " " } && text.distance(from: a.upperBound, to: b.lowerBound) <= 1
         }
+        func isNumberLike(_ word: Substring) -> Bool { word.range(of: #"^\d{1,3}[a-zA-Z]?$"#, options: .regularExpression) != nil }
         var lo = first, hi = last
         while lo > 0, lo > first - 3, let tag = tokens[lo - 1].tag, joinable.contains(tag), !filler(lo - 1), adjacent(tokens[lo - 1].range, tokens[lo].range) { lo -= 1 }
         while hi + 1 < tokens.count, hi < last + 2, let tag = tokens[hi + 1].tag,
-              tag == .number || tag == .noun, adjacent(tokens[hi].range, tokens[hi + 1].range) { hi += 1 }
+              tag == .number || tag == .noun || isNumberLike(text[tokens[hi + 1].range]),  // "Midterm 1:" ("1" isn't always tagged)
+              adjacent(tokens[hi].range, tokens[hi + 1].range) { hi += 1 }
         return String(text[tokens[lo].range.lowerBound..<tokens[hi].range.upperBound])
     }
 
