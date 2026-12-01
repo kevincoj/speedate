@@ -41,4 +41,6 @@ At the start of every session, read `docs/brief.md`: what this is, the standing 
 - Time-of-day context words (evening / morning / lunch) live only in `Packages/SpeedateCore/Sources/SpeedateCore/TimeContext.swift`.
 - Older XCTest files use the real clock and check shape; new cases belong in the phrase table instead.
 - Swift language mode 5 for the app and package (avoids strict-concurrency churn).
-- Never commit Google OAuth client secrets or tokens.
+- Never commit Google OAuth client secrets or tokens. They live only in `Speedate/GoogleOAuth.plist` (git-ignored, bundled into the app; template in `Config/`). `scripts/check-secrets.sh` runs as a pre-push hook (`.git/hooks/pre-push`, local only: recreate it on a fresh clone).
+- Saving: every confirmed event goes into the outbox (`~/Library/Application Support/Speedate/outbox.json`, `Outbox` in SpeedateCore) before sending; `AppModel` routes to Google (`GoogleCalendarClient`) or Apple (`AppleCalendarProvider`) and retries on network return, every 60 s, on launch and after sign-in. Google event IDs come from the outbox item ID, so retries can't duplicate (409 = already saved).
+- Google sign-in: `GoogleAuth` (PKCE, one-time listener on 127.0.0.1, refresh token in Keychain service `dev.speedate.google-oauth`). Scopes: calendar.calendarlist.readonly + calendar.events.owned. The account email comes from the primary calendar's ID (no extra scope).

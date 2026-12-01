@@ -2,14 +2,14 @@ import Foundation
 
 /// How sure the parser is about a field. Drives how the popup shows it:
 /// confident = normal text, guess = filled and pre-selected, unknown = empty.
-public enum Confidence: Equatable, Sendable {
+public enum Confidence: String, Codable, Equatable, Sendable {
     case confident
     case guess
     case unknown
 }
 
 /// One event as parsed from text, before the user confirms it.
-public struct EventDraft: Equatable, Sendable {
+public struct EventDraft: Codable, Equatable, Sendable {
     public var title: String = ""
     public var titleConfidence: Confidence = .unknown
 

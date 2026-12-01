@@ -2,13 +2,6 @@ import AppKit
 import EventKit
 import SpeedateCore
 
-/// Where events are saved. Apple Calendar now; Google Calendar joins in milestone 2.
-protocol CalendarProvider: AnyObject {
-    var calendarName: String { get }
-    func addEvent(_ draft: EventDraft) async throws
-    func listCalendars() async throws -> [String]
-}
-
 enum SaveError: LocalizedError {
     case accessDenied
     case calendarNotFound(String)
@@ -20,7 +13,7 @@ enum SaveError: LocalizedError {
         case .accessDenied:
             return "Speedate doesn't have access to your calendars. Turn it on in System Settings › Privacy & Security › Calendars."
         case .calendarNotFound(let name):
-            return "Couldn't find a calendar named “\(name)”. Check that it's turned on in the Calendar app."
+            return "Couldn't find a calendar named “\(name)”. Check that it's turned on in the Calendar app, or choose another in Settings."
         case .calendarReadOnly(let name):
             return "The calendar “\(name)” doesn't allow new events."
         case .noDate:
@@ -29,14 +22,10 @@ enum SaveError: LocalizedError {
     }
 }
 
-/// Saves through EventKit into the Mac Calendar app, including Google calendars added there.
-final class AppleCalendarProvider: CalendarProvider {
-    let calendarName: String
+/// Saves through EventKit into the Mac Calendar app (including accounts added there).
+@MainActor
+final class AppleCalendarProvider {
     private let store = EKEventStore()
-
-    init(calendarName: String) {
-        self.calendarName = calendarName
-    }
 
     private func ensureAccess() async throws {
         switch EKEventStore.authorizationStatus(for: .event) {
@@ -50,87 +39,48 @@ final class AppleCalendarProvider: CalendarProvider {
         }
     }
 
-    func listCalendars() async throws -> [String] {
+    var hasAccess: Bool { EKEventStore.authorizationStatus(for: .event) == .fullAccess }
+
+    func calendarNames() async throws -> [String] {
         try await ensureAccess()
-        return store.calendars(for: .event).map(\.title)
+        return Array(Set(store.calendars(for: .event).filter(\.allowsContentModifications).map(\.title))).sorted()
     }
 
-    private func targetCalendar() throws -> EKCalendar {
-        let matches = store.calendars(for: .event).filter { $0.title == calendarName }
+    private func calendar(named name: String) throws -> EKCalendar {
+        let matches = store.calendars(for: .event).filter { $0.title == name }
         // If the name exists in several accounts, prefer the Google one.
         let preferred = matches.first { $0.source.title.localizedCaseInsensitiveContains("google") || $0.source.title.contains("@gmail") }
             ?? matches.first { $0.type == .calDAV }
             ?? matches.first
-        guard let calendar = preferred else { throw SaveError.calendarNotFound(calendarName) }
-        guard calendar.allowsContentModifications else { throw SaveError.calendarReadOnly(calendarName) }
+        guard let calendar = preferred else { throw SaveError.calendarNotFound(name) }
+        guard calendar.allowsContentModifications else { throw SaveError.calendarReadOnly(name) }
         return calendar
     }
 
-    func addEvent(_ draft: EventDraft) async throws {
-        guard let start = draft.start, let end = draft.end else { throw SaveError.noDate }
-        try await ensureAccess()
-        store.refreshSourcesIfNecessary()
-
-        let event = EKEvent(eventStore: store)
-        event.calendar = try targetCalendar()
-        event.title = draft.title.isEmpty ? "Untitled event" : draft.title
-        event.isAllDay = draft.isAllDay
-        event.startDate = start
-        event.endDate = end
-        event.location = draft.location.isEmpty ? nil : draft.location
-        event.notes = draft.notes
-        try store.save(event, span: .thisEvent, commit: true)
-    }
-}
-
-/// Saves in the background after the popup closes, and makes failures visible with a retry.
-final class EventSaver {
-    let provider: CalendarProvider
-    var onSaved: (() -> Void)?
-
-    init(provider: CalendarProvider) {
-        self.provider = provider
-    }
-
-    func save(_ draft: EventDraft, sourceText: String, onEdit: @escaping (String, EventDraft) -> Void) {
-        Task { @MainActor in
-            do {
-                try await provider.addEvent(draft)
-                log.info("Saved “\(draft.title, privacy: .private)”")
-                onSaved?()
-            } catch {
-                log.error("Save failed: \(error.localizedDescription, privacy: .public)")
-                showFailure(error, draft: draft, sourceText: sourceText, onEdit: onEdit)
-            }
+    func send(_ item: OutboxItem) async -> SendResult {
+        let draft = item.draft
+        guard let start = draft.start, let end = draft.end else { return .failed(SaveError.noDate.localizedDescription) }
+        do {
+            try await ensureAccess()
+            store.refreshSourcesIfNecessary()
+            let event = EKEvent(eventStore: store)
+            event.calendar = try calendar(named: item.destination.calendarID)
+            event.title = draft.title.isEmpty ? "Untitled event" : draft.title
+            event.isAllDay = draft.isAllDay
+            event.startDate = start
+            event.endDate = end
+            event.location = draft.location.isEmpty ? nil : draft.location
+            event.notes = draft.notes
+            try store.save(event, span: .thisEvent, commit: true)
+            return .sent(eventID: event.eventIdentifier ?? "")
+        } catch {
+            // Local saves don't fix themselves, so these wait for you (Retry / Edit / Settings).
+            return .failed(error.localizedDescription)
         }
     }
 
-    @MainActor
-    private func showFailure(_ error: Error, draft: EventDraft, sourceText: String, onEdit: @escaping (String, EventDraft) -> Void) {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = "Couldn't add “\(draft.title.isEmpty ? "event" : draft.title)”"
-        alert.informativeText = error.localizedDescription
-        alert.addButton(withTitle: "Retry")
-        alert.addButton(withTitle: "Edit…")
-        if case SaveError.accessDenied = error {
-            alert.addButton(withTitle: "Open Settings")
-        }
-        alert.addButton(withTitle: "Discard")
-
-        NSApp.activate(ignoringOtherApps: true)
-        switch alert.runModal() {
-        case .alertFirstButtonReturn:
-            save(draft, sourceText: sourceText, onEdit: onEdit)
-        case .alertSecondButtonReturn:
-            onEdit(sourceText, draft)  // reopen with everything as it was, nothing lost
-        case .alertThirdButtonReturn:
-            if case SaveError.accessDenied = error,
-               let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
-                NSWorkspace.shared.open(url)
-            }
-        default:
-            break
-        }
+    func delete(eventID: String) throws {
+        guard let event = store.event(withIdentifier: eventID) else { return }
+        try store.remove(event, span: .thisEvent, commit: true)
     }
 }
