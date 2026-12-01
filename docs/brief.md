@@ -105,14 +105,14 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 - Quick-add: a weekday written as a single letter ("M 3-4pm") isn't understood.
 - Quick-add: "Saturday, Dec 6" when Dec 6 is a Sunday keeps Dec 6 and shows the date as a guess (italic) to check.
 - Rooms: a building with a 3-digit room is only recognized after "in"/"at" ("in Royce 190"), so course codes like "CS 161" aren't taken for places.
-- While the Google sign-in setup is in "testing" mode, only test users I add can sign in, and sign-ins expire about weekly (re-sign-in needed). Fine for personal use. Sharing widely needs Google's verification review.
+- Google sign-in is "In production" but unverified: other people would see an "unverified app" warning, and at most 100 people can ever sign in. Sharing widely needs Google's verification review.
 - Title guesses from plain paragraphs will sometimes be awkward. The popup is the fix.
 - Ambiguous text (a bare "4" in a table, "tomorrow" in an old message) may be misread.
 - Dates with no year assume the next time that date comes around, unless it passed within the last 3 months (then it stays this year, flagged as a guess).
 
 ## Where we left off
-2026-12-01 (session 2, end):
-- Milestone 2 mostly confirmed: Google sign-in, saving to Google and Undo work in the owner's test. Also done: Settings fixed (was a bare title bar), quick-add moved to ⇧⌘D with shortcut recorders (capture's recorder ready for milestone 3), tidier bubble, after-midnight "tmr" rule. All checks pass: 62 unit tests, 86/86 phrases, app self-check.
-- Next session starts with: (1) the offline test (Wi-Fi off → quick-add → quit → reopen → Wi-Fi on → "sent after reconnecting"); (2) walking the owner through switching the Google consent screen to "In production" so sign-in stops expiring weekly; (3) acceptance check, then mark milestone 2 done.
-- Milestone 3 spec now includes the "written-at" reference date and its example screenshots.
-- Open/fragile: after midnight, "tmr 12:30am" typed at 12:45 AM lands on a time already passed (flagged as past); "day after tomorrow" doesn't shift after midnight. Ask the owner if either needs a rule. Settings keyboard focus can only be checked by hand; Google client secret was pasted in chat once (low risk for a desktop app; can be rotated in Google Cloud Console); two open parser rows still need a rule decision.
+2026-12-01 (session 3):
+- Milestone 2 done. Owner tested sign-in, saving to Google, Undo and the offline test (quit and reopen while offline, sent automatically later). Google sign-in is "In production", with a public home page and privacy policy at kevincoj.github.io/speedate-site.
+- Final review fixes: Edit on a failed event keeps the original until the edit is confirmed; an unreadable outbox file is set aside and reported, never wiped; Google becomes the default only once a calendar has loaded. The offline bubble now appears at once. Checks: 64 unit tests, 86/86 phrases, app self-check with 13 checks.
+- Next: milestone 3 (screen capture). Spec is ready, including the "written-at" reference date. Small review findings left for the owner to decide are listed under Known limits.
+- Not yet published: the privacy-policy wording fix in site/ (waiting for the owner's OK to push).
