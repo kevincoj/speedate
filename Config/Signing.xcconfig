@@ -1,0 +1,4 @@
+// Signing for Speedate. One fixed team + bundle ID so macOS remembers permissions across rebuilds.
+// DEVELOPMENT_TEAM is the Team ID of the "Personal Team" in Xcode › Settings › Accounts.
+DEVELOPMENT_TEAM =
+SPEEDATE_BUNDLE_ID = dev.speedate.Speedate

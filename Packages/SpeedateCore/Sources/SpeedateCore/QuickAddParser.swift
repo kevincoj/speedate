@@ -1,0 +1,94 @@
+import Foundation
+
+/// Turns typed text ("math 27b office hours thurs 3-4pm ms 6229") into an event draft.
+/// Rules only, no AI: fast enough to run on every keystroke.
+public final class QuickAddParser {
+    public static let deadlineLength: TimeInterval = 15 * 60
+    public static let defaultEventLength: TimeInterval = 60 * 60
+
+    private let finder: DateFinder
+
+    public init(finder: DateFinder = DateFinder()) {
+        self.finder = finder
+    }
+
+    public func parse(_ text: String, now: Date = Date(), calendar: Calendar = .current) -> EventDraft {
+        var draft = EventDraft()
+        let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !input.isEmpty else { return draft }
+
+        let hits = finder.find(in: input, now: now, calendar: calendar)
+        let isDeadline = Patterns.deadline.matches(in: input)
+        draft.apply(hits.first.map { Self.when(from: $0, isDeadline: isDeadline, calendar: calendar) })
+
+        // Whatever isn't the date, the deadline words or the place is the title.
+        var rest = input.blanking((hits.first?.ranges ?? []) + Patterns.deadline.allMatches(in: input).map(\.range))
+        if let place = LocationFinder.find(in: rest) {
+            draft.location = place.value
+            draft.locationConfidence = place.confidence
+            rest = rest.blanking([place.range])
+        }
+
+        draft.title = Self.cleanTitle(rest)
+        if draft.title.isEmpty {
+            draft.titleConfidence = .unknown
+        } else {
+            draft.titleConfidence = isDeadline ? .confident : .guess
+        }
+
+        draft.notes = Self.notes(for: input, now: now)
+        return draft
+    }
+
+    /// Re-reads the popup's "When" field after the user edits it.
+    public func parseWhen(_ text: String, now: Date = Date(), calendar: Calendar = .current) -> When? {
+        let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let hit = finder.find(in: input, now: now, calendar: calendar).first else { return nil }
+        var when = Self.when(from: hit, isDeadline: Patterns.deadline.matches(in: input), calendar: calendar)
+        when.confidence = .confident  // the user typed it
+        return when
+    }
+
+    static func when(from hit: DateHit, isDeadline: Bool, calendar: Calendar) -> When {
+        if !hit.hasTime {
+            let day = calendar.startOfDay(for: hit.start)
+            return When(start: day, end: day, isAllDay: true, isDeadline: isDeadline, confidence: hit.confidence)
+        }
+        if isDeadline {
+            // A deadline is a short entry that ends at the deadline time.
+            return When(start: hit.start.addingTimeInterval(-deadlineLength), end: hit.start,
+                        isAllDay: false, isDeadline: true, confidence: hit.confidence)
+        }
+        let length = hit.duration > 0 ? hit.duration : defaultEventLength
+        return When(start: hit.start, end: hit.start.addingTimeInterval(length),
+                    isAllDay: false, isDeadline: false, confidence: hit.confidence)
+    }
+
+    private static let connectors: Set<String> = ["at", "on", "from", "by", "in", "for", "until", "till", "to", "this", "next", "@", "-", "–", "—", "|", "·", "&", "and"]
+
+    static func cleanTitle(_ raw: String) -> String {
+        var words = raw.split(whereSeparator: \.isWhitespace).map(String.init)
+        func trimPunctuation(_ w: String) -> String {
+            w.trimmingCharacters(in: CharacterSet(charactersIn: ",;:()[]"))
+        }
+        while let first = words.first, connectors.contains(trimPunctuation(first).lowercased()) || trimPunctuation(first).isEmpty {
+            words.removeFirst()
+        }
+        while let last = words.last, connectors.contains(trimPunctuation(last).lowercased()) || trimPunctuation(last).isEmpty {
+            words.removeLast()
+        }
+        var title = words.joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: " ,;:-–—|·"))
+        if let first = title.first, first.isLowercase {
+            title = first.uppercased() + title.dropFirst()
+        }
+        return title
+    }
+
+    static func notes(for text: String, now: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "EEE MMM d, yyyy 'at' h:mm a"
+        return "\(text)\n\nQuick-added with Speedate on \(f.string(from: now))"
+    }
+}

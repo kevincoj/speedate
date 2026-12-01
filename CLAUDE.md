@@ -30,7 +30,9 @@ At the start of every session, read `docs/brief.md`: what this is, the standing 
 - Update docs/brief.md (milestones, decisions, known limits, where we left off) and commit everything. Ask before pushing anywhere.
 
 ## Technical notes
-- This Mac has only the Command Line Tools (no full Xcode). Plan: Swift Package Manager builds the code, and a small script wraps it into a menu-bar `.app` (Info.plist with LSUIElement and usage descriptions, ad-hoc codesign). Revisit if Xcode gets installed.
-- Keep the parsing/extraction logic in a separate library target with `swift test` unit tests, so the checks run without the UI.
-- Pitfall: ad-hoc signed builds can make macOS re-ask for permissions (Calendar, Screen Recording) after rebuilds.
+- Layout: `Speedate.xcodeproj` (app, menu bar only) + `Speedate/` (app code, auto-synced folder) + `Packages/SpeedateCore` (parsing rules, no UI) + `Config/` (signing xcconfig, entitlements).
+- Checks: `cd Packages/SpeedateCore && swift test` (parsing). App build: `xcodebuild -project Speedate.xcodeproj -scheme Speedate -derivedDataPath build/DerivedData build`.
+- Signing: automatic, team in `Config/Signing.xcconfig` (`DEVELOPMENT_TEAM`), fixed bundle ID `dev.speedate.Speedate`. Keep these stable or macOS re-asks for permissions. Hardened runtime is on, so calendar access needs the `personal-information.calendars` entitlement.
+- Apple's date detector quirks (handled in `DateFinder`): it reads "due Fri" as a span from now, so deadline words are blanked before detection; date-only results come back at noon; it can't take a reference date, so tests use the real clock and check shape, not fixed dates; it skips "sun"/some abbreviations before a time.
+- Swift language mode 5 for the app and package (avoids strict-concurrency churn).
 - Never commit Google OAuth client secrets or tokens.
