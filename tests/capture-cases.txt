@@ -5,6 +5,7 @@
 #         " | " splits table cells on one row · a blank line is a gap between blocks
 # expect: events: N · past: N · best: Title | when | place · event N: Title | when | place
 #         reference: <part of the timestamp it was read from> or none · undated: Title · no text
+#         notes: <text the best event's (or undated popup's) notes must contain> (everything captured is kept)
 #         when uses the phrase table's notation; add (guess) or (sure) to require it. * = anything, - = empty.
 #
 # Rule: every capture bug that gets reported is added here first, then fixed.
@@ -71,6 +72,9 @@ events: 1
 past: 1
 best: Review session | Tue Nov 24 5:00 PM–6:00 PM | MS 6229
 reference: Sent: Monday
+notes: From: CS 35L TA
+notes: Subject: Review session
+notes: the review session is tomorrow at 5
 
 === Group chat: "this Friday at 7"
 now: Tue Dec 1 2026 10:00 AM
@@ -201,6 +205,25 @@ eggs, milk, coffee beans
 expect:
 events: 0
 undated: Grocery list
+
+=== Only a timestamp: nothing to add, but what was read is kept in notes
+now: Tue Dec 1 2026 10:00 AM
+text:
+Today 9:12 AM
+expect:
+events: 0
+notes: Today 9:12 AM
+
+=== A detail in a separate paragraph is kept in notes
+now: Tue Dec 1 2026 10:00 AM
+text:
+Reading: chapters 4-6, bring laptop
+
+Quiz Fri Dec 4 at 2pm
+expect:
+events: 1
+best: Quiz | Fri Dec 4 2:00 PM–3:00 PM | -
+notes: Reading: chapters 4-6, bring laptop
 
 === No text at all (a picture or empty space)
 now: Tue Dec 1 2026 10:00 AM

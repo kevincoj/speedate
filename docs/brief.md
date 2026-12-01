@@ -94,7 +94,9 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 
 ## Known limits
 - Capture: which lines count as "when it was written" is a set of rules (Today/Yesterday + time, a weekday with an exact-minute time like "Mon 3:12 PM", a past date alone on a line, "Sent:", "Posted …"). A chat time on a round quarter hour ("Mon 3:00 PM") is read as an event, not a timestamp. To tune in milestone 4 with real screenshots.
-- Capture: "largest line = title" uses text width per character; an all-caps line can look bigger than it is.
+- Capture: "largest line = title" uses text width per character; an all-caps line can look bigger than it is. A title in its own paragraph above a same-size "Due …" line isn't picked up (title may come out as "Due"); the full text is still in notes.
+- Capture: in "quiz friday … nvm quiz is thursday" the best event is Friday (first upcoming in reading order), even though the later message corrects it; Thursday is one of the "more dates found".
+- Captured events' notes hold everything that was captured (all paragraphs, email headers, timestamps), so nothing is lost; typing in the popup's top box never replaces them.
 - The spec's BBQ example says "Saturday, Dec 6", but Dec 6, 2026 is a Sunday: Speedate keeps Dec 6 and marks it a guess.
 - Other calendar apps show a new event only after they sync with Google (Apple Calendar on a timer; set Refresh Calendars to every minute or Push). Speedate's save itself is immediate.
 - If the network looks connected but isn't (e.g. hotel Wi-Fi before logging in), the first "Couldn't add" can still take ~15 s and say "Google didn't answer in time". Truly offline is reported at once.
