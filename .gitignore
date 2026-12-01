@@ -22,3 +22,6 @@ Secrets.swift
 
 # Public website: its own public repo (speedate-site)
 site/
+
+# Owner's real screenshots for the capture checks: never committed (may contain names, messages)
+tests/private-fixtures/

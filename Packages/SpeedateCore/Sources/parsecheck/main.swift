@@ -1,13 +1,20 @@
 import Foundation
 import SpeedateCases
 
-// Prints the phrase table (tests/parser-cases.txt) as expected vs. got. Exits 1 if a strict case fails.
-let file = CommandLine.arguments.dropFirst().first.map { URL(fileURLWithPath: $0) } ?? CaseTable.defaultFile
+// Prints the phrase table (tests/parser-cases.txt) and the capture table (tests/capture-cases.txt)
+// as expected vs. got. Exits 1 if a strict phrase or any capture case fails.
+var failed = false
 do {
-    let results = CaseTable.run(try CaseTable.load(file))
+    let results = CaseTable.run(try CaseTable.load())
     print(CaseTable.report(results))
-    exit(results.contains { $0.testCase.strict && !$0.passed } ? 1 : 0)
+    failed = failed || results.contains { $0.testCase.strict && !$0.passed }
+
+    print("")
+    let captures = CaptureCases.run(try CaptureCases.load())
+    print(CaptureCases.report(captures, heading: "Capture cases (text layout)"))
+    failed = failed || captures.contains { !$0.passed }
 } catch {
-    FileHandle.standardError.write("Couldn't read \(file.path): \(error.localizedDescription)\n".data(using: .utf8)!)
+    FileHandle.standardError.write("Couldn't read the case tables: \(error.localizedDescription)\n".data(using: .utf8)!)
     exit(2)
 }
+exit(failed ? 1 : 0)

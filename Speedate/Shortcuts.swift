@@ -22,8 +22,7 @@ final class Shortcuts: ObservableObject {
             }
         }
 
-        /// Capture arrives in milestone 3; its shortcut can be set now but isn't switched on yet.
-        var isAvailable: Bool { self == .quickAdd }
+        var isAvailable: Bool { true }
     }
 
     enum Status: Equatable {

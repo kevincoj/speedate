@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let shortcuts = Shortcuts()
     private var model: AppModel!
     private var settings: SettingsWindowController!
+    private var capture: CaptureController!
 
     static func main() {
         let app = NSApplication.shared
@@ -44,7 +45,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.quickAdd.setCalendarName(self.model.destinationName)
         }
 
-        shortcuts.activate([.quickAdd: { [weak self] in self?.openQuickAdd() }])
+        capture = CaptureController(quickAdd: quickAdd, bubble: model.bubble)
+        shortcuts.activate([
+            .quickAdd: { [weak self] in self?.openQuickAdd() },
+            .capture: { [weak self] in self?.startCapture() },
+        ])
         setUpStatusItem()
         model.bubble.anchor = { [weak self] in
             guard let button = self?.statusItem.button, let window = button.window else { return nil }
@@ -71,9 +76,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(add)
 
-        if case .problem(let message) = shortcuts.status[.quickAdd] {
-            // Failures are visible: also shown next to the recorder in Settings.
-            menu.addItem(disabled("⚠︎ Shortcut not working: \(message)"))
+        let cap = NSMenuItem(title: "Capture…", action: #selector(startCapture), keyEquivalent: "")
+        cap.target = self
+        if let combo = shortcuts.combo(.capture), shortcuts.status[.capture] == .active {
+            cap.title = "Capture…    \(combo.display)"
+        }
+        menu.addItem(cap)
+
+        for action in Shortcuts.Action.allCases {
+            if case .problem(let message) = shortcuts.status[action] {
+                // Failures are visible: also shown next to the recorder in Settings.
+                menu.addItem(disabled("⚠︎ \(action.name) shortcut not working: \(message)"))
+            }
         }
 
         if model.waitingCount > 0 {
@@ -110,6 +124,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         quickAdd.show()
     }
     @objc private func openSettings() { settings.show() }
+    @objc private func startCapture() {
+        model.cancelEdit()
+        capture.start()
+    }
     @objc private func retryNow() { model.retryAll() }
     @objc private func signIn() { settings.show(); model.signIn() }
 

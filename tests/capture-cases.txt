@@ -1,0 +1,209 @@
+# Speedate capture cases: screen text laid out like a screenshot, and what should be found.
+# Run them all with:  scripts/check.sh   (also rendered as stand-in images and read with real text recognition)
+#
+# text:   one screen line per line · [24] sets the line height (bigger = larger text, default 16)
+#         " | " splits table cells on one row · a blank line is a gap between blocks
+# expect: events: N · past: N · best: Title | when | place · event N: Title | when | place
+#         reference: <part of the timestamp it was read from> or none · undated: Title · no text
+#         when uses the phrase table's notation; add (guess) or (sure) to require it. * = anything, - = empty.
+#
+# Rule: every capture bug that gets reported is added here first, then fixed.
+# Your real screenshots go in tests/private-fixtures/ (git-ignored) with a .txt of what's expected: see the README there.
+
+=== BBQ paragraph (spec example; "Saturday, Dec 6" is a Sunday in 2026, so the date is a guess)
+now: Tue Dec 1 2026 10:00 AM
+text:
+We're hosting a BBQ for the Habitat charity! It will take place on
+Saturday, Dec 6 from 12–3pm. We're looking to have it at Sunset Park.
+Posted Nov 28.
+expect:
+events: 1
+best: BBQ for the Habitat charity | Sun Dec 6 12:00 PM–3:00 PM (guess) | Sunset Park
+reference: Posted Nov 28
+
+=== Canvas assignment page
+now: Tue Dec 1 2026 10:00 AM
+text:
+[24] Problem Set 6
+Due Thu Dec 3 by 11:59pm    Points 10
+Submitting a file upload
+expect:
+events: 1
+best: Problem Set 6 | deadline Thu Dec 3 ending 11:59 PM | -
+reference: none
+
+=== Syllabus schedule table (one event per row; the past row is kept but isn't the best)
+now: Tue Dec 1 2026 10:00 AM
+text:
+[20] CS 35L Schedule
+Week | Date | Topic | Room
+Week 9 | Tue Nov 24 | Midterm 2 | MS 6229
+Week 10 | Tue Dec 8 | Final review | MS 6229
+Finals | Mon Dec 14 | Final exam | Royce Hall 190
+expect:
+events: 3
+past: 1
+best: Final review | all-day Tue Dec 8 | MS 6229
+event 3: Final exam | all-day Mon Dec 14 | Royce Hall 190
+
+=== Event flyer (largest line is the title; date and time on separate lines are joined)
+now: Tue Dec 1 2026 10:00 AM
+text:
+[32] WINTER SOCIAL
+Friday, December 4
+7–10 PM
+Ackerman Ballroom
+Free food · All welcome
+expect:
+events: 1
+best: Winter Social | Fri Dec 4 7:00 PM–10:00 PM | Ackerman Ballroom
+
+=== Email with header dates ("tomorrow" = the day after it was sent; already past)
+now: Tue Dec 1 2026 10:00 AM
+text:
+From: CS 35L TA
+Sent: Monday, November 23, 2026 3:02 PM
+Subject: Review session
+
+Hi all, the review session is tomorrow at 5 in MS 6229.
+expect:
+events: 1
+past: 1
+best: Review session | Tue Nov 24 5:00 PM–6:00 PM | MS 6229
+reference: Sent: Monday
+
+=== Group chat: "this Friday at 7"
+now: Tue Dec 1 2026 10:00 AM
+text:
+Today 9:12 AM
+Alex: are we still on for trivia this Friday at 7?
+expect:
+events: 1
+best: Trivia | Fri Dec 4 7:00 PM–8:00 PM | *
+reference: Today 9:12 AM
+
+=== Page with a "posted on" date ("next Wednesday" from Fri Nov 20 has passed)
+now: Tue Dec 1 2026 10:00 AM
+text:
+Posted on Fri Nov 20
+Club fair is next Wednesday at 11am in Bruin Plaza.
+expect:
+events: 1
+past: 1
+best: Club fair | Wed Nov 25 11:00 AM–12:00 PM | Bruin Plaza
+reference: Posted on Fri Nov 20
+
+# --- Written-at reference cases (docs/spec.md) ---
+
+=== iMessage: "Yesterday 9:41 PM" then "dinner tmr at 7?"
+now: Tue Dec 1 2026 10:00 AM
+text:
+Yesterday 9:41 PM
+dinner tmr at 7?
+expect:
+events: 1
+best: Dinner | Tue Dec 1 7:00 PM–8:00 PM (guess) | -
+reference: Yesterday 9:41 PM
+
+=== Group chat: "Sat Nov 28" then "study group this friday 4pm"
+now: Tue Dec 1 2026 10:00 AM
+text:
+Sat Nov 28
+study group this friday 4pm
+expect:
+events: 1
+best: Study group | Fri Dec 4 4:00 PM–5:00 PM (sure) | -
+reference: Sat Nov 28
+
+=== Forum post: "Posted Nov 28", "next Tuesday 2–3pm"
+now: Tue Dec 1 2026 10:00 AM
+text:
+Posted Nov 28
+Office hours moved to next Tuesday 2–3pm
+expect:
+events: 1
+best: Office hours | Tue Dec 1 2:00 PM–3:00 PM (guess) | -
+reference: Posted Nov 28
+
+=== Chat written after midnight: "lunch tmr?" means later that day
+now: Tue Dec 1 2026 9:00 AM
+text:
+Today 12:50 AM
+lunch tmr?
+expect:
+events: 1
+best: Lunch | Tue Dec 1 12:00 PM–1:00 PM (guess) | -
+reference: Today 12:50 AM
+
+=== Chat, two messages with their own times
+now: Tue Dec 1 2026 10:00 AM
+text:
+Mon 3:12 PM
+quiz friday
+
+Today 9:00 AM
+nvm quiz is thursday
+expect:
+events: 2
+best: Quiz | all-day Fri Dec 4 | -
+event 2: Quiz | all-day Thu Dec 3 | -
+reference: Mon 3:12 PM
+
+=== No timestamp: relative dates are guesses
+now: Tue Dec 1 2026 10:00 AM
+text:
+party saturday 9pm
+expect:
+events: 1
+best: Party | Sat Dec 5 9:00 PM–10:00 PM (guess) | -
+reference: none
+
+=== No timestamp, full date with a year: sure
+now: Tue Dec 1 2026 10:00 AM
+text:
+Final exam Dec 12, 2026 8am
+expect:
+events: 1
+best: Final exam | Sat Dec 12 8:00 AM–9:00 AM (sure) | -
+reference: none
+
+# --- Which event is "best" ---
+
+=== Best: the first upcoming one in reading order
+now: Tue Dec 1 2026 10:00 AM
+text:
+Midterm 1 was on Tue Nov 17.
+Midterm 2 is Thu Dec 10 at 6pm in Dodd Hall 161.
+Final exam is Mon Dec 14 at 8am.
+expect:
+events: 3
+past: 1
+best: Midterm 2 | Thu Dec 10 6:00 PM–7:00 PM | Dodd Hall 161
+event 3: Final exam | Mon Dec 14 8:00 AM–9:00 AM | -
+
+=== Best: a past one only when nothing is upcoming
+now: Tue Dec 1 2026 10:00 AM
+text:
+Midterm 1 was on Tue Nov 17.
+Midterm 2 was on Tue Nov 24.
+expect:
+events: 2
+past: 2
+best: Midterm 1 | all-day Tue Nov 17 | -
+
+# --- Nothing found ---
+
+=== Text but no date: the popup opens with a guessed title
+now: Tue Dec 1 2026 10:00 AM
+text:
+[22] Grocery list
+eggs, milk, coffee beans
+expect:
+events: 0
+undated: Grocery list
+
+=== No text at all (a picture or empty space)
+now: Tue Dec 1 2026 10:00 AM
+text:
+expect:
+no text

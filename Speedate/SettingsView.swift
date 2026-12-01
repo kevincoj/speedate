@@ -113,7 +113,7 @@ struct ShortcutRow: View {
             case .off:
                 Text("Off. Use the menu bar menu instead.").foregroundStyle(.secondary).font(.caption)
             case .notYetAvailable:
-                Text("Starts working with screen capture (milestone 3).").foregroundStyle(.secondary).font(.caption)
+                EmptyView()
             default:
                 EmptyView()
             }

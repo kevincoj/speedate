@@ -44,6 +44,7 @@ enum SelfCheck {
         checkBubble(check)
         checkOffline(check)
         checkEditKeepsEvent(check)
+        checkCapture(check)
         finish(failures)
     }
 
@@ -125,6 +126,40 @@ enum SelfCheck {
         let titles = model.outbox.items.map(\.draft.title)
         check(titles == ["Self-check edited (never sent)"], "Edit then Enter: the edited version replaces the original")
         model.bubble.hide()
+    }
+
+    /// Capture without the screen: a drawn picture → real text recognition → the real popup (nothing is saved).
+    private static func checkCapture(_ check: @escaping (Bool, String) -> Void) {
+        let quickAdd = QuickAddController(parser: QuickAddParser(), calendarName: "Self-check") { _, _ in }
+        let bubble = BubbleController()
+        let capture = CaptureController(quickAdd: quickAdd, bubble: bubble)
+        let extractor = CaptureExtractor()
+        let point = NSPoint(x: 400, y: 600)
+
+        guard let chat = CaptureController.picture(["Yesterday 9:41 PM", "study group tmr 4pm in Powell Library"]),
+              let blank = CaptureController.picture([]) else { check(false, "Capture: draw test pictures"); return }
+
+        // Wait for the launch warm-up (started by CaptureController) to finish, as it would have in the app.
+        let warmStart = CFAbsoluteTimeGetCurrent()
+        _ = extractor.extract((try? TextReader.read(CaptureController.picture(["Warm up", "lunch fri 1pm"])!)) ?? [])
+        print("      Capture: warm-up at launch took about \(Int((CFAbsoluteTimeGetCurrent() - warmStart) * 1000)) ms (once, in the background)")
+        let t0 = CFAbsoluteTimeGetCurrent()
+        let lines = (try? TextReader.read(chat)) ?? []
+        let result = extractor.extract(lines)
+        capture.present(result, near: point)
+        let ms = Int((CFAbsoluteTimeGetCurrent() - t0) * 1000)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        print("      Capture: read \(lines.count) lines and showed the popup in \(ms) ms · title “\(quickAdd.shownTitle)” · when “\(quickAdd.shownWhen)” · “\(quickAdd.shownInfo)”")
+        check(quickAdd.isShown && quickAdd.shownTitle == "Study group", "Capture: popup opens with the event read from the picture")
+        check(ms <= 300, "Capture: reading + popup within 300 ms (\(ms) ms; the system's capture step itself isn't included)")
+        check(quickAdd.shownWhen.hasPrefix("Tue Dec 1, 4:00") && quickAdd.shownInfo.hasPrefix("Read as of"), "Capture: date read relative to the chat time, and it says so")
+        quickAdd.close()
+
+        capture.present(extractor.extract((try? TextReader.read(blank)) ?? []), near: point)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        let bubbleTitle = bubble.panel.contentView?.allSubviews(of: NSTextField.self).first?.stringValue ?? ""
+        check(bubble.panel.isVisible && bubbleTitle == "No text found" && !quickAdd.isShown, "Capture: nothing readable shows “No text found”, not an empty popup")
+        bubble.hide()
     }
 
     private static func finish(_ failures: [String]) {

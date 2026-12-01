@@ -1,0 +1,105 @@
+import CoreGraphics
+import Foundation
+import SpeedateCases
+import SpeedateCore
+
+// Renders every capture case as a stand-in screenshot, reads it with real text recognition (fast and accurate),
+// and checks the result against tests/capture-cases.txt. Also runs your own screenshots in tests/private-fixtures/
+// (each picture plus a same-named .txt with "now:" and the expected lines) when that folder exists.
+// Stand-in pictures are saved to evidence/standins/ so you can look at them.
+
+let root = CaptureCases.defaultFile.deletingLastPathComponent().deletingLastPathComponent()
+let evidence = root.appendingPathComponent("evidence/standins")
+let extractor = CaptureExtractor()
+
+func ms(_ seconds: Double) -> String { "\(Int((seconds * 1000).rounded())) ms" }
+func median(_ xs: [Double]) -> Double { xs.isEmpty ? 0 : xs.sorted()[xs.count / 2] }
+
+struct Run { var results: [CaptureCases.Result]; var readTimes: [Double]; var totalTimes: [Double] }
+
+func run(_ items: [(CaptureCases.Case, CGImage)], level: TextReader.Level) -> Run {
+    var results: [CaptureCases.Result] = []
+    var reads: [Double] = []
+    var totals: [Double] = []
+    for (c, image) in items {
+        let t0 = CFAbsoluteTimeGetCurrent()
+        let lines = (try? TextReader.read(image, level: level)) ?? []
+        let t1 = CFAbsoluteTimeGetCurrent()
+        let result = extractor.extract(lines, now: c.now, calendar: CaseTable.calendar)
+        let t2 = CFAbsoluteTimeGetCurrent()
+        reads.append(t1 - t0)
+        totals.append(t2 - t0)
+        results.append(CaptureCases.check(c, result))
+    }
+    return Run(results: results, readTimes: reads, totalTimes: totals)
+}
+
+do {
+    TextReader.warmUp()
+    var failed = false
+
+    // Stand-ins
+    let cases = try CaptureCases.load()
+    let items = cases.map { c -> (CaptureCases.Case, CGImage) in
+        let image = StandIn.render(c)
+        let name = c.name.prefix(40).replacingOccurrences(of: "[^A-Za-z0-9]+", with: "-", options: .regularExpression)
+        StandIn.save(image, to: evidence.appendingPathComponent("\(name).png"))
+        return (c, image)
+    }
+    // DUMP=<part of a case name>: print the lines the reader returns, then stop.
+    if let want = ProcessInfo.processInfo.environment["DUMP"] {
+        for (c, image) in items where c.name.lowercased().contains(want.lowercased()) {
+            print("== \(c.name)")
+            for l in (try? TextReader.read(image)) ?? [] {
+                print(String(format: "  y %6.1f  h %5.1f  x %6.1f  w %6.1f  %@", l.y, l.height, l.x, l.width, l.text))
+            }
+        }
+        exit(0)
+    }
+    var passing: [TextReader.Level] = []
+    for level in [TextReader.Level.fast, .accurate] {
+        let r = run(items, level: level)
+        let ok = r.results.allSatisfy(\.passed)
+        if ok { passing.append(level) }
+        print(CaptureCases.report(r.results, heading: "Stand-in screenshots, \(level.rawValue) text recognition"))
+        print("Timing (\(level.rawValue)): reading text median \(ms(median(r.readTimes))), slowest \(ms(r.readTimes.max() ?? 0)); "
+              + "reading + finding events median \(ms(median(r.totalTimes))), slowest \(ms(r.totalTimes.max() ?? 0))")
+        print("")
+        if level == TextReader.defaultLevel && !ok { failed = true }
+    }
+    print("The app uses: \(TextReader.defaultLevel.rawValue). Levels that read every stand-in correctly: "
+          + (passing.isEmpty ? "none" : passing.map(\.rawValue).joined(separator: ", ")))
+
+    // Your screenshots (never committed)
+    let privateDir = root.appendingPathComponent("tests/private-fixtures")
+    if let files = try? FileManager.default.contentsOfDirectory(at: privateDir, includingPropertiesForKeys: nil) {
+        var privateItems: [(CaptureCases.Case, CGImage)] = []
+        for image in files where ["png", "jpg", "jpeg", "heic"].contains(image.pathExtension.lowercased()) {
+            let sidecar = image.deletingPathExtension().appendingPathExtension("txt")
+            guard let text = try? String(contentsOf: sidecar, encoding: .utf8) else {
+                print("  (skipped \(image.lastPathComponent): no \(sidecar.lastPathComponent) with what's expected)")
+                continue
+            }
+            // The .txt holds "now: …" (when the screenshot was taken), then "expect:" and the expected lines.
+            guard let c = try CaptureCases.parse("=== \(image.lastPathComponent)\n" + text).first, !c.expect.isEmpty,
+                  let cg = TextReader.load(image) else {
+                print("  (skipped \(image.lastPathComponent): its .txt needs “expect:” followed by what should be found)")
+                continue
+            }
+            privateItems.append((c, cg))
+        }
+        print("")
+        if privateItems.isEmpty {
+            print("Your screenshots (tests/private-fixtures): none yet")
+        } else {
+            let r = run(privateItems, level: TextReader.defaultLevel)
+            print(CaptureCases.report(r.results, heading: "Your screenshots (tests/private-fixtures)"))
+            print("Timing: median \(ms(median(r.totalTimes))), slowest \(ms(r.totalTimes.max() ?? 0))")
+            failed = failed || r.results.contains { !$0.passed }
+        }
+    }
+    exit(failed ? 1 : 0)
+} catch {
+    FileHandle.standardError.write("capturecheck: \(error.localizedDescription)\n".data(using: .utf8)!)
+    exit(2)
+}
