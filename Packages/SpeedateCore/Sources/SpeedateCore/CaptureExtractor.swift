@@ -311,8 +311,13 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                 draft.title = title.text
                 draft.titleConfidence = title.confident ? .confident : .guess
             }
-            // The place in the event's own sentence; the whole block's only when it has just this one event.
-            if let place = LocationFinder.find(in: blankedSentence) ?? (hits.count == 1 ? LocationFinder.find(in: blanked) : nil) {
+            // "both in …" / "all in …" / "each in …" gives every event in the sentence that place; otherwise the place
+            // in the event's own part; the whole block's only when it has just this one event.
+            let fullSentence = blanked.substring(Self.sentence(containing: hit.ranges[0], in: text))
+            let shared = Self.sharedPlace.firstMatch(in: fullSentence).flatMap { m in
+                LocationFinder.find(in: (fullSentence as NSString).substring(from: m.range(at: 1).location))  // from "in …"
+            }
+            if let place = shared ?? LocationFinder.find(in: blankedSentence) ?? (hits.count == 1 ? LocationFinder.find(in: blanked) : nil) {
                 draft.location = place.value
                 draft.locationConfidence = place.confidence
             }
@@ -325,6 +330,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
     }
 
     private static let sentenceBreak = Patterns.regex(#"[.!?](?=\s|$)"#)
+    private static let sharedPlace = Patterns.regex(#"\b(?:both|all|each)\s+((?:in|at)\b)"#)
     private static let clauseBreak = Patterns.regex(#"[;,]|\band\b"#)
 
     private static let dateListGap = Patterns.regex(#"^(?:\s|[,;&/+]|\band\b|\bor\b|\bthen\b)*$"#)
@@ -404,6 +410,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             let words = raw.blanking(finder.find(in: raw).flatMap(\.ranges))
             var t = QuickAddParser.cleanTitle(words.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression))
             t = t.trimmingCharacters(in: CharacterSet(charactersIn: "!?.,:;- "))
+            t = Self.stripStrayWords(t)
             guard t.count >= 2, t.rangeOfCharacter(from: .letters) != nil,
                   let first = t.split(separator: " ").first, !Self.pronouns.contains(first.lowercased()) else { return }
             if t.count > 60 { t = String(t.prefix(57)).trimmingCharacters(in: .whitespaces) + "…" }
@@ -462,6 +469,20 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         "nvm", "ok", "okay", "btw", "lol", "fyi", "pls", "plz", "please", "hey", "hi", "hello", "yeah", "yes", "no",
         "also", "so", "reminder", "update", "updated", "new", "omg", "ngl", "tbh", "idk", "ya", "yo", "guys", "all",
     ]
+
+    private static let leadingStray = Patterns.regex(#"^(?:(?:then|also|and|plus|next)\b[\s,]*)+"#)
+    private static let trailingStray = Patterns.regex(#"(?:\s+(?:is|are|will\s+be))+$"#)
+
+    /// "then gym" → "gym", "presentations are" → "presentations": connectors and linking verbs left over from a sentence.
+    static func stripStrayWords(_ t: String) -> String {
+        var t = t
+        for pattern in [leadingStray, trailingStray] {
+            if let m = pattern.firstMatch(in: t), m.range.length < (t as NSString).length {
+                t = (t as NSString).replacingCharacters(in: m.range, with: "")
+            }
+        }
+        return t.trimmingCharacters(in: CharacterSet(charactersIn: "!?.,:;- "))
+    }
 
     /// "WINTER SOCIAL" → "Winter Social"; otherwise only the first letter is raised.
     static func tidyCase(_ t: String) -> String {
