@@ -113,13 +113,7 @@ final class QuickAddParserTests: XCTestCase {
         XCTAssertEqual(hour(d.start), 19)
     }
 
-    func testPastDateWithoutYearRollsForward() {
-        let d = parse("exam on Sept 3 at 4pm")
-        XCTAssertEqual(d.title, "Exam")
-        XCTAssertGreaterThan(d.start!, cal.startOfDay(for: now))
-        XCTAssertLessThan(d.start!, now.addingTimeInterval(366 * 86400))
-        XCTAssertEqual(month(d.start), 9)
-    }
+    // Past dates without a year: covered by tests/parser-cases.txt (needs a fixed "now").
 
     func testExplicitYearIsKept() {
         let d = parse("graduation june 12 2027 10am")

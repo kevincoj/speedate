@@ -67,6 +67,7 @@ Not runnable yet: signing still needs the Personal Team set (see Where we left o
 - Native Swift app instead of the kit's default single page/script: needs global hotkeys, screen capture and on-device text recognition across all apps. (2026-11-30)
 - No AI in v1: rules plus Apple's built-in date detection are fast, free and private. The confirmation popup covers the gaps. (2026-11-30)
 - Dates are now worked out by Speedate's own rules, with Apple's date detector only as a backup for unusual fixed-date formats. Why: the detector can't be told what "now" is, so results drifted day to day and couldn't be tested against a fixed table. Same speed and privacy. (2026-11-30)
+- Date rules decided by the owner: a day already past is kept but flagged; "tonight" after 7 PM = next full hour; "next friday" = Friday of next week (guess); bare hour after a day: 1–7 PM, 8–11 AM, 12 noon (guess); past date within 3 months stays this year (guess), older → next year; "mwf" → next matching day (guess); end before start → overnight only PM→AM, otherwise 1 hour (guess); same day named twice → the mention with the time sets the date, the other stays in the title; "this fri" is sure. (2026-11-30)
 - Mass testing: a phrase table (`tests/parser-cases.txt`) with a fixed "now" (Mon Nov 30 2026, 9 PM); `scripts/check.sh` runs everything and prints expected vs. got. Every reported bug is added there first. (2026-11-30)
 - A place written after the time without "at" counts only if it ends in a place word (Hall, Ballroom…) or is "building room" ("ms 6229"); text starting with with/for/about/to/re stays in the title. "building + short room" without a place word is shown as a guess. (2026-11-30)
 - Google Calendar is the main backend, with Apple Calendar supported, behind one shared calendar interface. (2026-11-30)
@@ -79,18 +80,19 @@ Not runnable yet: signing still needs the Personal Team set (see Where we left o
 
 ## Known limits
 - "tn" means tonight only when nothing else in the text names a day.
-- Open rule decisions (shown in the table's open section): time already passed today, "tonight" after 7pm, "next friday", bare hour ("tmr 7"), past dates rolling to next year, "mwf", end before start, the same day named twice.
+- A bare number after a day is read as an hour ("quiz tmr 2" → 2 PM, as a guess). Accepted trade-off; documented in the table.
+- "mwf"/"tth" picks only the next matching day (repeating events are later).
 - Quick-add: a weekday written as a single letter ("M 3-4pm") isn't understood.
 - Quick-add: "Saturday, Dec 6" when Dec 6 is a Sunday keeps Dec 6 and shows the date as a guess (italic) to check.
 - Rooms: a building with a 3-digit room is only recognized after "in"/"at" ("in Royce 190"), so course codes like "CS 161" aren't taken for places.
 - While the Google sign-in setup is in "testing" mode, only test users I add can sign in, and sign-ins expire about weekly (re-sign-in needed). Fine for personal use. Sharing widely needs Google's verification review.
 - Title guesses from plain paragraphs will sometimes be awkward. The popup is the fix.
 - Ambiguous text (a bare "4" in a table, "tomorrow" in an old message) may be misread.
-- Dates with no year assume the next time that date comes around.
+- Dates with no year assume the next time that date comes around, unless it passed within the last 3 months (then it stays this year, flagged as a guess).
 
 ## Where we left off
 2026-11-30:
 - Milestone 1 built, signed and running. Owner hand-tested: core works. Their 5 fixes are done (building before place word, 1–4 digit rooms, place after the time without "at", shorthand, no fake noon). A review then found the place-after-time rule too broad; tightened and covered by the table.
-- New: own date rules + phrase table with fixed "now"; `scripts/check.sh` passes (48 unit tests, 38/38 strict phrases).
-- Open: owner to decide rules for the 11 open phrases; then re-test in the app, run the acceptance check, and mark milestone 1 done.
+- New: own date rules + phrase table with fixed "now"; open cases decided and made strict. `scripts/check.sh` passes (46 unit tests, 53/53 strict phrases).
+- Open: owner re-tests in the app; then run the acceptance check and mark milestone 1 done.
 - Then: milestone 2 (Google sign-in).

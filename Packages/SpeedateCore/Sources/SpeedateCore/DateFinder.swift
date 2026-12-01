@@ -30,6 +30,8 @@ public final class DateFinder {
         case absolute(year: Int?, month: Int, day: Int, namedWeekday: Int?)
         case relative(days: Int)
         case weekday(Int, next: Bool)
+        /// Class-schedule letters ("mwf", "tth"): the next of these days.
+        case anyOf([Int])
         case nextWeek
     }
 
@@ -38,6 +40,8 @@ public final class DateFinder {
         var kind: DayKind
         /// "tonight" is a day with a built-in (vague) time.
         var impliedTime: TimeMatch?
+        /// Stays in the title so it's noticed ("Class mwf").
+        var keepInTitle = false
     }
 
     struct TimeMatch {
@@ -67,6 +71,11 @@ public final class DateFinder {
     private static let inN = Patterns.regex(#"\bin\s+(\d{1,2}|\#(numberWords))\s+(days?|weeks?)\b"#)
     private static let relativeWord = Patterns.regex(#"\b(today|tonight|tomorrow|yesterday)\b"#)
     private static let weekday = Patterns.regex(#"\b(?:(this|next|coming)\s+)?(\#(wd))\b\.?"#)
+
+    /// "mwf", "tth", "tr", "mw": two or more class-schedule day letters.
+    private static let dayLetters = Patterns.regex(#"\b((?:m|tu|th|t|w|r|f){2,5})\b"#)
+    /// A bare number right after a day ("tmr 7") when nothing but the end, punctuation or a place/companion follows.
+    private static let bareNumberAfterDay = Patterns.regex(#"^\s+(\d{1,2})\b(?=\s*$|\s*[,;.!?)]|\s+(?:at|in|@|with|w/|for|and)\b)"#)
 
     private static let timeRange = Patterns.regex(
         #"(?<![\d/:.-])\b(\d{1,2})(?::(\d{2}))?\s*\#(meridiem)?\s*(?:-|–|—|\bto\b|\buntil\b|\btill\b)\s*(\d{1,2})(?::(\d{2}))?\s*\#(meridiem)?(?![a-z\d])"#
@@ -148,12 +157,31 @@ public final class DateFinder {
                 found.append(DayMatch(range: m.range, kind: .relative(days: 0), impliedTime: t))
             }
         }
+        for m in dayLetters.allMatches(in: text) where free(m.range) {
+            let code = text.substring(m.range(at: 1)).lowercased()
+            if let days = Self.classDays(code) {
+                found.append(DayMatch(range: m.range, kind: .anyOf(days), keepInTitle: true))
+            }
+        }
         for m in weekday.allMatches(in: text) where free(m.range) {
             guard let n = weekdayGroup(m, 2) else { continue }
             let isNext = m.range(at: 1).location != NSNotFound && text.substring(m.range(at: 1)).lowercased() == "next"
             found.append(DayMatch(range: m.range, kind: .weekday(n, next: isNext)))
         }
         return found.sorted { $0.range.location < $1.range.location }
+    }
+
+    /// "mwf" → [Mon, Wed, Fri]; nil if the letters aren't a day code (each day once, at least two days).
+    static func classDays(_ code: String) -> [Int]? {
+        var rest = Substring(code)
+        var days: [Int] = []
+        let units: [(String, Int)] = [("th", 5), ("tu", 3), ("m", 2), ("t", 3), ("w", 4), ("r", 5), ("f", 6)]
+        while !rest.isEmpty {
+            guard let (u, d) = units.first(where: { rest.hasPrefix($0.0) }), !days.contains(d) else { return nil }
+            days.append(d)
+            rest = rest.dropFirst(u.count)
+        }
+        return days.count >= 2 ? days : nil
     }
 
     static func findTimes(in text: String, avoiding taken: [NSRange]) -> (explicit: [TimeMatch], vague: [TimeMatch]) {
@@ -208,6 +236,15 @@ public final class DateFinder {
             guard let h = int(m, 1), (1...12).contains(h) else { continue }
             add(TimeMatch(range: m.range, hour: ambiguous(h).0, minute: 0, end: nil, confidence: .guess, vague: false, removeFromTitle: true))
         }
+        // "dinner tmr 7", "quiz tmr 2": a bare 1–12 right after a day is an hour (1–7 PM, 8–11 AM, 12 noon), as a guess.
+        let ns = text as NSString
+        for day in taken {
+            let after = NSMaxRange(day)
+            guard after < ns.length, let m = bareNumberAfterDay.firstMatch(in: ns.substring(from: after)) else { continue }
+            let r = NSRange(location: after + m.range(at: 1).location, length: m.range(at: 1).length)
+            guard free(r), let h = Int(ns.substring(with: r)), (1...12).contains(h) else { continue }
+            add(TimeMatch(range: r, hour: ambiguous(h).0, minute: 0, end: nil, confidence: .guess, vague: false, removeFromTitle: true))
+        }
 
         var vagueFound: [TimeMatch] = []
         for m in vague.allMatches(in: text) where free(m.range) {
@@ -251,13 +288,33 @@ public final class DateFinder {
             if time == nil { time = day.impliedTime ?? (i == 0 ? vague.first : nil) }
 
             guard let (date, dayConfidence) = resolve(day.kind, time: time, now: now, calendar: calendar) else { continue }
-            hits.append(makeHit(day: date, dayRange: day.range, dayConfidence: dayConfidence, time: time, calendar: calendar))
+            var hit = makeHit(day: date, dayRange: day.keepInTitle ? nil : day.range, dayConfidence: dayConfidence, time: time, calendar: calendar)
+            if day.keepInTitle, hit.ranges.isEmpty || hit.ranges == [day.range] { hit.ranges = time.map { [$0.range] } ?? [] }
+
+            // "tonight" said after 7 PM: the next full hour.
+            if let implied = day.impliedTime, time?.range == implied.range, hit.start < now,
+               let hourStart = calendar.dateInterval(of: .hour, for: now)?.start,
+               let next = calendar.date(byAdding: .hour, value: 1, to: hourStart) {
+                hit.start = next
+            }
+            // A day you named that has already passed ("tdy 10am" at 9 PM) is kept, but flagged.
+            if hit.hasTime ? hit.start < now : hit.start < calendar.startOfDay(for: now) {
+                hit.confidence = .guess
+            }
+            hits.append(hit)
+        }
+
+        // The same day named twice ("tuesday night trivia tues 9pm"): the mention with the time sets the date,
+        // the other stays in the title.
+        hits = hits.filter { h in
+            h.hasTime || !hits.contains { $0.hasTime && calendar.isDate($0.start, inSameDayAs: h.start) }
         }
 
         // Times with no day: the next time that clock time comes around, as a guess.
         for t in unused {
             let today = calendar.startOfDay(for: now)
             var hit = makeHit(day: today, dayRange: nil, dayConfidence: .guess, time: t, calendar: calendar)
+            hit.confidence = .guess
             if hit.start < now, let next = calendar.date(byAdding: .day, value: 1, to: hit.start) {
                 hit.start = next
             }
@@ -275,11 +332,20 @@ public final class DateFinder {
         if time.removeFromTitle, time.range != dayRange { ranges.append(time.range) }
         let start = calendar.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: day) ?? day
         var duration: TimeInterval = 0
+        var endIsTypo = false
         if let end = time.end, var endDate = calendar.date(bySettingHour: end.hour, minute: end.minute, second: 0, of: day) {
-            if endDate <= start { endDate = calendar.date(byAdding: .day, value: 1, to: endDate) ?? endDate }  // "9pm-1am"
+            if endDate <= start {
+                if time.hour >= 12 && end.hour < 12 {
+                    endDate = calendar.date(byAdding: .day, value: 1, to: endDate) ?? endDate  // overnight: "9pm-1am"
+                } else {
+                    // "3pm-2pm": the end can't be right; use the usual hour and flag it.
+                    endDate = start.addingTimeInterval(3600)
+                    endIsTypo = true
+                }
+            }
             duration = endDate.timeIntervalSince(start)
         }
-        let confidence: Confidence = (dayConfidence == .guess || time.confidence == .guess) ? .guess : .confident
+        let confidence: Confidence = (dayConfidence == .guess || time.confidence == .guess || endIsTypo) ? .guess : .confident
         return DateHit(ranges: ranges.isEmpty ? [time.range] : ranges, start: start, duration: duration,
                        hasTime: true, hasDay: true, confidence: confidence)
     }
@@ -310,11 +376,24 @@ public final class DateFinder {
             }
             return (add(delta), .confident)
 
+        case .anyOf(let weekdays):
+            // The next of these days (today counts if the time hasn't passed). One date for now; repeating is for later.
+            let options = weekdays.map { w -> Int in
+                var delta = (w - todayWeekday + 7) % 7
+                if delta == 0, let time, let at = calendar.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: today), at < now {
+                    delta = 7
+                }
+                return delta
+            }
+            return (add(options.min() ?? 0), .guess)
+
         case .absolute(let year, let month, let day, let named):
             var c = DateComponents(year: year ?? calendar.component(.year, from: now), month: month, day: day)
             guard var date = calendar.date(from: c), calendar.component(.day, from: date) == day else { return nil }
-            if year == nil && date < today {
-                // No year given: the next time that date comes around.
+            if year == nil, date < today,
+               let window = calendar.date(byAdding: .month, value: -3, to: today), date < window {
+                // No year given and long past: the next time that date comes around.
+                // (Passed within the last 3 months: kept this year and flagged as past.)
                 c.year! += 1
                 date = calendar.date(from: c) ?? date
             }
