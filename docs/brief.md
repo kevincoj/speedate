@@ -59,7 +59,7 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 
 ## Milestones
 1. **Quick-add works.** Menu bar app plus quick-add hotkey. Type an event, see the parsed fields in the popup, Enter saves to Apple Calendar. (Apple first because it needs no sign-in setup.) (done 2026-11-30: owner re-test passed; independent review passed)
-2. **Google Calendar.** Sign in with Google, choose a calendar, quick-add saves to Google Calendar in the background with an "Added ✓" notification and retry on failure. Settings lets me choose Apple or Google.
+2. **Google Calendar.** (in progress) Sign in with Google, choose a calendar, quick-add saves to Google Calendar in the background with an "Added ✓" notification and retry on failure. Settings lets me choose Apple or Google.
 3. **Screen capture.** Capture hotkey → drag → text read on-device → dates found → single-event popup or checklist → save. Includes the extraction rules in the spec.
 4. **Make it reliable.** Run the extraction test set (real screenshots: Canvas, syllabus table, flyer, prose paragraph, email with header dates, group chat), tune the rules, confirm the ~300ms target with timing logs, then polish.
 
@@ -70,6 +70,9 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 - Date rules decided by the owner: a day already past is kept but flagged; "tonight" after 7 PM = next full hour; "next friday" = Friday of next week (guess); bare hour after a day: 1–7 PM, 8–11 AM, 12 noon (guess); past date within 3 months stays this year (guess), older → next year; "mwf" → next matching day (guess); end before start → overnight only PM→AM, otherwise 1 hour (guess); same day named twice → the mention with the time sets the date, the other stays in the title; "this fri" is sure. (2026-11-30)
 - Bare hours read context words (lists in one place, `TimeContext.swift`): evening words → 5–12 PM (12 = midnight); morning words → 5–11 AM; lunch → 11 AM, 12 noon, 1–2 PM; otherwise 1–7 PM / 8–11 AM. Always a guess. Short and any-case am/pm (11p, 9a, 10A, 9 P.M.) accepted; a lone a/p only when attached or last. Explicit am/pm is always sure and beats context; a time with no date goes to its next occurrence. (2026-11-30)
 - A number or range before a day is an hour only with a context word ("standup 7 tmr" → 7 AM; "hw 3 tmr" stays a title). A bare range right after a day is a time ("wed 10-11" → 10–11 AM), before a day it needs a context word ("read ch 3-4 fri" stays a title). Ordinals are dates only after due/on/by/before/until/the, never before floor/draft/place/year/period/round/try/half/quarter/time/edition; the next time that day of the month comes around. (2026-11-30)
+- Milestone 2 choices: saved/failed shown in a small bubble under the menu bar icon (not macOS notifications); Undo in the "Added ✓" bubble; Google is the default after sign-in, Apple Calendar stays an option; Settings window from the menu (⌘,). Google permissions: only "see your calendar list" + "create/change/delete events on calendars you own". Sign-in token in the Keychain only. (2026-11-30)
+- Unsent events (offline, signed out) are kept on disk, survive quitting, and retry automatically; covered by a check. (2026-11-30)
+- Google client ID/secret live only in `Speedate/GoogleOAuth.plist` (git-ignored); `scripts/check-secrets.sh` runs before every push and blocks it if credentials are tracked or in history. (2026-11-30)
 - Mass testing: a phrase table (`tests/parser-cases.txt`) with a fixed "now" (Mon Nov 30 2026, 9 PM); `scripts/check.sh` runs everything and prints expected vs. got. Every reported bug is added there first. (2026-11-30)
 - A place written after the time without "at" counts only if it ends in a place word (Hall, Ballroom…) or is "building room" ("ms 6229"); text starting with with/for/about/to/re stays in the title. "building + short room" without a place word is shown as a guess. (2026-11-30)
 - Google Calendar is the main backend, with Apple Calendar supported, behind one shared calendar interface. (2026-11-30)
@@ -81,6 +84,7 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 - Positioning: free, on-device, student-focused, keyboard-first Mac tool. iPhone/Android/Gmail already have AI "add to calendar" features; the Mac is where built-in options are weakest. Live Text was tried and didn't work well for this. (2026-11-30)
 
 ## Known limits
+- Google sign-in setup: after sign-in works in "Testing", the consent screen is switched to "In production" without Google's verification, so sign-ins stop expiring weekly. Trade-offs: Google shows an "unverified app" warning on the sign-in screen (click Advanced › Go to Speedate), and an unverified app is capped at 100 users. Fine for personal use; sharing widely needs Google's verification.
 - Still open in the table: "meeting tmr 3 a lot of people" (the lone-"a" guard blocks the 3 PM guess → all-day) and "show and tell tmr 9" ("show" is an evening word → 9 PM).
 - "show" counts as an evening word, so "show and tell tmr 9" → 9 PM.
 - If ⌃⌥⌘A is taken by another app, the only sign is a line in the menu bar menu.
