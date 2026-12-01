@@ -196,7 +196,7 @@ events: 2
 best: Winter Social | Fri Dec 4 7:00 PM–10:00 PM | -
 event 2: Winter Social | Sat Dec 5 7:00 PM–10:00 PM | -
 
-=== Wrapped paragraph that names a day on each line is not a list (the time below joins the date above; known limit: the second date in the same sentence borrows the first title and place)
+=== Wrapped paragraph that names a day on each line is not a list (the time below joins the date above)
 now: Tue Dec 1 2026 9:00 AM
 text:
 Reminder: the review session is Friday Dec 4
@@ -204,7 +204,7 @@ from 3-5pm in MS 4000, and the final is Monday Dec 14
 expect:
 events: 2
 best: Review session | Fri Dec 4 3:00 PM–5:00 PM | MS 4000
-event 2: * | all-day Mon Dec 7 | *
+event 2: Final | all-day Mon Dec 14 | -
 
 === Wrapped sentence: "moved from Monday to / Tuesday 3-4pm"
 now: Tue Dec 1 2026 9:00 AM
@@ -213,6 +213,53 @@ Office hours are moved from Monday to
 Tuesday 3-4pm this week only
 expect:
 event 2: Office hours | Tue Dec 1 3:00 PM–4:00 PM | -
+
+=== Two dates in one sentence: each event takes the title and place from its own part (split at "and", ";", ",")
+now: Tue Dec 1 2026 9:00 AM
+text:
+Reminder: the review session is Friday Dec 4 from 3-5pm in MS 4000, and the final is Monday Dec 14 at 8am in Royce Hall 190.
+expect:
+events: 2
+best: Review session | Fri Dec 4 3:00 PM–5:00 PM | MS 4000
+event 2: Final | Mon Dec 14 8:00 AM–9:00 AM | Royce Hall 190
+
+=== Two dates in one sentence, split at ";" (a comma inside a date isn't a split)
+now: Tue Dec 1 2026 9:00 AM
+text:
+Problem set 7 is due Friday, Dec 4 at 11:59pm; quiz on Monday, Dec 7 at 2pm
+expect:
+events: 2
+best: Problem set 7 | deadline Fri Dec 4 ending 11:59 PM | -
+event 2: Quiz | Mon Dec 7 2:00 PM–3:00 PM | -
+
+=== A list of dates joined by "," or "and" is not split: every date keeps the title and place
+now: Tue Dec 1 2026 9:00 AM
+text:
+Office hours Mon, Wed and Fri 3pm in MS 6229
+expect:
+events: 3
+event 1: Office hours | * | MS 6229
+event 2: Office hours | * | MS 6229
+event 3: Office hours | * | MS 6229
+
+=== A comma list of dates with a place at the end
+now: Tue Dec 1 2026 9:00 AM
+text:
+Tutoring sessions: Dec 2, Dec 3, Dec 4 at 4pm in Powell Library
+expect:
+events: 3
+event 1: Tutoring sessions | * | Powell Library
+event 2: Tutoring sessions | * | Powell Library
+event 3: Tutoring sessions | * | Powell Library
+
+=== Two dates joined by "and"
+now: Tue Dec 1 2026 9:00 AM
+text:
+Career fair Dec 4 and Dec 5 in Ackerman Grand Ballroom
+expect:
+events: 2
+event 1: Career fair | * | Ackerman Grand Ballroom
+event 2: Career fair | * | Ackerman Grand Ballroom
 
 # --- Which event is "best" ---
 

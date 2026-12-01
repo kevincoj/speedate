@@ -297,7 +297,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         let blanked = text.blanking(allDateRanges)
 
         return hits.map { hit in
-            let sentenceRange = Self.sentence(containing: hit.ranges[0], in: text)
+            let sentenceRange = Self.part(of: Self.sentence(containing: hit.ranges[0], in: text), for: hit, among: hits, in: text)
             let sentence = text.substring(sentenceRange)
             let isDeadline = Patterns.deadline.matches(in: sentence)
 
@@ -307,7 +307,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             draft.apply(when)
 
             let blankedSentence = blanked.substring(sentenceRange)
-            if let title = titleCandidates(block: block, sentence: sentence, blanked: blankedSentence).first {
+            if let title = titleCandidates(block: block, sentence: sentence, blanked: blankedSentence, wholeBlock: hits.count == 1).first {
                 draft.title = title.text
                 draft.titleConfidence = title.confident ? .confident : .guess
             }
@@ -325,6 +325,45 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
     }
 
     private static let sentenceBreak = Patterns.regex(#"[.!?](?=\s|$)"#)
+    private static let clauseBreak = Patterns.regex(#"[;,]|\band\b"#)
+
+    private static let dateListGap = Patterns.regex(#"^(?:\s|[,;&/+]|\band\b|\bor\b|\bthen\b)*$"#)
+
+    /// With several dates in one sentence, each event gets only its own part: split at the first "and", ";" or ","
+    /// between one date and the next ("the review session is Friday … in MS 4000, and the final is Monday …").
+    /// Commas inside a date ("Friday, Dec 4") are never a split. Dates with nothing but "," / "and" / "or" between
+    /// them are a list ("Mon, Wed and Fri 3pm", "Dec 4 and Dec 5") and share their part, so they keep the title and place.
+    static func part(of sentence: NSRange, for hit: DateHit, among hits: [DateHit], in text: String) -> NSRange {
+        func span(_ h: DateHit) -> (start: Int, end: Int) {
+            (h.ranges.map(\.location).min() ?? 0, h.ranges.map(NSMaxRange).max() ?? 0)
+        }
+        let ns = text as NSString
+        // Dates in the sentence, grouped into lists.
+        var groups: [(start: Int, end: Int)] = []
+        for d in hits.map(span).filter({ NSLocationInRange($0.start, sentence) }).sorted(by: { $0.start < $1.start }) {
+            if let last = groups.last, d.start >= last.end,
+               dateListGap.matches(in: ns.substring(with: NSRange(location: last.end, length: d.start - last.end))) {
+                groups[groups.count - 1].end = max(last.end, d.end)
+            } else if let last = groups.last, d.start < last.end {
+                groups[groups.count - 1].end = max(last.end, d.end)  // overlapping (a date and its time)
+            } else {
+                groups.append(d)
+            }
+        }
+        let mine = span(hit)
+        guard groups.count >= 2, let i = groups.firstIndex(where: { $0.start <= mine.start && mine.start < max($0.end, $0.start + 1) })
+        else { return sentence }
+        /// The first split between the end of one group and the start of the next.
+        func split(from: Int, to: Int) -> NSRange? {
+            guard to > from else { return nil }
+            return clauseBreak.firstMatch(in: text, options: [], range: NSRange(location: from, length: to - from))?.range
+        }
+        var start = sentence.location
+        var end = NSMaxRange(sentence)
+        if i > 0, let b = split(from: groups[i - 1].end, to: groups[i].start) { start = NSMaxRange(b) }
+        if i + 1 < groups.count, let b = split(from: groups[i].end, to: groups[i + 1].start) { end = b.location }
+        return NSRange(location: start, length: end - start)
+    }
 
     static func sentence(containing range: NSRange, in text: String) -> NSRange {
         let ns = text as NSString
@@ -358,7 +397,8 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         #"\b(?:office hours|final exam|midterm exam|review session|study session|study group|bbq|barbecue|meeting|exam|midterm|final|quiz|workshop|party|social|lecture|discussion|lab|interview|game|concert|dinner|lunch|brunch|breakfast|coffee|class|seminar|session|review|presentation|deadline|appointment|call|practice|rehearsal|show|movie|trivia|meetup|talk|tutoring|recitation|section|webinar|conference|orientation|ceremony|graduation|fair|festival|potluck)\b"#)
 
     /// Title candidates in the spec's order: largest line, phrase patterns, an event-word phrase, then the sentence.
-    func titleCandidates(block: Block, sentence: String, blanked: String) -> [TitleCandidate] {
+    /// `wholeBlock: false` when the block has several events: phrase patterns then look only in this event's part.
+    func titleCandidates(block: Block, sentence: String, blanked: String, wholeBlock: Bool = true) -> [TitleCandidate] {
         var out: [TitleCandidate] = []
         func add(_ raw: String, confident: Bool) {
             let words = raw.blanking(finder.find(in: raw).flatMap(\.ranges))
@@ -377,7 +417,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             if largest.size >= 1.35 * Self.median(others) { add(largest.clean, confident: true) }
         }
         // 2. Phrase patterns.
-        let fullText = block.text.replacingOccurrences(of: " \n ", with: " ")
+        let fullText = (wholeBlock ? block.text : sentence).replacingOccurrences(of: " \n ", with: " ")
         for (pattern, confident) in Self.patterns {
             if let m = pattern.firstMatch(in: fullText) { add(fullText.substring(m.range(at: 1)), confident: confident) }
         }
