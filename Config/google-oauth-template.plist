@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template only. The real file is Speedate/GoogleOAuth.plist, which git ignores. -->
+<plist version="1.0">
+<dict>
+	<key>ClientID</key>
+	<string>PASTE-CLIENT-ID-HERE.apps.googleusercontent.com</string>
+	<key>ClientSecret</key>
+	<string>PASTE-CLIENT-SECRET-HERE</string>
+</dict>
+</plist>
