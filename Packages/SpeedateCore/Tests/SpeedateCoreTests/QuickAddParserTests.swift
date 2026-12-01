@@ -121,10 +121,11 @@ final class QuickAddParserTests: XCTestCase {
         XCTAssertEqual(d.title, "Graduation")
     }
 
-    func testBareTimeIsAGuessAndUpcoming() {
+    /// A time with am/pm and no date: its next occurrence, and sure (explicit am/pm is always sure).
+    func testTimeWithoutDateIsUpcomingAndSure() {
         let d = parse("call mom 11:30pm")
         XCTAssertEqual(d.title, "Call mom")
-        XCTAssertEqual(d.dateConfidence, .guess)
+        XCTAssertEqual(d.dateConfidence, .confident)
         XCTAssertGreaterThan(d.start!, now.addingTimeInterval(-3600))
     }
 

@@ -60,7 +60,9 @@ public final class DateFinder {
     private static let wd = Patterns.weekdayNames
     private static let mon = Patterns.monthNames
     private static let numberWords = "a|an|one|two|three|four|five|six|seven|eight|nine|ten"
-    private static let meridiem = #"(a\.?m\.?|p\.?m\.?)"#
+    /// am/pm in any case, with or without periods. A lone "a"/"p" counts only when attached to the number ("11p")
+    /// or as the last word ("at 9 p"), so "at 1 a friend's place" isn't 1 AM.
+    private static let meridiem = #"(\s*(?:a\.?\s?m\.?|p\.?\s?m\.?)(?![a-z])|[ap]\.?(?![a-z'’\d])|\s+[ap]\.?(?=\s*$))"#
 
     private static let dayAfterTomorrow = Patterns.regex(#"\b(?:the\s+)?day\s+after\s+tomorrow\b"#)
     private static let iso = Patterns.regex(#"\b(\d{4})-(\d{1,2})-(\d{1,2})\b"#)
@@ -78,9 +80,9 @@ public final class DateFinder {
     private static let bareNumberAfterDay = Patterns.regex(#"^\s+(\d{1,2})\b(?=\s*$|\s*[,;.!?)]|\s+(?:at|in|@|with|w/|for|and)\b)"#)
 
     private static let timeRange = Patterns.regex(
-        #"(?<![\d/:.-])\b(\d{1,2})(?::(\d{2}))?\s*\#(meridiem)?\s*(?:-|–|—|\bto\b|\buntil\b|\btill\b)\s*(\d{1,2})(?::(\d{2}))?\s*\#(meridiem)?(?![a-z\d])"#
+        #"(?<![\d/:.-])\b(\d{1,2})(?::(\d{2}))?\#(meridiem)?\s*(?:-|–|—|\bto\b|\buntil\b|\btill\b)\s*(\d{1,2})(?::(\d{2}))?\#(meridiem)?(?![a-z\d])"#
     )
-    private static let timeWithMeridiem = Patterns.regex(#"(?<![\d/:.])\b(\d{1,2})(?::(\d{2}))?\s*\#(meridiem)(?![a-z])"#)
+    private static let timeWithMeridiem = Patterns.regex(#"(?<![\d/:.])\b(\d{1,2})(?::(\d{2}))?\#(meridiem)"#)
     private static let timeWithColon = Patterns.regex(#"(?<![\d/:.])\b(\d{1,2}):(\d{2})\b"#)
     private static let noonMidnight = Patterns.regex(#"\b(?:at\s+)?(noon|midnight)\b"#)
     private static let atBareHour = Patterns.regex(#"\bat\s+(\d{1,2})\b(?![:/\d]|\s*(?:a\.?m|p\.?m|st\b|nd\b|rd\b|th\b|%))"#)
@@ -192,7 +194,7 @@ public final class DateFinder {
             m.range(at: i).location == NSNotFound ? nil : Int(text.substring(m.range(at: i)))
         }
         func mer(_ m: NSTextCheckingResult, _ i: Int) -> Bool? {  // true = pm
-            m.range(at: i).location == NSNotFound ? nil : text.substring(m.range(at: i)).lowercased().hasPrefix("p")
+            m.range(at: i).location == NSNotFound ? nil : text.substring(m.range(at: i)).lowercased().contains("p")
         }
         func add(_ t: TimeMatch) { found.append(t); used.append(t.range) }
 
@@ -234,16 +236,17 @@ public final class DateFinder {
         }
         for m in atBareHour.allMatches(in: text) where free(m.range) {
             guard let h = int(m, 1), (1...12).contains(h) else { continue }
-            add(TimeMatch(range: m.range, hour: ambiguous(h).0, minute: 0, end: nil, confidence: .guess, vague: false, removeFromTitle: true))
+            add(TimeMatch(range: m.range, hour: TimeContext.hour(forBare: h, in: text), minute: 0, end: nil, confidence: .guess, vague: false, removeFromTitle: true))
         }
-        // "dinner tmr 7", "quiz tmr 2": a bare 1–12 right after a day is an hour (1–7 PM, 8–11 AM, 12 noon), as a guess.
+        // "dinner tmr 7", "quiz tmr 2": a bare 1–12 right after a day is an hour, read with the context words
+        // in TimeContext (default 1–7 PM, 8–11 AM, 12 noon), always as a guess.
         let ns = text as NSString
         for day in taken {
             let after = NSMaxRange(day)
             guard after < ns.length, let m = bareNumberAfterDay.firstMatch(in: ns.substring(from: after)) else { continue }
             let r = NSRange(location: after + m.range(at: 1).location, length: m.range(at: 1).length)
             guard free(r), let h = Int(ns.substring(with: r)), (1...12).contains(h) else { continue }
-            add(TimeMatch(range: r, hour: ambiguous(h).0, minute: 0, end: nil, confidence: .guess, vague: false, removeFromTitle: true))
+            add(TimeMatch(range: r, hour: TimeContext.hour(forBare: h, in: text), minute: 0, end: nil, confidence: .guess, vague: false, removeFromTitle: true))
         }
 
         var vagueFound: [TimeMatch] = []
@@ -313,8 +316,8 @@ public final class DateFinder {
         // Times with no day: the next time that clock time comes around, as a guess.
         for t in unused {
             let today = calendar.startOfDay(for: now)
-            var hit = makeHit(day: today, dayRange: nil, dayConfidence: .guess, time: t, calendar: calendar)
-            hit.confidence = .guess
+            // Sure when the time is ("11p"); a guess when the hour was ambiguous.
+            var hit = makeHit(day: today, dayRange: nil, dayConfidence: .confident, time: t, calendar: calendar)
             if hit.start < now, let next = calendar.date(byAdding: .day, value: 1, to: hit.start) {
                 hit.start = next
             }
@@ -330,10 +333,12 @@ public final class DateFinder {
             return DateHit(ranges: ranges, start: day, duration: 0, hasTime: false, hasDay: true, confidence: dayConfidence)
         }
         if time.removeFromTitle, time.range != dayRange { ranges.append(time.range) }
-        let start = calendar.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: day) ?? day
+        // Hour 24 = midnight at the end of that day ("party sat 12").
+        let base = time.hour >= 24 ? (calendar.date(byAdding: .day, value: 1, to: day) ?? day) : day
+        let start = calendar.date(bySettingHour: time.hour % 24, minute: time.minute, second: 0, of: base) ?? base
         var duration: TimeInterval = 0
         var endIsTypo = false
-        if let end = time.end, var endDate = calendar.date(bySettingHour: end.hour, minute: end.minute, second: 0, of: day) {
+        if let end = time.end, var endDate = calendar.date(bySettingHour: end.hour, minute: end.minute, second: 0, of: base) {
             if endDate <= start {
                 if time.hour >= 12 && end.hour < 12 {
                     endDate = calendar.date(byAdding: .day, value: 1, to: endDate) ?? endDate  // overnight: "9pm-1am"
