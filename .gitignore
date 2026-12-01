@@ -19,3 +19,6 @@ Secrets.swift
 
 # macOS
 .DS_Store
+
+# Public website: its own public repo (speedate-site)
+site/
