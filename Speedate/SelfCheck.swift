@@ -143,13 +143,19 @@ enum SelfCheck {
         let warmStart = CFAbsoluteTimeGetCurrent()
         _ = extractor.extract((try? TextReader.read(CaptureController.picture(["Warm up", "lunch fri 1pm"])!)) ?? [])
         print("      Capture: warm-up at launch took about \(Int((CFAbsoluteTimeGetCurrent() - warmStart) * 1000)) ms (once, in the background)")
+        // Like a real capture: the picture is a file that's loaded, deleted at once, then read.
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("speedate-selfcheck-\(UUID().uuidString).png")
+        guard let png = NSBitmapImageRep(cgImage: chat).representation(using: .png, properties: [:]),
+              (try? png.write(to: file)) != nil else { check(false, "Capture: write the test picture to a file"); return }
         let t0 = CFAbsoluteTimeGetCurrent()
-        let lines = (try? TextReader.read(chat)) ?? []
+        let loaded = TextReader.loadAndRemove(file)
+        let lines = loaded.flatMap { try? TextReader.read($0) } ?? []
         let result = extractor.extract(lines)
         capture.present(result, near: point)
         let ms = Int((CFAbsoluteTimeGetCurrent() - t0) * 1000)
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         print("      Capture: read \(lines.count) lines and showed the popup in \(ms) ms · title “\(quickAdd.shownTitle)” · when “\(quickAdd.shownWhen)” · “\(quickAdd.shownInfo)”")
+        check(!FileManager.default.fileExists(atPath: file.path) && !lines.isEmpty, "Capture: the picture's file is deleted before reading, and the text is still read")
         check(quickAdd.isShown && quickAdd.shownTitle == "Study group", "Capture: popup opens with the event read from the picture")
         check(ms <= 300, "Capture: reading + popup within 300 ms (\(ms) ms; the system's capture step itself isn't included)")
         check(quickAdd.shownWhen.hasPrefix("Tue Dec 1, 4:00") && quickAdd.shownInfo.hasPrefix("Read as of"), "Capture: date read relative to the chat time, and it says so")

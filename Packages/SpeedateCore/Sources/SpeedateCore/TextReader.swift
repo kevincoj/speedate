@@ -36,8 +36,24 @@ public enum TextReader {
         _ = try? read(image)
     }
 
+    /// What the app does with a capture: load the image, then delete the file at once (the image is never kept).
+    public static func loadAndRemove(_ url: URL) -> CGImage? {
+        let image = load(url)
+        try? FileManager.default.removeItem(at: url)
+        return image
+    }
+
+    /// Loads the picture fully into memory. (By default macOS only reads the pixels from the file later, when they're
+    /// first used, so a file deleted in between reads as blank: that was the "No text found" bug.)
     public static func load(_ url: URL) -> CGImage? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: true] as CFDictionary),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+        else { return nil }
+        // Copy the pixels so nothing still points at the file.
+        guard let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: image.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return image }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return ctx.makeImage() ?? image
     }
 }

@@ -46,12 +46,9 @@ final class CaptureController {
     func start() {
         guard !capturing else { return }
         guard CGPreflightScreenCaptureAccess() else {
+            log.info("Capture: permission NO at start")
             CGRequestScreenCaptureAccess()  // asks the first time; afterwards it's in System Settings
-            bubble.show(.failure, "Speedate needs Screen Recording permission",
-                        detail: "Turn on Speedate in System Settings › Privacy & Security › Screen & System Audio Recording, then quit and reopen Speedate.",
-                        actions: [.init("Open Settings") {
-                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
-                        }])
+            showPermissionBubble()
             return
         }
         capturing = true
@@ -71,30 +68,76 @@ final class CaptureController {
         }
     }
 
+    /// Debug mode (off unless Speedate is opened with `--debug-capture <folder>`): the last captured image is
+    /// kept there as last-capture.png, replacing the previous one, so you can see what was actually read.
+    static let debugFolder: URL? = {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--debug-capture"), args.indices.contains(i + 1) else { return nil }
+        return URL(fileURLWithPath: args[i + 1], isDirectory: true)
+    }()
+
     private func finished(_ file: URL) {
         let released = CFAbsoluteTimeGetCurrent()
         let point = NSEvent.mouseLocation  // where the drag ended
+        let screen = NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) } ?? NSScreen.main
+        let scale = screen?.backingScaleFactor ?? 1
+        let permitted = CGPreflightScreenCaptureAccess()
         guard FileManager.default.fileExists(atPath: file.path) else {
             capturing = false  // Esc: nothing captured, nothing shown
+            log.info("Capture: cancelled (no image) · permission \(permitted ? "yes" : "NO", privacy: .public)")
             return
         }
         let now = Date()
+        let debugFolder = Self.debugFolder
         // (The controller lives as long as the app, so holding it here is fine.)
         Task.detached(priority: .userInitiated) { [extractor, self] in
-            let image = TextReader.load(file)
-            try? FileManager.default.removeItem(at: file)  // the image is never kept
+            if let debugFolder { Self.keepForDebugging(file, in: debugFolder) }
+            let image = TextReader.loadAndRemove(file)  // the image is never kept (except in debug mode)
             let readStart = CFAbsoluteTimeGetCurrent()
-            let lines = image.flatMap { try? TextReader.read($0) } ?? []
+            let (lines, readError): ([OCRLine], String?) = {
+                guard let image else { return ([], nil) }
+                do { return (try TextReader.read(image), nil) } catch { return ([], error.localizedDescription) }
+            }()
             let readTime = CFAbsoluteTimeGetCurrent() - readStart
             let result = extractor.extract(lines, now: now)
+            let size = image.map { "\($0.width)×\($0.height) px = \(Int(Double($0.width) / scale))×\(Int(Double($0.height) / scale)) pt at \(scale)×, \($0.bitsPerComponent)-bit" } ?? "unreadable"
             await MainActor.run {
-                self.present(result, near: point)
+                log.info("Capture: permission \(permitted ? "yes" : "NO", privacy: .public) · image \(size, privacy: .public) · drag ended at \(Int(point.x)),\(Int(point.y)) pt\(readError.map { " · read failed: \($0)" } ?? "", privacy: .public)")
+                if !permitted {
+                    self.showPermissionBubble()
+                } else if image == nil || readError != nil {
+                    self.bubble.show(.failure, "Couldn't read the capture",
+                                     detail: readError ?? "The captured image couldn't be opened. Try again.", actions: [])
+                } else {
+                    self.present(result, near: point)
+                }
                 let total = Int((CFAbsoluteTimeGetCurrent() - released) * 1000)
                 self.lastTiming = (Int(readTime * 1000), total)
                 log.info("Capture: text read in \(Int(readTime * 1000)) ms; popup after \(total) ms (\(lines.count) lines, \(result.events.count) events)")
                 self.capturing = false
             }
         }
+    }
+
+    nonisolated private static func keepForDebugging(_ file: URL, in folder: URL) {
+        let fm = FileManager.default
+        let target = folder.appendingPathComponent("last-capture.png")
+        try? fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? fm.removeItem(at: target)
+        do {
+            try fm.copyItem(at: file, to: target)
+            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
+        } catch {
+            log.error("Capture debug: couldn't keep the image: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    private func showPermissionBubble() {
+        bubble.show(.failure, "Speedate needs Screen Recording permission",
+                    detail: "Turn on Speedate in System Settings › Privacy & Security › Screen & System Audio Recording, then quit and reopen Speedate.",
+                    actions: [.init("Open Settings") {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
+                    }])
     }
 
     /// Shows what was found: the best event, the popup with an empty date, or "No text found".

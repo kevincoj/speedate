@@ -44,7 +44,11 @@ do {
         let image = StandIn.render(c)
         let name = c.name.prefix(40).replacingOccurrences(of: "[^A-Za-z0-9]+", with: "-", options: .regularExpression)
         StandIn.save(image, to: evidence.appendingPathComponent("\(name).png"))
-        return (c, image)
+        // Through a file, exactly like a real capture: written, loaded, deleted, then read.
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("speedate-standin-\(UUID().uuidString).png")
+        StandIn.save(image, to: file)
+        guard let captured = TextReader.loadAndRemove(file) else { fatalError("couldn't load \(file.path)") }
+        return (c, captured)
     }
     // DUMP=<part of a case name>: print the lines the reader returns, then stop.
     if let want = ProcessInfo.processInfo.environment["DUMP"] {

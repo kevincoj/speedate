@@ -171,6 +171,49 @@ events: 1
 best: Final exam | Sat Dec 12 8:00 AM–9:00 AM (sure) | -
 reference: none
 
+=== Exam times list: time before the date on each line (Math 61 syllabus; each line is its own event)
+now: Tue Dec 1 2026 4:55 AM
+text:
+Midterm 1:    11:00 am – 11:50 am Friday, October 23
+Midterm 2:    11:00 am – 11:50 am Friday, November 20
+Final exam:   11:30 am – 2:30 pm Monday, December 7
+expect:
+events: 3
+past: 2
+best: Final exam | Mon Dec 7 11:30 AM–2:30 PM | -
+event 1: Midterm 1 | Fri Oct 23 11:00 AM–11:50 AM | -
+event 2: Midterm 2 | Fri Nov 20 11:00 AM–11:50 AM | -
+
+=== Flyer title above a list of dated lines: every line keeps the title
+now: Tue Dec 1 2026 9:00 AM
+text:
+[32] Winter Social
+
+Friday, December 4 7-10 PM
+Saturday, December 5 7-10 PM
+expect:
+events: 2
+best: Winter Social | Fri Dec 4 7:00 PM–10:00 PM | -
+event 2: Winter Social | Sat Dec 5 7:00 PM–10:00 PM | -
+
+=== Wrapped paragraph that names a day on each line is not a list (the time below joins the date above; known limit: the second date in the same sentence borrows the first title and place)
+now: Tue Dec 1 2026 9:00 AM
+text:
+Reminder: the review session is Friday Dec 4
+from 3-5pm in MS 4000, and the final is Monday Dec 7
+expect:
+events: 2
+best: Review session | Fri Dec 4 3:00 PM–5:00 PM | MS 4000
+event 2: * | all-day Mon Dec 7 | *
+
+=== Wrapped sentence: "moved from Monday to / Tuesday 3-4pm"
+now: Tue Dec 1 2026 9:00 AM
+text:
+Office hours are moved from Monday to
+Tuesday 3-4pm this week only
+expect:
+event 2: Office hours | Tue Dec 1 3:00 PM–4:00 PM | -
+
 # --- Which event is "best" ---
 
 === Best: the first upcoming one in reading order
