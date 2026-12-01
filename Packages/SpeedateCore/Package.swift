@@ -6,9 +6,13 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "SpeedateCore", targets: ["SpeedateCore"]),
+        .executable(name: "parsecheck", targets: ["parsecheck"]),
     ],
     targets: [
         .target(name: "SpeedateCore"),
-        .testTarget(name: "SpeedateCoreTests", dependencies: ["SpeedateCore"]),
+        // Runs the phrase table in tests/parser-cases.txt against a fixed "now".
+        .target(name: "SpeedateCases", dependencies: ["SpeedateCore"]),
+        .executableTarget(name: "parsecheck", dependencies: ["SpeedateCases"]),
+        .testTarget(name: "SpeedateCoreTests", dependencies: ["SpeedateCore", "SpeedateCases"]),
     ]
 )

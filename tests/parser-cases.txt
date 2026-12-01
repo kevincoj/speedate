@@ -1,0 +1,73 @@
+# Speedate parser cases. Fixed "now": Mon Nov 30, 2026, 9:00 PM (Los Angeles time).
+# Run them all with:  scripts/check.sh
+#
+# Format:   phrase | title | when | location
+#   title, location:  * = not checked   - = must be empty
+#   when:   none
+#           all-day Tue Dec 1
+#           Tue Dec 1 6:30 PM–7:30 PM            (a different end day is written out: Sat Dec 5 9:00 PM–Sun Dec 6 1:00 AM)
+#           deadline Thu Dec 3 ending 11:59 PM
+#           deadline all-day Thu Dec 10
+#           * matches anything ("* 5:00 PM–*"). A year is shown only when it isn't 2026.
+#           Add (guess) to require a guess, or (sure) to require a sure date; otherwise either is accepted.
+#   The phrase "" means empty input.
+#
+# Rule: every bug that gets reported is added here first, then fixed.
+
+## strict
+dinner with sam tomorrow 6:30pm         | Dinner with sam        | Tue Dec 1 6:30 PM–7:30 PM            | *
+meeting tomorrow                        | Meeting                | all-day Tue Dec 1                    | *
+lunch tomorrow                          | Lunch                  | Tue Dec 1 12:00 PM–1:00 PM (guess)   | *
+dinner tmr 7pm                          | Dinner                 | Tue Dec 1 7:00 PM–8:00 PM            | *
+office hours thurs 3-4pm                | *                      | Thu Dec 3 3:00 PM–4:00 PM            | *
+review session 12/8 5-7pm               | *                      | Tue Dec 8 5:00 PM–7:00 PM            | *
+party sat 9pm-1am                       | *                      | Sat Dec 5 9:00 PM–Sun Dec 6 1:00 AM  | *
+PS6 due thu 11:59pm                     | *                      | deadline Thu Dec 3 ending 11:59 PM   | *
+essay submit by fri 5pm                 | *                      | deadline Fri Dec 4 ending 5:00 PM    | *
+cs 35l project due dec 10               | *                      | deadline all-day Thu Dec 10          | *
+midterm in 2 days dodd hall 6969        | Midterm                | all-day Wed Dec 2                    | Dodd Hall 6969
+study group fri 4pm dodd hall 166       | *                      | *                                    | Dodd Hall 166
+club social fri 7pm ackerman ballroom   | *                      | *                                    | Ackerman Ballroom
+math 27b office hours thurs 3-4pm ms 6229 | Math 27b office hours | *                                   | MS 6229
+lab meeting thurs 2pm boelter 3400A     | *                      | *                                    | Boelter 3400A
+coffee w/ alex sat 10am @ blue bottle   | *                      | *                                    | Blue Bottle
+meet at 5pm at royce hall               | *                      | * 5:00 PM–*                          | Royce Hall
+math 27b midterm 2 dec 8                | Math 27b midterm 2     | all-day Tue Dec 8                    | *
+pick up 2 packages tomorrow             | Pick up 2 packages     | all-day Tue Dec 1                    | *
+lunch                                   | *                      | none                                 | *
+asdfgh                                  | *                      | none                                 | *
+""                                      | *                      | none                                 | *
+
+# Milestone 1 hands-on test (reported 2026-11-30)
+call fri 3pm with sam                   | Call with sam          | *                                    | -
+physics lab tues 2pm                    | Physics lab            | *                                    | -
+movie tn                                | Movie                  | Mon Nov 30 7:00 PM–8:00 PM (guess)   | -
+review nxt wk                           | Review                 | all-day Mon Dec 7 (guess)            | -
+tutoring mon 4pm kaplan 169             | Tutoring               | *                                    | Kaplan 169
+
+# Found by the milestone 1 review (2026-11-30): text after the time that isn't a place
+team sync fri 3pm about the lab budget  | Team sync about the lab budget     | * | -
+dinner fri 7pm with the park family     | Dinner with the park family        | * | -
+coffee chat fri 3pm with the hall director | Coffee chat with the hall director | * | -
+party sat 8pm for the lab               | Party for the lab                  | * | -
+office hours mon 2pm to discuss lab 3   | Office hours to discuss lab 3      | * | -
+q&a fri 3pm re the gym renovation       | Q&a re the gym renovation          | * | -
+practice fri 3pm bring 2                | Practice bring 2                   | * | -
+read fri 3pm pages 40                   | Read pages 40                      | * | -
+dinner in nashville tn fri 7pm          | *                      | Fri Dec 4 7:00 PM–8:00 PM            | *
+submit essay by tmw 5pm                 | *                      | deadline Tue Dec 1 ending 5:00 PM    | *
+game night fri 8pm                      | Game night             | Fri Dec 4 8:00 PM–9:00 PM            | *
+
+## open
+# Results are shown, not checked. Each needs a rule decision.
+standup tdy 10am
+call mom tonight
+exam next friday
+dinner tmr 7
+midterm nov 6
+class mwf 10am
+lunch at 12
+quiz 1 on 12/3
+meeting 3pm-2pm
+flight fri 6am ua 123
+tuesday night trivia tues 9pm

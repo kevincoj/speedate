@@ -12,7 +12,7 @@ enum Patterns {
 
     /// Words that make an entry a deadline instead of a meeting.
     static let deadline = regex(
-        #"\b(due|deadline|submit(?:ted)?\s+by|turn(?:ed)?\s+in|closes|no\s+later\s+than)\b|\bby\s+(?=\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)|noon\b|midnight\b|11:59)"#
+        #"\b(due|deadline|submit(?:ted)?\s+by|turn(?:ed)?\s+in|closes|no\s+later\s+than)\b|\bby\s+(?=\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)|noon\b|midnight\b|11:59|(?:today|tonight|tomorrow|this|next|end\s+of)\b|(?:\#(weekdayNames)|\#(monthNames))\b|\d{1,2}/\d{1,2})"#
     )
 
     /// Deadline words hidden from the date detector: it reads "due Fri" as a span starting now.
@@ -20,12 +20,9 @@ enum Patterns {
         #"\b(due|deadline|submit(?:ted)?\s+by|turn(?:ed)?\s+in|closes|no\s+later\s+than|by)\b"#
     )
 
-    /// Words the detector folds into a date phrase that belong in the title.
-    static let leadingMeal = regex(#"^(?:(?:breakfast|brunch|lunch|dinner|supper)\s+)+"#)
-
-    /// Signs the phrase states a time of day (the detector defaults to noon otherwise).
-    static let time = regex(
-        #"\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)(?![a-z])|\b\d{1,2}:\d{2}\b|\b(?:noon|midnight|tonight|morning|afternoon|evening|breakfast|brunch|lunch|dinner|supper)\b|\bat\s+\d{1,2}\b"#
+    /// A time of day the text actually states (the detector defaults to noon otherwise).
+    static let explicitTime = regex(
+        #"\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)(?![a-z])|\b\d{1,2}:\d{2}\b|\b(?:noon|midnight)\b|\bat\s+\d{1,2}\b"#
     )
 
     /// Signs the phrase states a day (weekday, month, numeric date or relative day).
@@ -42,11 +39,43 @@ enum Patterns {
 
     static let weekday = regex(#"\b(\#(weekdayNames))\b"#)
 
+    /// Month number for a month word or abbreviation ("sept" → 9).
+    static func monthNumber(_ word: String) -> Int? {
+        let w = word.lowercased()
+        let names = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+        return names.firstIndex { w.hasPrefix($0) }.map { $0 + 1 }
+    }
+
     /// Weekday number (Calendar's 1 = Sunday) for a weekday word or abbreviation.
     static func weekdayNumber(_ word: String) -> Int? {
         let w = word.lowercased()
         let table: [(String, Int)] = [("sun", 1), ("mon", 2), ("tue", 3), ("wed", 4), ("thu", 5), ("fri", 6), ("sat", 7)]
         return table.first { w.hasPrefix($0.0) }?.1
+    }
+}
+
+/// Expands shorthand before parsing ("tmr" → "tomorrow"). Notes keep the text as typed.
+enum Shorthand {
+    private static let table: [(NSRegularExpression, String)] = [
+        (Patterns.regex(#"\b(?:tmrw|tmrow|tmr|tmw)\b"#), "tomorrow"),
+        (Patterns.regex(#"\btdy\b"#), "today"),
+        (Patterns.regex(#"\btonite\b"#), "tonight"),
+        (Patterns.regex(#"\b(?:nxt|next)\s+(?:wk|week)\b"#), "next week"),
+        (Patterns.regex(#"\bnxt\b"#), "next"),
+        (Patterns.regex(#"\bthu(?:rs?)?\b\.?"#), "thursday"),
+        (Patterns.regex(#"\btues?\b\.?"#), "tuesday"),
+        (Patterns.regex(#"\bweds?\b\.?"#), "wednesday"),
+    ]
+
+    private static let tn = Patterns.regex(#"\btn\b"#)
+
+    static func expand(_ text: String) -> String {
+        let s = table.reduce(text) { s, rule in
+            rule.0.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: rule.1)
+        }
+        // "tn" means tonight only when nothing else names a day: "nashville tn fri 7pm" keeps its "tn".
+        guard !Patterns.day.matches(in: s) else { return s }
+        return tn.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "tonight")
     }
 }
 
