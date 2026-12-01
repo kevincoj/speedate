@@ -29,6 +29,8 @@ public final class DateFinder {
     enum DayKind: Equatable {
         case absolute(year: Int?, month: Int, day: Int, namedWeekday: Int?)
         case relative(days: Int)
+        /// "tomorrow"/"tmr": after midnight (before 4 AM) people usually mean later today.
+        case tomorrow
         case weekday(Int, next: Bool)
         /// Class-schedule letters ("mwf", "tth"): the next of these days.
         case anyOf([Int])
@@ -170,7 +172,7 @@ public final class DateFinder {
         for m in relativeWord.allMatches(in: text) where free(m.range) {
             switch text.substring(m.range(at: 1)).lowercased() {
             case "today": found.append(DayMatch(range: m.range, kind: .relative(days: 0)))
-            case "tomorrow": found.append(DayMatch(range: m.range, kind: .relative(days: 1)))
+            case "tomorrow": found.append(DayMatch(range: m.range, kind: .tomorrow))
             case "yesterday": found.append(DayMatch(range: m.range, kind: .relative(days: -1)))
             default:  // tonight
                 let t = TimeMatch(range: m.range, hour: 19, minute: 0, end: nil, confidence: .guess, vague: true, removeFromTitle: true)
@@ -418,6 +420,11 @@ public final class DateFinder {
         switch kind {
         case .relative(let days):
             return (add(days), .confident)
+
+        case .tomorrow:
+            // Between 12:00 and 4:00 AM you haven't slept yet: "tomorrow" is later today, as a guess.
+            if calendar.component(.hour, from: now) < 4 { return (add(0), .guess) }
+            return (add(1), .confident)
 
         case .nextWeek:
             return (add(7 - mondayIndex(todayWeekday)), .guess)

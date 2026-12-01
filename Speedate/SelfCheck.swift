@@ -40,7 +40,41 @@ enum SelfCheck {
         print("\(focused ? "PASS" : "BY HAND")  Settings window has keyboard focus\(focused ? "" : " (macOS gives focus only after a real click: check by opening Settings from the menu)")")
         check(!window.styleMask.contains(.resizable), "Settings has a fixed size")
 
+        checkBubble(check)
         finish(failures)
+    }
+
+    /// The bubble: Undo on the title's line at the right, centered on the title; several actions line up under the text.
+    private static func checkBubble(_ check: (Bool, String) -> Void) {
+        let bubble = BubbleController()
+        bubble.show(.success, "Added “Test speedate”", detail: "Tue Dec 1, 3:00 PM", actions: [.init("Undo") {}])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        guard let content = bubble.panel.contentView,
+              let title = content.allSubviews(of: NSTextField.self).first(where: { $0.stringValue.hasPrefix("Added") }),
+              let detail = content.allSubviews(of: NSTextField.self).first(where: { $0.stringValue.hasPrefix("Tue") }),
+              let undo = content.allSubviews(of: NSButton.self).first(where: { $0.title == "Undo" })
+        else { check(false, "Bubble shows title and Undo"); return }
+        content.layoutSubtreeIfNeeded()
+        func frame(_ v: NSView) -> NSRect { v.convert(v.bounds, to: content) }
+        let t = frame(title), u = frame(undo), d = frame(detail), b = content.bounds
+        print("      Bubble: \(Int(b.width)) × \(Int(b.height)); title midY \(Int(t.midY)), Undo midY \(Int(u.midY)); right gap \(Int(b.maxX - u.maxX))")
+        check(abs(t.midY - u.midY) <= 1, "Bubble: Undo is vertically centered with the title")
+        check(u.minX >= max(t.maxX, d.maxX) - 0.5 && b.maxX - u.maxX <= 12, "Bubble: Undo sits at the right, beside the text")
+        check(b.height <= 56, "Bubble: compact (two lines of text, tight padding)")
+        bubble.hide()
+
+        bubble.show(.failure, "Couldn't add “Test”", detail: "No internet connection.", actions: [.init("Retry") {}, .init("Edit") {}, .init("Discard") {}])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        if let c = bubble.panel.contentView,
+           let ft = c.allSubviews(of: NSTextField.self).first(where: { $0.stringValue.hasPrefix("Couldn't") }),
+           let retry = c.allSubviews(of: NSButton.self).first(where: { $0.title == "Retry" }) {
+            c.layoutSubtreeIfNeeded()
+            check(abs(ft.convert(ft.bounds, to: c).minX - retry.convert(retry.bounds, to: c).minX) <= 6,
+                  "Bubble: Retry · Edit · Discard line up under the text")
+        } else {
+            check(false, "Failure bubble shows Retry")
+        }
+        bubble.hide()
     }
 
     private static func finish(_ failures: [String]) {
@@ -51,6 +85,10 @@ enum SelfCheck {
 }
 
 extension NSView {
+    func allSubviews<T: NSView>(of type: T.Type) -> [T] {
+        subviews.flatMap { sub -> [T] in ((sub as? T).map { [$0] } ?? []) + sub.allSubviews(of: type) }
+    }
+
     func firstSubview<T: NSView>(of type: T.Type) -> T? {
         for sub in subviews {
             if let match = sub as? T { return match }
