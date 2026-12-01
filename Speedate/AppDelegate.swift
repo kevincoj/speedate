@@ -6,11 +6,13 @@ import os
 let log = Logger(subsystem: "com.speedate.app", category: "app")
 
 @main
-final class AppDelegate: NSObject, NSApplicationDelegate {
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var quickAdd: QuickAddController!
     private var quickAddHotKey: HotKey?
-    private let saver = EventSaver(provider: AppleCalendarProvider(calendarName: "Speedate"))
+    private var model: AppModel!
+    private var settings: SettingsWindowController!
 
     static func main() {
         let app = NSApplication.shared
@@ -24,22 +26,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let parser = QuickAddParser()
         _ = parser.parse("warm up tomorrow 3pm at Room 101")  // first parse loads the detectors; do it now, not on first hotkey
 
-        quickAdd = QuickAddController(parser: parser, calendarName: saver.provider.calendarName) { [weak self] draft, sourceText in
-            self?.saver.save(draft, sourceText: sourceText, onEdit: { text, draft in self?.quickAdd.show(prefill: text, draft: draft) })
+        model = AppModel()
+        settings = SettingsWindowController(model: model)
+
+        quickAdd = QuickAddController(parser: parser, calendarName: model.destinationName) { [weak self] draft, sourceText in
+            self?.model.submit(draft, sourceText: sourceText)
         }
-        saver.onSaved = { [weak self] in self?.flashStatusIcon() }
+        model.onEdit = { [weak self] text, draft in self?.quickAdd.show(prefill: text, draft: draft) }
+        model.onSaved = { [weak self] in self?.flashStatusIcon() }
+        model.onChange = { [weak self] in
+            guard let self else { return }
+            self.quickAdd.setCalendarName(self.model.destinationName)
+        }
 
         quickAddHotKey = HotKey(keyCode: UInt32(kVK_ANSI_A), modifiers: UInt32(controlKey | optionKey | cmdKey)) { [weak self] in
             self?.quickAdd.show()
         }
         setUpStatusItem()
+        model.bubble.anchor = { [weak self] in
+            guard let button = self?.statusItem.button, let window = button.window else { return nil }
+            return window.convertToScreen(button.convert(button.bounds, to: nil))
+        }
     }
 
     private func setUpStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         setStatusIcon("calendar.badge.plus")
-
         let menu = NSMenu()
+        menu.delegate = self
+        statusItem.menu = menu
+    }
+
+    /// Rebuilt each time it opens, so the waiting count and destination are current.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+
         let add = NSMenuItem(title: "Quick Add…", action: #selector(openQuickAdd), keyEquivalent: "a")
         add.keyEquivalentModifierMask = [.control, .option, .command]
         add.target = self
@@ -47,22 +68,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if quickAddHotKey == nil {
             // Failures are visible: say so if the shortcut couldn't be claimed.
-            let warn = NSMenuItem(title: "⚠︎ ⌃⌥⌘A is taken by another app. Use this menu instead.", action: nil, keyEquivalent: "")
-            warn.isEnabled = false
-            menu.addItem(warn)
+            menu.addItem(disabled("⚠︎ ⌃⌥⌘A is taken by another app. Use this menu instead."))
+        }
+
+        if model.waitingCount > 0 {
+            menu.addItem(.separator())
+            let n = model.waitingCount
+            menu.addItem(disabled("\(n) event\(n == 1 ? "" : "s") waiting to be sent"))
+            let retry = NSMenuItem(title: "Retry now", action: #selector(retryNow), keyEquivalent: "")
+            retry.target = self
+            menu.addItem(retry)
         }
 
         menu.addItem(.separator())
-        let cal = NSMenuItem(title: "Saving to: \(saver.provider.calendarName)", action: nil, keyEquivalent: "")
-        cal.isEnabled = false
-        menu.addItem(cal)
+        menu.addItem(disabled("Saving to: \(model.destinationName)"))
+        if model.provider == .google && !model.googleSignedIn {
+            let signIn = NSMenuItem(title: "Sign in to Google…", action: #selector(signIn), keyEquivalent: "")
+            signIn.target = self
+            menu.addItem(signIn)
+        }
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
         menu.addItem(.separator())
-        let quit = NSMenuItem(title: "Quit Speedate", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        menu.addItem(quit)
-        statusItem.menu = menu
+        menu.addItem(NSMenuItem(title: "Quit Speedate", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+    }
+
+    private func disabled(_ title: String) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.isEnabled = false
+        return item
     }
 
     @objc private func openQuickAdd() { quickAdd.show() }
+    @objc private func openSettings() { settings.show() }
+    @objc private func retryNow() { model.retryAll() }
+    @objc private func signIn() { settings.show(); model.signIn() }
 
     private func setStatusIcon(_ symbol: String) {
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Speedate")

@@ -101,8 +101,9 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 - Dates with no year assume the next time that date comes around, unless it passed within the last 3 months (then it stays this year, flagged as a guess).
 
 ## Where we left off
-2026-11-30 (end of session 1):
-- Milestone 1 is done: menu bar app, ⌃⌥⌘A quick-add with live fields, one Enter saves to the Google "Speedate" calendar via the Mac Calendar app. Owner re-test and independent review passed. `scripts/check.sh`: 46 unit tests, 71/71 strict phrases.
-- Parser: own date rules with a fixed-"now" phrase table (`tests/parser-cases.txt`); every reported bug goes there first.
-- Small follow-ups from the review (not started; ask before doing): keep the event when "Open Settings" is chosen after an access error; a one-time alert if the hotkey is taken; decide the 6 open phrases in the table (incl. a row that pins the morning rule, "breakfast tmr 7").
-- Next session: start milestone 2, Google sign-in. Will need a Google Cloud project and OAuth desktop client created in the owner's Google account (Claude must ask before creating anything there).
+2026-11-30 (session 2):
+- Parser: hour before a day (with context), bare ranges, ordinal days added; 84/84 strict phrases.
+- Backed up to the private GitHub repo kevincoj/speedate; a credential check blocks any push containing Google secrets.
+- Milestone 2 built, not yet tried: Settings (⌘,) with Google sign-in and calendar choice, Google saving, the "Added ✓ · Undo" / "Couldn't add · Retry · Edit · Discard" bubble, and the outbox (unsent events survive quitting and retry automatically; 9 new checks, 55 unit tests total).
+- Waiting on: the owner's Google Cloud setup (client ID/secret into Speedate/GoogleOAuth.plist), then rebuild, sign in, try it, then switch the consent screen to "In production".
+- Still unverified until sign-in: that Google accepts calendar.calendarlist.readonly for listing calendars and calendar.events.owned for adding/deleting events.

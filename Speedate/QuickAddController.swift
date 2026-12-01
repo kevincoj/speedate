@@ -41,6 +41,11 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
 
     // MARK: Showing and hiding
 
+    /// Where Enter will save, shown in the Calendar row.
+    func setCalendarName(_ name: String) {
+        calendarLabel.stringValue = name
+    }
+
     func show(prefill: String? = nil, draft restored: EventDraft? = nil) {
         shownAt = CFAbsoluteTimeGetCurrent()
         query.stringValue = prefill ?? ""
