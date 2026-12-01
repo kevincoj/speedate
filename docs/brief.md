@@ -73,6 +73,7 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 - "tmr"/"tomorrow" between 12:00 and 4:00 AM means later today, as a guess (you haven't slept yet). After 4 AM it's the next day, sure. (2026-12-01)
 - Screenshots (milestone 3): relative dates are read relative to when the text was written (chat/email/post timestamp in the capture), not when it was captured; with no timestamp, use now and mark relative dates as guesses. Details and test cases in the spec. (2026-12-01)
 - Bubble layout: Undo on the title's line at the right, centered on the title; several failure actions on a second line under the text; tight padding. Measured by the app self-check. (2026-12-01)
+- Google consent screen is "In production" (unverified) so sign-in doesn't expire weekly. Branding links point to a public site: home https://kevincoj.github.io/speedate-site/ and privacy policy …/privacy.html (public repo kevincoj/speedate-site, source in the git-ignored `site/` folder; commits use the GitHub no-reply email). Contact is GitHub issues; no name or email on the pages. Undo: "Back to testing" in Google Auth Platform → Audience; delete the repo to take the pages down. (2026-12-01)
 - Milestone 2 choices: saved/failed shown in a small bubble under the menu bar icon (not macOS notifications); Undo in the "Added ✓" bubble; Google is the default after sign-in, Apple Calendar stays an option; Settings window from the menu (⌘,). Google permissions: only "see your calendar list" + "create/change/delete events on calendars you own". Sign-in token in the Keychain only. (2026-11-30)
 - Unsent events (offline, signed out) are kept on disk, survive quitting, and retry automatically; covered by a check. (2026-11-30)
 - Google client ID/secret live only in `Speedate/GoogleOAuth.plist` (git-ignored); `scripts/check-secrets.sh` runs before every push and blocks it if credentials are tracked or in history. (2026-11-30)
@@ -89,6 +90,8 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 - Positioning: free, on-device, student-focused, keyboard-first Mac tool. iPhone/Android/Gmail already have AI "add to calendar" features; the Mac is where built-in options are weakest. Live Text was tried and didn't work well for this. (2026-11-30)
 
 ## Known limits
+- Other calendar apps show a new event only after they sync with Google (Apple Calendar on a timer; set Refresh Calendars to every minute or Push). Speedate's save itself is immediate.
+- When offline, the first "Couldn't add" bubble can take 15–20 s and may say "Google didn't answer in time" instead of "No internet connection" (fix proposed, not approved yet).
 - Google sign-in setup: after sign-in works in "Testing", the consent screen is switched to "In production" without Google's verification, so sign-ins stop expiring weekly. Trade-offs: Google shows an "unverified app" warning on the sign-in screen (click Advanced › Go to Speedate), and an unverified app is capped at 100 users. Fine for personal use; sharing widely needs Google's verification.
 - Still open in the table: "meeting tmr 3 a lot of people" (the lone-"a" guard blocks the 3 PM guess → all-day) and "show and tell tmr 9" ("show" is an evening word → 9 PM).
 - "show" counts as an evening word, so "show and tell tmr 9" → 9 PM.
