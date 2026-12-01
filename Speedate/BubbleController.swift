@@ -18,7 +18,7 @@ final class BubbleController {
     /// Where to show it: the menu bar icon's frame on screen.
     var anchor: (() -> NSRect?)?
 
-    private let panel: NSPanel
+    private(set) var panel: NSPanel
     private var hideWork: DispatchWorkItem?
     private var actions: [Action] = []
 
@@ -64,40 +64,60 @@ final class BubbleController {
         textStack.alignment = .leading
         textStack.spacing = 2
 
-        let top = NSStackView(views: [icon, textStack])
-        top.alignment = .top
-        top.spacing = 8
-
-        var rows: [NSView] = [top]
-        if !actions.isEmpty {
-            let buttons = actions.enumerated().map { i, a -> NSButton in
-                let b = NSButton(title: a.title, target: self, action: #selector(tapped(_:)))
-                b.tag = i
-                b.bezelStyle = .rounded
-                b.controlSize = .small
-                return b
-            }
+        let buttons = actions.enumerated().map { i, a -> NSButton in
+            let b = NSButton(title: a.title, target: self, action: #selector(tapped(_:)))
+            b.tag = i
+            b.bezelStyle = .rounded
+            b.controlSize = .small
+            b.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            b.setContentHuggingPriority(.required, for: .horizontal)
+            b.setContentCompressionResistancePriority(.required, for: .horizontal)
+            return b
+        }
+        var trailing: [NSView] = buttons.count == 1 ? buttons : []  // one action (Undo) sits on the title's line
+        if style == .failure {
             let close = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close")!, target: self, action: #selector(closeTapped))
             close.isBordered = false
-            let buttonRow = NSStackView(views: [NSView()] + buttons + (style == .failure ? [close] : []))
-            buttonRow.spacing = 6
-            rows.append(buttonRow)
+            close.setContentHuggingPriority(.required, for: .horizontal)
+            trailing.append(close)
         }
-        let stack = NSStackView(views: rows)
-        stack.orientation = .vertical
-        stack.alignment = .trailing
-        stack.spacing = 8
-        stack.edgeInsets = NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        background.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: background.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: background.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: background.topAnchor),
-            stack.bottomAnchor.constraint(equalTo: background.bottomAnchor),
-            background.widthAnchor.constraint(equalToConstant: 320),
-            top.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24),
-        ])
+        let trailingStack = NSStackView(views: trailing)
+        trailingStack.spacing = 6
+
+        [icon, textStack, trailingStack].forEach {
+            $0.translatesAutoresizingMaskIntoConstraints = false
+            background.addSubview($0)
+        }
+        let padX: CGFloat = 10, padY: CGFloat = 8, gap: CGFloat = 8
+        textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        var constraints = [
+            background.widthAnchor.constraint(lessThanOrEqualToConstant: 360),
+            background.widthAnchor.constraint(greaterThanOrEqualToConstant: 240),
+            icon.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: padX),
+            icon.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            textStack.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: gap),
+            textStack.topAnchor.constraint(equalTo: background.topAnchor, constant: padY),
+            trailingStack.leadingAnchor.constraint(greaterThanOrEqualTo: textStack.trailingAnchor, constant: gap),
+            trailingStack.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -padX),
+            trailingStack.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),  // centered on the title line
+        ]
+        if buttons.count > 1 {
+            // Several actions: their own line, starting where the text starts.
+            let row = NSStackView(views: buttons)
+            row.spacing = 6
+            row.translatesAutoresizingMaskIntoConstraints = false
+            background.addSubview(row)
+            constraints += [
+                row.leadingAnchor.constraint(equalTo: textStack.leadingAnchor),
+                row.trailingAnchor.constraint(lessThanOrEqualTo: background.trailingAnchor, constant: -padX),
+                row.topAnchor.constraint(equalTo: textStack.bottomAnchor, constant: 6),
+                row.bottomAnchor.constraint(equalTo: background.bottomAnchor, constant: -padY),
+            ]
+        } else {
+            constraints.append(textStack.bottomAnchor.constraint(equalTo: background.bottomAnchor, constant: -padY))
+        }
+        NSLayoutConstraint.activate(constraints)
         panel.contentView = background
         panel.layoutIfNeeded()
         let size = background.fittingSize

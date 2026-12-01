@@ -59,7 +59,7 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 
 ## Milestones
 1. **Quick-add works.** Menu bar app plus quick-add hotkey. Type an event, see the parsed fields in the popup, Enter saves to Apple Calendar. (Apple first because it needs no sign-in setup.) (done 2026-11-30: owner re-test passed; independent review passed)
-2. **Google Calendar.** (in progress) Sign in with Google, choose a calendar, quick-add saves to Google Calendar in the background with an "Added ✓" notification and retry on failure. Settings lets me choose Apple or Google.
+2. **Google Calendar.** (in progress: sign-in, Google save and Undo confirmed by the owner 2026-12-01; offline test and "In production" switch left) Sign in with Google, choose a calendar, quick-add saves to Google Calendar in the background with an "Added ✓" notification and retry on failure. Settings lets me choose Apple or Google.
 3. **Screen capture.** Capture hotkey → drag → text read on-device → dates found → single-event popup or checklist → save. Includes the extraction rules in the spec.
 4. **Make it reliable.** Run the extraction test set (real screenshots: Canvas, syllabus table, flyer, prose paragraph, email with header dates, group chat), tune the rules, confirm the ~300ms target with timing logs, then polish.
 
@@ -70,6 +70,9 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 - Date rules decided by the owner: a day already past is kept but flagged; "tonight" after 7 PM = next full hour; "next friday" = Friday of next week (guess); bare hour after a day: 1–7 PM, 8–11 AM, 12 noon (guess); past date within 3 months stays this year (guess), older → next year; "mwf" → next matching day (guess); end before start → overnight only PM→AM, otherwise 1 hour (guess); same day named twice → the mention with the time sets the date, the other stays in the title; "this fri" is sure. (2026-11-30)
 - Bare hours read context words (lists in one place, `TimeContext.swift`): evening words → 5–12 PM (12 = midnight); morning words → 5–11 AM; lunch → 11 AM, 12 noon, 1–2 PM; otherwise 1–7 PM / 8–11 AM. Always a guess. Short and any-case am/pm (11p, 9a, 10A, 9 P.M.) accepted; a lone a/p only when attached or last. Explicit am/pm is always sure and beats context; a time with no date goes to its next occurrence. (2026-11-30)
 - A number or range before a day is an hour only with a context word ("standup 7 tmr" → 7 AM; "hw 3 tmr" stays a title). A bare range right after a day is a time ("wed 10-11" → 10–11 AM), before a day it needs a context word ("read ch 3-4 fri" stays a title). Ordinals are dates only after due/on/by/before/until/the, never before floor/draft/place/year/period/round/try/half/quarter/time/edition; the next time that day of the month comes around. (2026-11-30)
+- "tmr"/"tomorrow" between 12:00 and 4:00 AM means later today, as a guess (you haven't slept yet). After 4 AM it's the next day, sure. (2026-12-01)
+- Screenshots (milestone 3): relative dates are read relative to when the text was written (chat/email/post timestamp in the capture), not when it was captured; with no timestamp, use now and mark relative dates as guesses. Details and test cases in the spec. (2026-12-01)
+- Bubble layout: Undo on the title's line at the right, centered on the title; several failure actions on a second line under the text; tight padding. Measured by the app self-check. (2026-12-01)
 - Milestone 2 choices: saved/failed shown in a small bubble under the menu bar icon (not macOS notifications); Undo in the "Added ✓" bubble; Google is the default after sign-in, Apple Calendar stays an option; Settings window from the menu (⌘,). Google permissions: only "see your calendar list" + "create/change/delete events on calendars you own". Sign-in token in the Keychain only. (2026-11-30)
 - Unsent events (offline, signed out) are kept on disk, survive quitting, and retry automatically; covered by a check. (2026-11-30)
 - Google client ID/secret live only in `Speedate/GoogleOAuth.plist` (git-ignored); `scripts/check-secrets.sh` runs before every push and blocks it if credentials are tracked or in history. (2026-11-30)
@@ -104,9 +107,8 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 - Dates with no year assume the next time that date comes around, unless it passed within the last 3 months (then it stays this year, flagged as a guess).
 
 ## Where we left off
-2026-11-30 (session 2):
-- Parser: hour before a day (with context), bare ranges, ordinal days added; 84/84 strict phrases.
-- Backed up to the private GitHub repo kevincoj/speedate; a credential check blocks any push containing Google secrets.
-- Milestone 2 built, not yet tried: Settings (⌘,) with Google sign-in and calendar choice, Google saving, the "Added ✓ · Undo" / "Couldn't add · Retry · Edit · Discard" bubble, and the outbox (unsent events survive quitting and retry automatically; 9 new checks, 55 unit tests total).
-- Waiting on: the owner's Google Cloud setup (client ID/secret into Speedate/GoogleOAuth.plist), then rebuild, sign in, try it, then switch the consent screen to "In production".
-- Still unverified until sign-in: that Google accepts calendar.calendarlist.readonly for listing calendars and calendar.events.owned for adding/deleting events.
+2026-12-01 (session 2, end):
+- Milestone 2 mostly confirmed: Google sign-in, saving to Google and Undo work in the owner's test. Also done: Settings fixed (was a bare title bar), quick-add moved to ⇧⌘D with shortcut recorders (capture's recorder ready for milestone 3), tidier bubble, after-midnight "tmr" rule. All checks pass: 62 unit tests, 86/86 phrases, app self-check.
+- Next session starts with: (1) the offline test (Wi-Fi off → quick-add → quit → reopen → Wi-Fi on → "sent after reconnecting"); (2) walking the owner through switching the Google consent screen to "In production" so sign-in stops expiring weekly; (3) acceptance check, then mark milestone 2 done.
+- Milestone 3 spec now includes the "written-at" reference date and its example screenshots.
+- Open/fragile: after midnight, "tmr 12:30am" typed at 12:45 AM lands on a time already passed (flagged as past); "day after tomorrow" doesn't shift after midnight. Ask the owner if either needs a rule. Settings keyboard focus can only be checked by hand; Google client secret was pasted in chat once (low risk for a desktop app; can be rotated in Google Cloud Console); two open parser rows still need a rule decision.

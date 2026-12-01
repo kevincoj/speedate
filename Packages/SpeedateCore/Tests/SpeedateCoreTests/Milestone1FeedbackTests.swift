@@ -5,7 +5,8 @@ import XCTest
 final class Milestone1FeedbackTests: XCTestCase {
     let parser = QuickAddParser()
     let cal = Calendar.current
-    var now: Date { Date() }
+    /// Today at noon: real date, but a fixed time of day so results don't depend on when the checks run (e.g. after midnight).
+    var now: Date { cal.date(bySettingHour: 12, minute: 0, second: 0, of: Date())! }
 
     private func parse(_ s: String) -> EventDraft { parser.parse(s, now: now, calendar: cal) }
     private func days(from a: Date, to b: Date) -> Int {

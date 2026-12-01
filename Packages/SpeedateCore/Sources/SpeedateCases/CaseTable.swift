@@ -32,6 +32,10 @@ public enum CaseTable {
         public var title: String?
         public var when: String?
         public var location: String?
+        /// A row-specific "now", written "[now Tue Dec 1 2026 12:45 AM] phrase".
+        public var now: Date?
+        /// The phrase as written in the table (with any [now …] prefix), for the report.
+        public var label: String
     }
 
     public struct Result {
@@ -62,11 +66,26 @@ public enum CaseTable {
             if line.isEmpty || line.hasPrefix("#") { continue }
             let parts = line.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
             var phrase = parts[0]
+            let label = phrase
+            var rowNow: Date?
+            if phrase.hasPrefix("[now "), let close = phrase.firstIndex(of: "]") {
+                let stamp = String(phrase[phrase.index(phrase.startIndex, offsetBy: 5)..<close])
+                let f = DateFormatter()
+                f.locale = Locale(identifier: "en_US_POSIX")
+                f.timeZone = timeZone
+                f.dateFormat = "EEE MMM d yyyy h:mm a"
+                guard let date = f.date(from: stamp) else {
+                    throw NSError(domain: "CaseTable", code: 1, userInfo: [NSLocalizedDescriptionKey: "Line \(i + 1): can't read the time in [now \(stamp)]"])
+                }
+                rowNow = date
+                phrase = phrase[phrase.index(after: close)...].trimmingCharacters(in: .whitespaces)
+            }
             if phrase == "\"\"" { phrase = "" }
             cases.append(Case(line: i + 1, phrase: phrase, strict: strict,
                               title: parts.count > 1 ? parts[1] : nil,
                               when: parts.count > 2 ? parts[2] : nil,
-                              location: parts.count > 3 ? parts[3] : nil))
+                              location: parts.count > 3 ? parts[3] : nil,
+                              now: rowNow, label: label))
         }
         return cases
     }
@@ -74,7 +93,7 @@ public enum CaseTable {
     public static func run(_ cases: [Case]) -> [Result] {
         let parser = QuickAddParser()
         return cases.map { c in
-            let d = parser.parse(c.phrase, now: now, calendar: calendar)
+            let d = parser.parse(c.phrase, now: c.now ?? now, calendar: calendar)
             let when = describe(d)
             var mismatches: [String] = []
             if let t = c.title, t != "*" {
@@ -157,16 +176,16 @@ public enum CaseTable {
 
         let strict = results.filter(\.testCase.strict)
         let open = results.filter { !$0.testCase.strict }
-        let width = min(44, (results.map { $0.testCase.phrase.count + 2 }.max() ?? 10))
+        let width = min(44, (results.map { $0.testCase.label.count + 2 }.max() ?? 10))
         func pad(_ s: String) -> String { s.count >= width ? s : s + String(repeating: " ", count: width - s.count) }
-        func quoted(_ s: String) -> String { s.isEmpty ? "(empty)" : s }
+        func quoted(_ s: String) -> String { s.isEmpty || s == "\"\"" ? "(empty)" : s }
 
         out.append("")
         out.append("STRICT  (must pass)")
         out.append("     \(pad("phrase"))  expected / got")
         for r in strict {
             let mark = r.passed ? "PASS" : "FAIL"
-            out.append(" \(mark) \(pad(quoted(r.testCase.phrase)))  \(r.expected)")
+            out.append(" \(mark) \(pad(quoted(r.testCase.label)))  \(r.expected)")
             let note = r.passed ? "" : "   ✗ \(r.mismatches.joined(separator: ", "))"
             out.append("      \(pad(""))  \(r.got)\(note)")
         }
@@ -174,7 +193,7 @@ public enum CaseTable {
             out.append("")
             out.append("OPEN  (shown, not checked: needs a rule decision)")
             for r in open {
-                out.append("  ·  \(pad(quoted(r.testCase.phrase)))  \(r.got)")
+                out.append("  ·  \(pad(quoted(r.testCase.label)))  \(r.got)")
             }
         }
         let failed = strict.filter { !$0.passed }

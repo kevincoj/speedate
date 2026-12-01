@@ -20,8 +20,16 @@ A shortcut is refused, with the reason shown next to its recorder, when it has n
 2. **Group into blocks:** consecutive lines with small vertical gaps form one block, and a large gap starts a new one. Table rows, paragraphs and flyer sections each become their own block. Every date belongs to its block.
 3. **Find dates:** `NSDataDetector` (date type) over each block, keeping text ranges.
    - **Merge fragments:** a date-only match and a time-only match in the same block become one event ("Saturday, Dec 6" + "from 12–3pm").
-   - **Drop distractors:** dates preceded by *posted, sent, updated, published, edited, ©, since, last modified*; email header lines (`Sent:`, `Date:`); bare years.
-   - **No year:** assume the next occurrence relative to now.
+   - **Reference date ("written at"):** relative words (*today, tomorrow, tmr, Friday, this weekend, in 2 days, next week*) and year-less dates are read relative to **when the text was written**, not when it's captured.
+     - Look for a sent/posted timestamp in the capture: chat day separators or message times ("Yesterday 9:41 PM", "Today", "Mon 3:12 PM", "Nov 28"), email header lines (`Sent:`, `Date:`), and *posted, sent, updated, published, edited* followed by a date.
+     - Resolve that timestamp itself against now ("Yesterday 9:41 PM" → the day before the capture, 9:41 PM; "Nov 28" with no year → the most recent Nov 28 not in the future), then pass it to the parser as its `now` (the parser already takes `now` as an input).
+     - If the capture has several, use the nearest one above the event's block (the message the date is in), else the latest one.
+     - The timestamp is a reference, never an event: it's not offered as a date of its own.
+     - The after-midnight "tmr" rule (12:00–4:00 AM means later today) applies to the written-at time.
+     - **No timestamp found:** use now, and mark any date that came from a relative word as a guess. Absolute dates with a year stay sure.
+     - Show which reference was used, so a wrong one is noticed: e.g. a small "read as of Sat Nov 28, 9:41 PM" line in the popup.
+   - **Drop other distractors:** ©, *since*, *last modified*; bare years.
+   - **No year:** the next occurrence relative to the reference date.
    - **Past dates:** keep them, but unchecked.
 4. **Deadline vs. event:** deadline if the block has *due, deadline, submit by, turn in, closes, no later than, by <time>*. Deadline entry = titled with the item, at the deadline time, short duration (guess: 15 min, ending at the deadline). Otherwise a normal event, 1 hour by default when there's no end time; an all-day event when there's no time at all.
 5. **Title (try in order):**
@@ -55,6 +63,20 @@ The same pipeline, minus OCR and blocks. The typed text is one block. The date p
 
 ## Extraction test set (milestone 3–4)
 Keep 10–15 real screenshots in `tests/fixtures/` with the expected events written next to each one. At minimum: a Canvas assignment page, a syllabus schedule table, an event flyer, a prose paragraph (the BBQ example below), an email with header dates, a group chat message with "this Friday at 7", and a page with a "posted on" date.
+
+Reference-date cases (each fixture states the capture time it's tested at):
+
+| Screenshot | Captured | Expected |
+|---|---|---|
+| iMessage: separator "Yesterday 9:41 PM", message "dinner tmr at 7?" | Tue Dec 1, 10 AM | Dinner · **Tue Dec 1** 7 PM (tmr from Mon Nov 30) · date sure, 7 PM a guess (bare hour) |
+| Group chat: "Sat Nov 28", message "study group this friday 4pm" | Tue Dec 1 | Study group · **Fri Dec 4** 4 PM · sure |
+| Email: `Sent: Monday, November 23, 2026 3:02 PM`, body "the review session is tomorrow at 5 in MS 6229" | Tue Dec 1 | Review session · **Tue Nov 24** 5 PM · MS 6229 · past, so unchecked |
+| Forum post: "Posted Nov 28", body "Office hours moved to next Tuesday 2–3pm" | Tue Dec 1 | Office hours · **Tue Dec 1** 2–3 PM ("next Tuesday" from Sat Nov 28) · guess (as "next" always is) |
+| Chat: "Today 12:50 AM", message "lunch tmr?" | Tue Dec 1, 9 AM | Lunch · **Tue Dec 1** noon · guess (written after midnight) |
+| Chat, two messages: "Mon 3:12 PM" "quiz friday" … "Today 9:00 AM" "nvm quiz is thursday" | Tue Dec 1 | Two candidates: Quiz Fri Dec 4 and Quiz Thu Dec 3, each from its own message's time |
+| Screenshot with no timestamp: "party saturday 9pm" | Tue Dec 1 | Party · Sat Dec 5 9 PM · **guess** (no written-at time found) |
+| No timestamp, absolute: "Final exam Dec 12, 2026 8am" | Tue Dec 1 | Final exam · Sat Dec 12 8 AM · sure |
+
 
 > "We're hosting a BBQ for the Habitat charity! It will take place on Saturday, Dec 6 from 12–3pm. We're looking to have it at Sunset Park. Posted Nov 28."
 >
