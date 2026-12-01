@@ -98,12 +98,23 @@ class 10a-11:50a                        | Class                  | Tue Dec 1 10:
 lunch at 1 a friend's place             | *                      | Tue Dec 1 1:00 PM–2:00 PM (guess)    | *
 hw 3 by 11p                             | Hw 3                   | deadline Mon Nov 30 ending 11:00 PM  | -
 
+# Session 2 rules (decided 2026-11-30): hour before a day needs a context word; bare ranges; ordinals
+standup 7 tmr                           | Standup                | Tue Dec 1 7:00 AM–8:00 AM (guess)    | -
+hw 3 tmr                                | Hw 3                   | all-day Tue Dec 1                    | -
+ps 4 fri                                | Ps 4                   | all-day Fri Dec 4                    | -
+breakfast tmr 7                         | Breakfast              | Tue Dec 1 7:00 AM–8:00 AM (guess)    | -
+office hours wed 10-11                  | Office hours           | Wed Dec 2 10:00 AM–11:00 AM (guess)  | -
+study fri 3-5                           | Study                  | Fri Dec 4 3:00 PM–5:00 PM (guess)    | -
+dinner sat 7-9                          | Dinner                 | Sat Dec 5 7:00 PM–9:00 PM (guess)    | -
+dinner 7-9 sat                          | Dinner                 | Sat Dec 5 7:00 PM–9:00 PM (guess)    | -
+read ch 3-4 fri                         | Read ch 3-4            | all-day Fri Dec 4                    | -
+rent due 1st                            | Rent                   | deadline all-day Tue Dec 1           | -
+meeting fri on the 2nd floor            | *                      | all-day Fri Dec 4                    | *
+submit the 1st draft by fri             | *                      | deadline all-day Fri Dec 4           | *
+dentist on the 15th 3pm                 | Dentist                | Tue Dec 15 3:00 PM–4:00 PM           | -
+
 ## open
 # Results are shown, not checked. Each needs a rule decision.
 # Found by the final milestone 1 review (2026-11-30):
-standup 7 tmr
-office hours wed 10-11
 meeting tmr 3 a lot of people
 show and tell tmr 9
-rent due 1st
-breakfast tmr 7
