@@ -10,7 +10,7 @@ let log = Logger(subsystem: "com.speedate.app", category: "app")
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var quickAdd: QuickAddController!
-    private var quickAddHotKey: HotKey?
+    private let shortcuts = Shortcuts()
     private var model: AppModel!
     private var settings: SettingsWindowController!
 
@@ -23,11 +23,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if SelfCheck.isRequested {
+            SelfCheck.run()
+            return
+        }
         let parser = QuickAddParser()
         _ = parser.parse("warm up tomorrow 3pm at Room 101")  // first parse loads the detectors; do it now, not on first hotkey
 
         model = AppModel()
-        settings = SettingsWindowController(model: model)
+        settings = SettingsWindowController(model: model, shortcuts: shortcuts)
 
         quickAdd = QuickAddController(parser: parser, calendarName: model.destinationName) { [weak self] draft, sourceText in
             self?.model.submit(draft, sourceText: sourceText)
@@ -39,9 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.quickAdd.setCalendarName(self.model.destinationName)
         }
 
-        quickAddHotKey = HotKey(keyCode: UInt32(kVK_ANSI_A), modifiers: UInt32(controlKey | optionKey | cmdKey)) { [weak self] in
-            self?.quickAdd.show()
-        }
+        shortcuts.activate([.quickAdd: { [weak self] in self?.quickAdd.show() }])
         setUpStatusItem()
         model.bubble.anchor = { [weak self] in
             guard let button = self?.statusItem.button, let window = button.window else { return nil }
@@ -61,14 +63,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
 
-        let add = NSMenuItem(title: "Quick Add…", action: #selector(openQuickAdd), keyEquivalent: "a")
-        add.keyEquivalentModifierMask = [.control, .option, .command]
+        let add = NSMenuItem(title: "Quick Add…", action: #selector(openQuickAdd), keyEquivalent: "")
         add.target = self
+        if let combo = shortcuts.combo(.quickAdd), shortcuts.status[.quickAdd] == .active {
+            add.title = "Quick Add…    \(combo.display)"
+        }
         menu.addItem(add)
 
-        if quickAddHotKey == nil {
-            // Failures are visible: say so if the shortcut couldn't be claimed.
-            menu.addItem(disabled("⚠︎ ⌃⌥⌘A is taken by another app. Use this menu instead."))
+        if case .problem(let message) = shortcuts.status[.quickAdd] {
+            // Failures are visible: also shown next to the recorder in Settings.
+            menu.addItem(disabled("⚠︎ Shortcut not working: \(message)"))
         }
 
         if model.waitingCount > 0 {

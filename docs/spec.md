@@ -2,11 +2,13 @@
 
 The product brief is `docs/brief.md`. This file holds the builder-level detail.
 
-## Hotkeys (defaults, check for conflicts in milestone 1)
+## Hotkeys (defaults; both can be changed in Settings › Shortcuts)
 | Action | Default |
 |---|---|
-| Capture region | ⌃⌥⌘E |
-| Quick-add | ⌃⌥⌘A |
+| Capture region | ⌃⌥⌘E (recorder ready; switched on in milestone 3) |
+| Quick-add | ⇧⌘D (was ⌃⌥⌘A until 2026-11-30) |
+
+A shortcut is refused, with the reason shown next to its recorder, when it has no ⌘/⌃/⌥, matches Speedate's other shortcut, is an enabled macOS shortcut, or can't be registered (taken by another app).
 
 ## Capture
 - v1: launch the system's interactive region capture (`screencapture -i -c` or equivalent) and read the image from the clipboard, or use ScreenCaptureKit if that's cleaner. Don't hand-build a selection overlay in v1.
