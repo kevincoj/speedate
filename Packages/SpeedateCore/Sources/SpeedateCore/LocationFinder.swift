@@ -70,6 +70,7 @@ public enum LocationFinder {
         "chapter", "week", "wk", "lecture", "lec", "unit", "part", "problem", "set", "quiz", "exam",
         "page", "pages", "pg", "pp", "bring", "need", "about", "re", "w",
         "midterm", "final", "homework", "assignment", "project", "lab", "section", "disc", "math", "cs",
+        "then", "also", "plus", "next", "or",  // connectors: "then gym" isn't a building named "Then"
     ]
 
     private static let addressDetector = try! NSDataDetector(types: NSTextCheckingResult.CheckingType.address.rawValue)

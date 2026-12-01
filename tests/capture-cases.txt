@@ -261,6 +261,42 @@ events: 2
 event 1: Career fair | * | Ackerman Grand Ballroom
 event 2: Career fair | * | Ackerman Grand Ballroom
 
+=== Stray words: a leading "then" and a trailing "are" aren't part of the title
+now: Tue Dec 1 2026 9:00 AM
+text:
+dentist Thu 3pm, then gym Fri 7am
+expect:
+events: 2
+best: Dentist | Thu Dec 3 3:00 PM–4:00 PM | -
+event 2: Gym | Fri Dec 4 7:00 AM–8:00 AM | -
+
+=== Stray words: "presentations are Dec 10"
+now: Tue Dec 1 2026 9:00 AM
+text:
+Project proposal is due Dec 3, presentations are Dec 10 at 1pm
+expect:
+events: 2
+best: Project proposal | deadline all-day Thu Dec 3 | -
+event 2: Presentations | Thu Dec 10 1:00 PM–2:00 PM | -
+
+=== Shared place: "both in …" goes to every event in the sentence
+now: Tue Dec 1 2026 9:00 AM
+text:
+Math 27B midterm Friday Dec 4 at 2pm and the final Monday Dec 14 at 8am, both in Royce Hall 190.
+expect:
+events: 2
+best: Math 27B midterm | Fri Dec 4 2:00 PM–3:00 PM | Royce Hall 190
+event 2: Final | Mon Dec 14 8:00 AM–9:00 AM | Royce Hall 190
+
+=== Shared place: "all in …"
+now: Tue Dec 1 2026 9:00 AM
+text:
+Review session Thursday Dec 3 at 6pm; quiz Friday Dec 4 at 10am, all in Moore 100.
+expect:
+events: 2
+best: Review session | Thu Dec 3 6:00 PM–7:00 PM | Moore 100
+event 2: Quiz | Fri Dec 4 10:00 AM–11:00 AM | Moore 100
+
 # --- Which event is "best" ---
 
 === Best: the first upcoming one in reading order
