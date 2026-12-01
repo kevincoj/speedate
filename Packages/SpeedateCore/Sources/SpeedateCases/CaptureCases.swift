@@ -159,6 +159,10 @@ public enum CaptureCases {
                 } else if !(ref.map { squash($0.source).contains(squash(want)) } ?? false) {
                     bad.append("reference: expected “\(want)”")
                 }
+            } else if lower.hasPrefix("notes:") {
+                let want = line.dropFirst(6).trimmingCharacters(in: .whitespaces)
+                let notes = result.best?.draft.notes ?? result.undated?.notes ?? ""
+                if !squash(notes).contains(squash(want)) { bad.append("notes: missing “\(want)”") }
             } else if lower.hasPrefix("undated:") {
                 let want = line.dropFirst(8).trimmingCharacters(in: .whitespaces)
                 guard let u = result.undated else { bad.append("expected undated"); continue }

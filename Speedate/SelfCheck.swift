@@ -155,6 +155,20 @@ enum SelfCheck {
         check(quickAdd.shownWhen.hasPrefix("Tue Dec 1, 4:00") && quickAdd.shownInfo.hasPrefix("Read as of"), "Capture: date read relative to the chat time, and it says so")
         quickAdd.close()
 
+        // Text but no date: the cursor goes straight to When.
+        guard let undated = CaptureController.picture(["Grocery list", "eggs, milk, coffee beans"]) else { return }
+        capture.present(extractor.extract((try? TextReader.read(undated)) ?? []), near: point)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        check(quickAdd.isShown && quickAdd.focusedField == "When", "Capture: no date found → popup with the cursor in When (\(quickAdd.focusedField))")
+
+        // Reopened with Edit (after a failed save) and typed in the top box: the captured text stays in notes.
+        let captured = extractor.extract((try? TextReader.read(chat)) ?? []).best!.draft
+        quickAdd.close()
+        quickAdd.show(prefill: "study group tmr 4pm", draft: captured)
+        quickAdd.typeInTopBox("study group tmr 5pm")
+        check(quickAdd.shownNotes == captured.notes, "Capture: Edit then typing keeps the captured text in notes")
+        quickAdd.close()
+
         capture.present(extractor.extract((try? TextReader.read(blank)) ?? []), near: point)
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         let bubbleTitle = bubble.panel.contentView?.allSubviews(of: NSTextField.self).first?.stringValue ?? ""

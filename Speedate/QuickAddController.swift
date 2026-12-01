@@ -56,7 +56,8 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         edited = []
         message.stringValue = ""
         info.stringValue = ""
-        keepNotes = false
+        // Captured text is never replaced, also when a captured event is reopened with Edit.
+        keepNotes = restored?.notes.contains(CaptureExtractor.capturedMarker) ?? false
         if let restored {
             draft = restored
             edited = [.title, .when, .location]
@@ -104,7 +105,12 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         let fields: [(NSTextField, Confidence)] = [(titleField, draft.titleConfidence),
                                                   (whenField, draft.dateConfidence),
                                                   (locationField, draft.locationConfidence)]
-        if let target = fields.first(where: { $0.1 != .confident })?.0 { panel.makeFirstResponder(target) }
+        // No date found: straight to When. Otherwise the first field that needs checking.
+        if draft.start == nil {
+            panel.makeFirstResponder(whenField)
+        } else if let target = fields.first(where: { $0.1 != .confident })?.0 {
+            panel.makeFirstResponder(target)
+        }
     }
 
     /// What the self-check reads back.
@@ -112,6 +118,23 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     var shownWhen: String { whenField.stringValue }
     var shownInfo: String { info.stringValue }
     var isShown: Bool { panel.isVisible }
+    var shownNotes: String { draft.notes }
+    /// Which field has the cursor ("Title", "When", "Location" or "Top").
+    var focusedField: String {
+        let editor = panel.firstResponder as? NSText
+        let field = (editor?.delegate as? NSTextField) ?? (panel.firstResponder as? NSTextField)
+        switch field {
+        case titleField: return "Title"
+        case whenField: return "When"
+        case locationField: return "Location"
+        default: return "Top"
+        }
+    }
+    /// Self-check: as if you typed this in the top box.
+    func typeInTopBox(_ text: String) {
+        query.stringValue = text
+        reparse()
+    }
     func close() { hide() }
 
     private func hide() {

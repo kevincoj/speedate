@@ -67,6 +67,12 @@ public final class CaptureExtractor {
 
         let rows = Self.rows(from: lines)
         let typicalHeight = Self.median(rows.map(\.height))
+        // Everything captured, top to bottom (blank line at each gap): it all goes into notes, so nothing is lost.
+        var allText = ""
+        for (i, row) in rows.enumerated() {
+            if i > 0 { allText += row.y - rows[i - 1].maxY > 0.75 * typicalHeight ? "\n\n" : "\n" }
+            allText += row.text
+        }
 
         // Walk top to bottom: standalone timestamps ("Yesterday 9:41 PM", "Sent: …") separate blocks and set
         // the reference for what follows; other rows are grouped into blocks by the gaps between them.
@@ -114,7 +120,7 @@ public final class CaptureExtractor {
 
         var events: [CapturedEvent] = []
         for block in blocks {
-            for event in self.events(in: block, now: now, calendar: calendar)
+            for event in self.events(in: block, allText: allText, now: now, calendar: calendar)
             where !events.contains(where: { $0.draft.start == event.draft.start && $0.draft.title == event.draft.title }) {
                 events.append(event)
             }
@@ -129,7 +135,7 @@ public final class CaptureExtractor {
                 d.title = title.text
                 d.titleConfidence = .guess
             }
-            d.notes = Self.notes(blocks.map(\.originalText).joined(separator: "\n\n"), now: now, reference: nil)
+            d.notes = Self.notes(allText, now: now, reference: nil)
             undated = d
         }
         return CaptureResult(events: events, bestIndex: best, hasText: true, undated: undated)
@@ -269,7 +275,7 @@ public final class CaptureExtractor {
 
     // MARK: Events in a block
 
-    private func events(in block: Block, now: Date, calendar: Calendar) -> [CapturedEvent] {
+    private func events(in block: Block, allText: String, now: Date, calendar: Calendar) -> [CapturedEvent] {
         let reference = block.reference
         let readAt = reference?.date ?? now
         let text = Shorthand.expand(block.text)
@@ -297,7 +303,7 @@ public final class CaptureExtractor {
                 draft.location = place.value
                 draft.locationConfidence = place.confidence
             }
-            draft.notes = Self.notes(block.originalText, now: now, reference: reference)
+            draft.notes = Self.notes(allText, now: now, reference: reference)
 
             let end = draft.end ?? draft.start ?? now
             let isPast = when.isAllDay ? end < calendar.startOfDay(for: now) : end < now
@@ -415,11 +421,14 @@ public final class CaptureExtractor {
 
     // MARK: Notes
 
+    /// The line that marks notes as captured text (kept as-is in the popup).
+    public static let capturedMarker = "\n\nCaptured with Speedate on "
+
     static func notes(_ text: String, now: Date, reference: ReferenceTime?) -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "EEE MMM d, yyyy 'at' h:mm a"
-        var s = "\(text)\n\nCaptured with Speedate on \(f.string(from: now))"
+        var s = "\(text)\(capturedMarker)\(f.string(from: now))"
         if let reference { s += "\nDates read as of \(f.string(from: reference.date)) (from “\(reference.source)”)" }
         return s
     }
