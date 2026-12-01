@@ -1,0 +1,21 @@
+# Build output
+.build/
+build/
+DerivedData/
+*.app
+*.xcuserstate
+xcuserdata/
+.swiftpm/
+
+# Local evidence (screenshots, logs)
+evidence/
+
+# Secrets
+*.env
+.env*
+GoogleOAuth*.plist
+client_secret*.json
+Secrets.swift
+
+# macOS
+.DS_Store

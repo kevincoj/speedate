@@ -1,0 +1,80 @@
+# Speedate: brief
+
+## What it is
+A Mac menu bar tool that turns a date you see on screen into a calendar event in a few keystrokes. Press a hotkey, drag a box around text with a date in it (an email, a Canvas page, a flyer, a group chat), check what it found, hit Enter. A second hotkey opens a quick-add box for typing an event without opening the calendar. Built for me (a student) first: fast, keyboard-only, not flashy, works without AI.
+
+## How it's used
+**Capture:** I see "PS6 due Thu Dec 4, 11:59pm" in Canvas → press the capture hotkey → drag a box around it → a small popup appears with the title, date and time filled in → Enter → popup closes instantly, a small "Added ✓ · Undo" notification confirms it's in Google Calendar.
+
+**Several dates at once:** I drag over a schedule or an announcement with multiple dates → the popup shows a checklist, one row per event, future dates pre-checked, past ones unchecked → arrow keys and Space to adjust → Enter adds the checked ones, ⌘Enter adds all.
+
+**Quick-add:** press the quick-add hotkey → type `math 27b office hours thurs 3-4pm ms 6229` → Enter → it's in the calendar.
+
+Best case is hotkey, drag, Enter. Nothing in that path should ever make me wait.
+
+## v1
+**Must do:**
+- **Capture hotkey:** drag a box around part of the screen, read the text on-device, find every date in it, and group each date with the details around it.
+- **Confirmation popup:** one event shows as editable fields, several show as a checklist. Fields it's sure of are filled in, guesses are filled in and pre-selected (typing replaces them), unknowns are left empty. Only the date is required. Fully keyboard-driven.
+- **Quick-add hotkey:** a Spotlight-style text box that uses the same parsing and the same popup.
+- **Deadlines vs. events:** "due / deadline / submit by / by 11:59pm" becomes a deadline entry instead of a 1-hour meeting.
+- **Google Calendar (main) and Apple Calendar:** pick one in Settings, and pick which calendar events go to.
+
+**Later:**
+- "Scan whole window" hotkey (no dragging)
+- Undo button on the confirmation notification (if it doesn't make v1)
+- Recurring events ("every Tue/Thu 2–3:15")
+- Syllabus PDF import: drop a PDF on the menu bar icon, get every date as one checklist
+- Conflict warning ("you already have Math 47 then")
+- Default reminders by type (e.g. 1 day before deadlines)
+- Smart defaults by keyword ("math" → Classes calendar)
+- Rebindable hotkeys
+- Optional on-device AI fallback (Apple's Foundation Models) only for cleaning up titles when the rules aren't confident. It must never delay the popup.
+- Sharing with friends: Google app verification, a signed/notarized download
+
+**Not doing:**
+- Cloud AI or any paid API in the main path
+- A full calendar app (viewing or editing my schedule)
+- Windows, iPhone, or a browser extension
+- Outlook or other calendar providers
+- Accounts or servers of its own
+
+## How it's built (plain terms)
+A small native Mac app (Swift) that lives in the menu bar and is always running, so the popup appears instantly. It reads text from the screen with Apple's built-in text recognition (the same engine as Live Text) and finds dates with Apple's built-in date detector, all on my Mac with no AI and no internet needed. It saves events to Google Calendar by signing in with Google once, or to Apple Calendar with one permission prompt. Why: a native app is the only option that works across every app on screen, opens instantly from a hotkey, and gets Apple's text recognition and date detection for free. A script or browser extension can't do all three.
+
+Builder's detail lives in `docs/spec.md`.
+
+## Standing rules (every change must respect these)
+- **Speed first.** The popup appears within ~300ms of finishing the drag or pressing the hotkey. Saving happens in the background after the popup closes. Nothing in the main path waits on the network or on AI.
+- **Nothing is added without my confirmation** (Enter or a checkbox).
+- **On-device only.** Screen text never leaves my Mac. The only thing sent anywhere is the final event, to the calendar I chose.
+- **Keyboard-complete.** Everything in the popup can be done without the mouse.
+- **Never lose information.** The full captured text goes into the event's notes, even when the title guess is wrong.
+- **Failures are visible.** If a save fails, I'm told and can retry. Nothing fails silently.
+- **Google sign-in is stored only in the macOS Keychain.**
+- The checks (including the extraction test set) must pass before anything is called done.
+
+## How to run it
+To be filled in during milestone 1: how to build and launch, where the menu bar icon appears, and which permissions to approve on first run (Screen Recording for capture, Calendar access for Apple Calendar, Google sign-in in the browser).
+
+## Milestones
+1. **Quick-add works.** Menu bar app plus quick-add hotkey. Type an event, see the parsed fields in the popup, Enter saves to Apple Calendar. (Apple first because it needs no sign-in setup.) (planned)
+2. **Google Calendar.** Sign in with Google, choose a calendar, quick-add saves to Google Calendar in the background with an "Added ✓" notification and retry on failure. Settings lets me choose Apple or Google.
+3. **Screen capture.** Capture hotkey → drag → text read on-device → dates found → single-event popup or checklist → save. Includes the extraction rules in the spec.
+4. **Make it reliable.** Run the extraction test set (real screenshots: Canvas, syllabus table, flyer, prose paragraph, email with header dates, group chat), tune the rules, confirm the ~300ms target with timing logs, then polish.
+
+## Decisions (and why)
+- Native Swift app instead of the kit's default single page/script: needs global hotkeys, screen capture and on-device text recognition across all apps. (2026-11-30)
+- No AI in v1: rules plus Apple's built-in date detection are fast, free and private. The confirmation popup covers the gaps. (2026-11-30)
+- Google Calendar is the main backend, with Apple Calendar supported, behind one shared calendar interface. (2026-11-30)
+- Fill confident fields, pre-select guesses, leave unknowns blank, so a correct guess costs nothing and a wrong one is fixed by typing. (2026-11-30)
+- Positioning: free, on-device, student-focused, keyboard-first Mac tool. iPhone/Android/Gmail already have AI "add to calendar" features; the Mac is where built-in options are weakest. Live Text was tried and didn't work well for this. (2026-11-30)
+
+## Known limits
+- While the Google sign-in setup is in "testing" mode, only test users I add can sign in, and sign-ins expire about weekly (re-sign-in needed). Fine for personal use. Sharing widely needs Google's verification review.
+- Title guesses from plain paragraphs will sometimes be awkward. The popup is the fix.
+- Ambiguous text (a bare "4" in a table, "tomorrow" in an old message) may be misread.
+- Dates with no year assume the next time that date comes around.
+
+## Where we left off
+2026-11-30: Idea shaped in a claude.ai chat, brief and spec saved, project set up. Next: build milestone 1 (quick-add to Apple Calendar).
