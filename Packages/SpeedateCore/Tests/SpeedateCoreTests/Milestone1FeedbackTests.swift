@@ -92,15 +92,7 @@ final class Milestone1FeedbackTests: XCTestCase {
         XCTAssertEqual(cal.component(.hour, from: d.start!), 17)
     }
 
-    func testTonightShorthands() {
-        for word in ["tn", "tonite"] {
-            let d = parse("movie \(word)")
-            XCTAssertEqual(d.title, "Movie", word)
-            XCTAssertTrue(cal.isDateInToday(d.start!), word)
-            XCTAssertFalse(d.isAllDay, word)
-            XCTAssertEqual(d.dateConfidence, .guess, "“tonight” has no exact time: \(word)")
-        }
-    }
+    // "tn"/"tonite": covered by tests/parser-cases.txt (the result depends on the time of day).
 
     func testNextWeekShorthand() {
         for phrase in ["review nxt wk", "review next week"] {

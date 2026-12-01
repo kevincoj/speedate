@@ -10,6 +10,7 @@
 #           deadline all-day Thu Dec 10
 #           * matches anything ("* 5:00 PM–*"). A year is shown only when it isn't 2026.
 #           Add (guess) to require a guess, or (sure) to require a sure date; otherwise either is accepted.
+#   location: add (guess) to require it to be shown as a guess.
 #   The phrase "" means empty input.
 #
 # Rule: every bug that gets reported is added here first, then fixed.
@@ -41,7 +42,7 @@ asdfgh                                  | *                      | none         
 # Milestone 1 hands-on test (reported 2026-11-30)
 call fri 3pm with sam                   | Call with sam          | *                                    | -
 physics lab tues 2pm                    | Physics lab            | *                                    | -
-movie tn                                | Movie                  | Mon Nov 30 7:00 PM–8:00 PM (guess)   | -
+movie tn                                | Movie                  | Mon Nov 30 10:00 PM–11:00 PM (guess) | -
 review nxt wk                           | Review                 | all-day Mon Dec 7 (guess)            | -
 tutoring mon 4pm kaplan 169             | Tutoring               | *                                    | Kaplan 169
 
@@ -58,16 +59,22 @@ dinner in nashville tn fri 7pm          | *                      | Fri Dec 4 7:0
 submit essay by tmw 5pm                 | *                      | deadline Tue Dec 1 ending 5:00 PM    | *
 game night fri 8pm                      | Game night             | Fri Dec 4 8:00 PM–9:00 PM            | *
 
+# Rules decided 2026-11-30 (were open cases)
+standup tdy 10am                        | Standup                | Mon Nov 30 10:00 AM–11:00 AM (guess) | -
+call mom tonight                        | Call mom               | Mon Nov 30 10:00 PM–11:00 PM (guess) | -
+exam next friday                        | Exam                   | all-day Fri Dec 11 (guess)           | -
+dinner tmr 7                            | Dinner                 | Tue Dec 1 7:00 PM–8:00 PM (guess)    | -
+quiz tmr 2                              | Quiz                   | Tue Dec 1 2:00 PM–3:00 PM (guess)    | -
+midterm nov 6                          | Midterm                | all-day Fri Nov 6 (guess)           | -
+exam on jul 3 at 4pm                    | Exam                   | Sat Jul 3 2027 4:00 PM–5:00 PM       | -
+class mwf 10am                          | Class mwf              | Wed Dec 2 10:00 AM–11:00 AM (guess)  | -
+lunch at 12                             | Lunch                  | Tue Dec 1 12:00 PM–1:00 PM (guess)   | -
+quiz 1 on 12/3                          | Quiz 1                 | all-day Thu Dec 3                    | -
+meeting 3pm-2pm                         | Meeting                | Tue Dec 1 3:00 PM–4:00 PM (guess)    | -
+late show sat 10pm-2am                  | Late show              | Sat Dec 5 10:00 PM–Sun Dec 6 2:00 AM | -
+flight fri 6am ua 123                   | Flight                 | Fri Dec 4 6:00 AM–7:00 AM            | UA 123 (guess)
+tuesday night trivia tues 9pm           | Tuesday night trivia   | Tue Dec 1 9:00 PM–10:00 PM           | -
+this fri 3pm                            | *                      | Fri Dec 4 3:00 PM–4:00 PM (sure)     | *
+
 ## open
 # Results are shown, not checked. Each needs a rule decision.
-standup tdy 10am
-call mom tonight
-exam next friday
-dinner tmr 7
-midterm nov 6
-class mwf 10am
-lunch at 12
-quiz 1 on 12/3
-meeting 3pm-2pm
-flight fri 6am ua 123
-tuesday night trivia tues 9pm

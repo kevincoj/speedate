@@ -82,10 +82,14 @@ public enum CaseTable {
             }
             if let w = c.when, w != "*", !whenMatches(expected: w, got: when) { mismatches.append("when") }
             if let l = c.location, l != "*" {
-                if l == "-" ? !d.location.isEmpty : d.location != l { mismatches.append("location") }
+                let wantGuess = l.hasSuffix(" (guess)")
+                let place = wantGuess ? String(l.dropLast(" (guess)".count)) : l
+                if place == "-" ? !d.location.isEmpty : d.location != place { mismatches.append("location") }
+                else if wantGuess && d.locationConfidence != .guess { mismatches.append("location should be a guess") }
             }
             if d.canSave != (d.start != nil) { mismatches.append("save") }
-            return Result(testCase: c, gotTitle: d.title, gotWhen: when, gotLocation: d.location, mismatches: c.strict ? mismatches : [])
+            let place = d.locationConfidence == .guess && !d.location.isEmpty ? d.location + " (guess)" : d.location
+            return Result(testCase: c, gotTitle: d.title, gotWhen: when, gotLocation: place, mismatches: c.strict ? mismatches : [])
         }
     }
 
