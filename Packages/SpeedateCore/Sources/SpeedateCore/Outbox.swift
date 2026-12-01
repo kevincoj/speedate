@@ -77,15 +77,27 @@ public final class Outbox {
     /// Called after every send attempt (for the bubble and the menu).
     public var onResult: ((OutboxItem, SendResult) -> Void)?
 
+    /// Set when a saved outbox file couldn't be read: it's moved aside (never overwritten) and you're told.
+    public private(set) var loadProblem: String?
+
     public init(fileURL: URL) {
         self.fileURL = fileURL
-        if let data = try? Data(contentsOf: fileURL),
-           let saved = try? JSONDecoder.outbox.decode([OutboxItem].self, from: data) {
-            items = saved
+        guard let data = try? Data(contentsOf: fileURL) else { return }  // no file yet: nothing waiting
+        do {
+            items = try JSONDecoder.outbox.decode([OutboxItem].self, from: data)
+        } catch {
+            let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+            let aside = fileURL.deletingLastPathComponent().appendingPathComponent("outbox-unreadable-\(stamp).json")
+            do {
+                try FileManager.default.moveItem(at: fileURL, to: aside)
+                loadProblem = "Speedate couldn't read the events that were waiting to be sent. They were kept in \(aside.path)."
+            } catch {
+                loadProblem = "Speedate couldn't read the events that were waiting to be sent (\(fileURL.path))."
+            }
         }
     }
 
-    public static var defaultFileURL: URL {
+    nonisolated public static var defaultFileURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return base.appendingPathComponent("Speedate/outbox.json")
     }

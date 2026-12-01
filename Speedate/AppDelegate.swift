@@ -37,13 +37,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.model.submit(draft, sourceText: sourceText)
         }
         model.onEdit = { [weak self] text, draft in self?.quickAdd.show(prefill: text, draft: draft) }
+        quickAdd.onCancel = { [weak self] in self?.model.cancelEdit() }
         model.onSaved = { [weak self] in self?.flashStatusIcon() }
         model.onChange = { [weak self] in
             guard let self else { return }
             self.quickAdd.setCalendarName(self.model.destinationName)
         }
 
-        shortcuts.activate([.quickAdd: { [weak self] in self?.quickAdd.show() }])
+        shortcuts.activate([.quickAdd: { [weak self] in self?.openQuickAdd() }])
         setUpStatusItem()
         model.bubble.anchor = { [weak self] in
             guard let button = self?.statusItem.button, let window = button.window else { return nil }
@@ -104,7 +105,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return item
     }
 
-    @objc private func openQuickAdd() { quickAdd.show() }
+    @objc private func openQuickAdd() {
+        model.cancelEdit()  // a fresh quick-add is never an edit of a queued event
+        quickAdd.show()
+    }
     @objc private func openSettings() { settings.show() }
     @objc private func retryNow() { model.retryAll() }
     @objc private func signIn() { settings.show(); model.signIn() }
