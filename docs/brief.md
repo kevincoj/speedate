@@ -55,10 +55,10 @@ Builder's detail lives in `docs/spec.md`.
 - The checks (including the extraction test set) must pass before anything is called done.
 
 ## How to run it
-Not runnable yet: signing still needs the Personal Team set (see Where we left off). Once it is: open `Speedate.xcodeproj` in Xcode and press ⌘R. A calendar icon appears in the menu bar (no Dock icon). Press ⌃⌥⌘A for quick-add. The first save asks for Calendar access; approve it. Later milestones add Screen Recording (capture) and Google sign-in.
+Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team). Or ask Claude to rebuild and restart it. A calendar icon appears in the menu bar (no Dock icon). Press ⌃⌥⌘A for quick-add. The first save asks for Calendar access; approve it. Later milestones add Screen Recording (capture) and Google sign-in.
 
 ## Milestones
-1. **Quick-add works.** Menu bar app plus quick-add hotkey. Type an event, see the parsed fields in the popup, Enter saves to Apple Calendar. (Apple first because it needs no sign-in setup.) (in progress: parsing done and checked; app written and compiles, not yet run)
+1. **Quick-add works.** Menu bar app plus quick-add hotkey. Type an event, see the parsed fields in the popup, Enter saves to Apple Calendar. (Apple first because it needs no sign-in setup.) (done 2026-11-30: owner re-test passed; independent review passed)
 2. **Google Calendar.** Sign in with Google, choose a calendar, quick-add saves to Google Calendar in the background with an "Added ✓" notification and retry on failure. Settings lets me choose Apple or Google.
 3. **Screen capture.** Capture hotkey → drag → text read on-device → dates found → single-event popup or checklist → save. Includes the extraction rules in the spec.
 4. **Make it reliable.** Run the extraction test set (real screenshots: Canvas, syllabus table, flyer, prose paragraph, email with header dates, group chat), tune the rules, confirm the ~300ms target with timing logs, then polish.
@@ -80,6 +80,10 @@ Not runnable yet: signing still needs the Personal Team set (see Where we left o
 - Positioning: free, on-device, student-focused, keyboard-first Mac tool. iPhone/Android/Gmail already have AI "add to calendar" features; the Mac is where built-in options are weakest. Live Text was tried and didn't work well for this. (2026-11-30)
 
 ## Known limits
+- Not yet understood (open rows in the table): an hour before the day ("standup 7 tmr"), a bare range with no am/pm ("wed 10-11"), ordinals ("due 1st"). They come out all-day with the number left in the title, visible in the popup.
+- "show" counts as an evening word, so "show and tell tmr 9" → 9 PM.
+- If ⌃⌥⌘A is taken by another app, the only sign is a line in the menu bar menu.
+- After a "no Calendar access" error, choosing Open Settings drops that event; it has to be typed again.
 - "tn" means tonight only when nothing else in the text names a day.
 - A bare number after a day is read as an hour ("quiz tmr 2" → 2 PM, as a guess). Accepted trade-off; documented in the table.
 - "mwf"/"tth" picks only the next matching day (repeating events are later).
@@ -92,8 +96,8 @@ Not runnable yet: signing still needs the Personal Team set (see Where we left o
 - Dates with no year assume the next time that date comes around, unless it passed within the last 3 months (then it stays this year, flagged as a guess).
 
 ## Where we left off
-2026-11-30:
-- Milestone 1 built, signed and running. Owner hand-tested: core works. Their 5 fixes are done (building before place word, 1–4 digit rooms, place after the time without "at", shorthand, no fake noon). A review then found the place-after-time rule too broad; tightened and covered by the table.
-- New: own date rules + phrase table with fixed "now"; open cases decided and made strict. `scripts/check.sh` passes (46 unit tests, 71/71 strict phrases), including the re-test bugs (context-aware bare hours, short am/pm).
-- Open: owner re-tests in the app; then run the acceptance check and mark milestone 1 done.
-- Then: milestone 2 (Google sign-in).
+2026-11-30 (end of session 1):
+- Milestone 1 is done: menu bar app, ⌃⌥⌘A quick-add with live fields, one Enter saves to the Google "Speedate" calendar via the Mac Calendar app. Owner re-test and independent review passed. `scripts/check.sh`: 46 unit tests, 71/71 strict phrases.
+- Parser: own date rules with a fixed-"now" phrase table (`tests/parser-cases.txt`); every reported bug goes there first.
+- Small follow-ups from the review (not started; ask before doing): keep the event when "Open Settings" is chosen after an access error; a one-time alert if the hotkey is taken; decide the 6 open phrases in the table (incl. a row that pins the morning rule, "breakfast tmr 7").
+- Next session: start milestone 2, Google sign-in. Will need a Google Cloud project and OAuth desktop client created in the owner's Google account (Claude must ask before creating anything there).
