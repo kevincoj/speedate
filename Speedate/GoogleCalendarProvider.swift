@@ -21,7 +21,8 @@ final class GoogleCalendarClient {
     func listCalendars() async throws -> (calendars: [CalendarInfo], email: String?) {
         var url = URLComponents(url: base.appendingPathComponent("users/me/calendarList"), resolvingAgainstBaseURL: false)!
         url.queryItems = [.init(name: "minAccessRole", value: "owner"), .init(name: "maxResults", value: "250")]
-        let (data, _) = try await request("GET", url.url!)
+        let (data, status) = try await request("GET", url.url!)
+        try Self.check(status, data, doing: "list your calendars")
         let items = ((try JSONSerialization.jsonObject(with: data)) as? [String: Any])?["items"] as? [[String: Any]] ?? []
         let calendars = items.compactMap { item -> CalendarInfo? in
             guard let id = item["id"] as? String else { return nil }

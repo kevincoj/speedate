@@ -271,8 +271,8 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         }
         let wasVisible = panel.isVisible
         panel.orderOut(nil)
-        if slash != nil, slash?.state != .inactive || inCommandMode {
-            slash?.reset()
+        if let slash {  // whatever a "/" search found is forgotten whenever the popup closes
+            slash.reset()
             setCommandMode(false)
             onCommandClosed?()
         }

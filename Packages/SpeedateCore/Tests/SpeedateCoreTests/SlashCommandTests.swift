@@ -86,6 +86,8 @@ final class SlashCommandTests: XCTestCase {
                 events.append(event("Math 47 lecture", start, minutes: 75, id: "math61_\(label)_\(week)", recurring: true))
             }
         }
+        // Today's class (Tue Oct 6, 10–11:15 AM) is already over.
+        events.append(event("Math 47 lecture", date(10, 6, 10), minutes: 75, id: "math61_today", recurring: true))
         // Tuesday Oct 6 at 6 PM: today's 10 AM class is over, so "tue" is next Tuesday, Oct 13.
         let tue = EventSearch.matches(events, query: "math 47 tue", now: now, calendar: cal)
         XCTAssertEqual(tue.map(\.id), ["math61_tue_0"])
