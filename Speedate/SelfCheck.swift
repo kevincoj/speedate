@@ -168,6 +168,8 @@ enum SelfCheck {
         check(checklist.rows.map(\.ticked) == [false, false, true] && checklist.cursor == 2,
               "Checklist: past rows unticked, upcoming ticked, cursor on the first upcoming")
         check(checklist.shownRows.first?.hasSuffix("past") == true, "Checklist: past rows say “past”")
+        check(checklist.popupSummary(row: 0).contains("Midterm 1") && !checklist.popupSummary(row: 0).contains("Final exam"),
+              "Checklist: ⌘E on a row shows that row's own captured text at the top (“\(checklist.popupSummary(row: 0))”)")
         checklist.clickTickBox(row: 0)
         check(checklist.rows[0].ticked, "Checklist: clicking a past row's tick box ticks it")
         checklist.clickTickBox(row: 0)

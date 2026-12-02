@@ -49,7 +49,7 @@ Builder's detail lives in `docs/spec.md`.
 - **Nothing is added without my confirmation** (Enter or a checkbox).
 - **On-device only.** Screen text never leaves my Mac. The only thing sent anywhere is the final event, to the calendar I chose.
 - **Keyboard-complete.** Everything in the popup can be done without the mouse.
-- **Never lose information.** The full captured text goes into the event's notes, even when the title guess is wrong.
+- **Never lose information.** A capture with one event puts the full captured text into its notes, even when the title guess is wrong. A capture with several events (a list) gives each event only its own part (e.g. its title line and date line) plus the "Captured with Speedate on …" line, so every item's details are kept without copying the whole list into each one. (Owner, 2026-12-01.)
 - **Failures are visible.** If a save fails, I'm told and can retry. Nothing fails silently.
 - **Google sign-in is stored only in the macOS Keychain.**
 - The checks (including the extraction test set) must pass before anything is called done.
@@ -120,7 +120,7 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 - Checklist: the real ⇧⌘E hotkey and the real switch to another app can't be scripted; the self-check calls the same code directly.
 - Checklist: arrow keys, Esc and Enter typed while editing are checked by unit tests and the self-check through the same code path; the real typing in the title box needs a hand try.
 - Capture: in "quiz friday … nvm quiz is thursday" the best event is Friday (first upcoming in reading order), even though the later message corrects it; Thursday is one of the "more dates found".
-- Captured events' notes hold everything that was captured (all paragraphs, email headers, timestamps), so nothing is lost; typing in the popup's top box never replaces them.
+- A single captured event's notes hold everything that was captured (all paragraphs, email headers, timestamps); typing in the popup's top box never replaces them. In a list, each event's notes hold only its own block: text outside any item's block (a heading above the list, a paragraph below) isn't in any event's notes.
 - The spec's BBQ example says "Saturday, Dec 6", but Dec 6, 2026 is a Sunday: Speedate keeps Dec 6 and marks it a guess.
 - Other calendar apps show a new event only after they sync with Google (Apple Calendar on a timer; set Refresh Calendars to every minute or Push). Speedate's save itself is immediate.
 - If the network looks connected but isn't (e.g. hotel Wi-Fi before logging in), the first "Couldn't add" can still take ~15 s and say "Google didn't answer in time". Truly offline is reported at once.

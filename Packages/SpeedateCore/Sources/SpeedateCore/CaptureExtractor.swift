@@ -157,10 +157,19 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         for i in blocks.indices where blocks[i].reference == nil { blocks[i].reference = latest }
 
         var events: [CapturedEvent] = []
+        var ownText: [String] = []
         for block in blocks {
             for event in self.events(in: block, allText: allText, now: now, calendar: calendar)
             where !events.contains(where: { $0.draft.start == event.draft.start && $0.draft.title == event.draft.title }) {
                 events.append(event)
+                ownText.append(block.originalText)
+            }
+        }
+        // Several events: each keeps only its own block (title line + date line), not the whole list.
+        // One event keeps everything captured, so nothing is lost.
+        if events.count > 1 {
+            for i in events.indices {
+                events[i].draft.notes = Self.notes(ownText[i], now: now, reference: events[i].reference)
             }
         }
 

@@ -250,12 +250,17 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
 
     // MARK: ⌘E: the full popup for one row
 
+    /// The full popup's top box: the row's own captured text (each listed event's notes hold only its own part).
+    func popupSummary(row: Int) -> String {
+        list.rows.indices.contains(row) ? CaptureController.summary(list.rows[row].draft) : sourceText
+    }
+
     private func openInPopup(_ row: Int) {
         guard list.rows.indices.contains(row) else { return }
         handingOff = true
         hide()
         handingOff = false
-        quickAdd.showForEditing(list.rows[row].draft, summary: sourceText, near: point) { [weak self] edited, clickedAway in
+        quickAdd.showForEditing(list.rows[row].draft, summary: popupSummary(row: row), near: point) { [weak self] edited, clickedAway in
             guard let self else { return }
             if clickedAway {
                 // Clicked into another app: the list goes too, like clicking away from it, unless it has changes.

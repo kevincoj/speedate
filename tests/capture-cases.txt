@@ -403,6 +403,14 @@ best: Astro 19 DIS 1F - Galactic Astronomy | deadline Fri Dec 4 ending 11:59 PM 
 event 2: Ocean Sci M73*A DIS 3A - Wave Mdls-*Sstm | deadline Mon Dec 7 ending 8:00 AM | -
 event 3: Music 2B LEC 2 - Harmony | deadline Wed Dec 9 ending 5:00 PM | -
 reference: none
+notes: 26F ASTRO 19 DIS 1F - GALACTIC ASTRONOMY (Open)
+notes: Due Date: Friday, December 4, 2026 11:59 PM
+notes: Captured with Speedate on
+notes not: MUSIC
+notes not: Monday, December 7
+event 3 notes: 26F MUSIC 2B LEC 2 - HARMONY (Closed)
+event 3 notes: Due Date: Wednesday, December 9, 2026 5:00 PM
+event 3 notes not: GALACTIC ASTRONOMY
 
 === Assignment list with no gaps: title line + "Due:" line repeats; two share a date and time but stay separate
 now: Tue Dec 1 2026 10:00 AM
@@ -418,6 +426,9 @@ events: 3
 best: Problem Set 7 | deadline Fri Dec 4 ending 11:59 PM | -
 event 2: Lab Report 3 | deadline Tue Dec 8 ending 5:00 PM | -
 event 3: Reading Response | deadline Tue Dec 8 ending 5:00 PM | -
+event 2 notes: Lab Report 3
+event 2 notes not: Problem Set 7
+event 2 notes not: Reading Response
 
 === Field labels: "When:" is the date, "Where:" the place, the title is the line above
 now: Tue Dec 1 2026 10:00 AM
