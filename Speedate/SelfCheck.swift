@@ -399,6 +399,13 @@ enum SelfCheck {
         check(!checklist.isShown && model.bubble.shownTitle == "Added 2 of 3 · 1 waiting",
               "Checklist: ⌘Enter adds all; partial failure says “Added 2 of 3 · 1 waiting”")
         check(model.outbox.items.map(\.draft.title) == ["Final exam"], "Checklist: the one that wasn't added is kept, waiting")
+        let menu = NSMenu()
+        StatusMenu.fill(menu, model: model, .init())
+        let recent = recentLines(menu)
+        print("      Menu: Recently added = \(recent)")
+        check(recent == ["Midterm 2\tFri Nov 20, 11:00 AM", "Midterm 1\tFri Oct 23, 11:00 AM"],
+              "Menu: “Recently added” lists the 2 events just added, newest first, with date and time (one calendar: no name)")
+        check(menu.items.first { $0.title.hasPrefix("Midterm 2") }?.isEnabled == true, "Menu: a recent event can be clicked")
 
         // Already added: capturing the same exams again.
         capture.present(result, near: point)
@@ -414,11 +421,20 @@ enum SelfCheck {
         while deleted.count < 2 && Date() < undoDeadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         check(deleted.sorted() == ["selfcheck-Midterm 1", "selfcheck-Midterm 2"], "Checklist: Undo removes only the events that were added")
+        StatusMenu.fill(menu, model: model, .init())
+        check(recentLines(menu).isEmpty && !menu.items.contains { $0.title == "Recently added" },
+              "Menu: after Undo, “Recently added” is gone (nothing left in it)")
         capture.present(result, near: point)
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         check(checklist.rows.map(\.alreadyAdded) == [false, false, true], "Checklist: after Undo, those events are no longer “already added”")
         checklist.close()
         model.bubble.hide()
+    }
+
+    /// The lines under "Recently added" in a built menu.
+    private static func recentLines(_ menu: NSMenu) -> [String] {
+        guard let header = menu.items.firstIndex(where: { $0.title == "Recently added" }) else { return [] }
+        return menu.items[(header + 1)...].prefix { !$0.isSeparatorItem }.map { $0.attributedTitle?.string ?? $0.title }
     }
 
     /// Capture without the screen: a drawn picture → real text recognition → the real popup (nothing is saved).

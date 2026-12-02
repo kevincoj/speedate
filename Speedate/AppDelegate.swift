@@ -74,56 +74,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Rebuilt each time it opens, so the waiting count and destination are current.
     func menuNeedsUpdate(_ menu: NSMenu) {
-        menu.removeAllItems()
-
-        let add = NSMenuItem(title: "Quick Add…", action: #selector(openQuickAdd), keyEquivalent: "")
-        add.target = self
-        if let combo = shortcuts.combo(.quickAdd), shortcuts.status[.quickAdd] == .active {
-            add.title = "Quick Add…    \(combo.display)"
-        }
-        menu.addItem(add)
-
-        let cap = NSMenuItem(title: "Capture…", action: #selector(startCapture), keyEquivalent: "")
-        cap.target = self
-        if let combo = shortcuts.combo(.capture), shortcuts.status[.capture] == .active {
-            cap.title = "Capture…    \(combo.display)"
-        }
-        menu.addItem(cap)
-
+        var actions = StatusMenu.Actions()
+        if let combo = shortcuts.combo(.quickAdd), shortcuts.status[.quickAdd] == .active { actions.quickAddKey = combo.display }
+        if let combo = shortcuts.combo(.capture), shortcuts.status[.capture] == .active { actions.captureKey = combo.display }
         for action in Shortcuts.Action.allCases {
             if case .problem(let message) = shortcuts.status[action] {
                 // Failures are visible: also shown next to the recorder in Settings.
-                menu.addItem(disabled("⚠︎ \(action.name) shortcut not working: \(message)"))
+                actions.problems.append("⚠︎ \(action.name) shortcut not working: \(message)")
             }
         }
-
-        if model.waitingCount > 0 {
-            menu.addItem(.separator())
-            let n = model.waitingCount
-            menu.addItem(disabled("\(n) event\(n == 1 ? "" : "s") waiting to be sent"))
-            let retry = NSMenuItem(title: "Retry now", action: #selector(retryNow), keyEquivalent: "")
-            retry.target = self
-            menu.addItem(retry)
-        }
-
-        menu.addItem(.separator())
-        menu.addItem(disabled("Saving to: \(model.destinationName)"))
-        if model.provider == .google && !model.googleSignedIn {
-            let signIn = NSMenuItem(title: "Sign in to Google…", action: #selector(signIn), keyEquivalent: "")
-            signIn.target = self
-            menu.addItem(signIn)
-        }
-        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
-        settingsItem.target = self
-        menu.addItem(settingsItem)
-        menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Quit Speedate", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
-    }
-
-    private func disabled(_ title: String) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        item.isEnabled = false
-        return item
+        actions.quickAdd = { [weak self] in self?.openQuickAdd() }
+        actions.capture = { [weak self] in self?.startCapture() }
+        actions.retry = { [weak self] in self?.retryNow() }
+        actions.signIn = { [weak self] in self?.signIn() }
+        actions.settings = { [weak self] in self?.openSettings() }
+        StatusMenu.fill(menu, model: model, actions)
     }
 
     @objc private func openQuickAdd() {

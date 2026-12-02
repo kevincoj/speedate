@@ -77,10 +77,15 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         panel.makeFirstResponder(nil)  // keys come to the panel until a title is edited
     }
 
+    /// The demo's stage stands in for the screen when placing the list (nil: the screen, as always).
+    var placementBounds: NSRect?
+    /// Where it is on screen (the demo checks it's inside the recording).
+    var panelFrame: NSRect { panel.frame }
+
     private func place(near point: NSPoint) {
         panel.layoutIfNeeded()
         let screen = NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) } ?? NSScreen.main
-        guard let visible = screen?.visibleFrame else { return }
+        guard let visible = placementBounds ?? screen?.visibleFrame else { return }
         let size = panel.frame.size
         var origin = NSPoint(x: point.x + 16, y: point.y - size.height - 16)
         if origin.y < visible.minY + 8 { origin.y = point.y + 16 }

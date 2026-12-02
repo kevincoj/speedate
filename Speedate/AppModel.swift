@@ -19,6 +19,8 @@ final class AppModel: ObservableObject, EventSending {
     @Published private(set) var signingIn = false
     @Published var settingsMessage: String?
     @Published private(set) var waitingCount = 0
+    /// The menu's "Recently added" (this session only).
+    @Published private(set) var recent = RecentlyAdded()
 
     let auth = GoogleAuth()
     lazy var google = GoogleCalendarClient(auth: auth)
@@ -234,7 +236,10 @@ final class AppModel: ObservableObject, EventSending {
         waitingCount = outbox.waitingCount
         googleSignedIn = auth.isSignedIn
         changed()
-        if case .sent = result { history.record(item.draft, in: item.destination) }
+        if case .sent(let eventID) = result {
+            history.record(item.draft, in: item.destination)
+            recent.add(item.draft, eventID: eventID, in: item.destination)
+        }
         // Part of a checklist batch: its first try is reported together with the others.
         if let batchID = batchOf.removeValue(forKey: item.id), batches[batchID] != nil {
             batches[batchID]?.results[item.id] = (item, result)
@@ -322,6 +327,7 @@ final class AppModel: ObservableObject, EventSending {
                 do {
                     try await self.delete(item, eventID: eventID)
                     self.history.remove(item.draft, in: item.destination)
+                    self.recent.remove(eventID: eventID, in: item.destination)
                 } catch {
                     failed.append((item, eventID))
                     lastError = error.localizedDescription
@@ -345,6 +351,7 @@ final class AppModel: ObservableObject, EventSending {
             do {
                 try await self.delete(item, eventID: eventID)
                 self.history.remove(item.draft, in: item.destination)
+                self.recent.remove(eventID: eventID, in: item.destination)
                 bubble.show(.success, "Removed “\(item.draft.title)”", detail: nil, actions: [], autoHide: 2)
             } catch {
                 bubble.show(.failure, "Couldn't undo “\(item.draft.title)”", detail: error.localizedDescription, actions: [
