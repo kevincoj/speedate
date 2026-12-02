@@ -177,20 +177,23 @@ enum SelfCheck {
         check(checklist.cursor == 0 && checklist.rows[0].ticked, "Checklist: the Space key ticks a past row")
         checklist.pressSpaceKey()
         checklist.press(.down); checklist.press(.down)
-        check(checklist.hintText.contains("Add 1 ticked") && checklist.hintText.contains("Add all 3"), "Checklist: the footer counts what Enter and ⌘Enter add")
+        check(checklist.hintText.contains("Add 1 ticked") && checklist.hintText.contains("Add all 3") && checklist.hintText.contains("⌘A"),
+              "Checklist: the footer counts what Enter and ⌘Enter add, and shows ⌘A")
 
         // Editing mode.
         checklist.press(.character("M"))
-        check(checklist.editingRowLooksEdited, "Checklist: typing a letter starts editing, shown with a framed title, an “editing” tag and the cursor in it")
-        check(checklist.hintText.hasPrefix("Editing title"), "Checklist: the footer says a title is being edited")
+        check(checklist.editingRowLooksEdited && checklist.editBoxText == "M",
+              "Checklist: typing a letter starts editing, shown with a box under the row, an “editing” tag and the cursor in it")
+        check(checklist.hintText.hasPrefix("Type a date, time, place or title"), "Checklist: the footer says what typing does")
         checklist.press(.space)
-        check(checklist.rows[2].draft.title == "M " && checklist.rows[2].ticked, "Checklist: Space types a space while editing (doesn't untick)")
+        check(checklist.editBoxText == "M " && checklist.rows[2].draft.title == "M" && checklist.rows[2].ticked,
+              "Checklist: Space types a space while editing (doesn't untick)")
         checklist.press(.enter)
         check(checklist.isShown && model.outbox.items.isEmpty && model.lastBatchSummary == nil,
               "Checklist: Enter finishes the title and adds nothing")
         checklist.press(.character("Z"))
         checklist.press(.escape)
-        check(checklist.isShown && checklist.rows[2].draft.title == "M ", "Checklist: Esc while editing undoes that title change (and keeps the list open)")
+        check(checklist.isShown && checklist.rows[2].draft.title == "M", "Checklist: Esc while editing undoes that edit (and keeps the list open)")
         checklist.press(.character("F"))
         checklist.press(.tab)
         check(!checklist.editingRowLooksEdited && checklist.rows[2].draft.title == "F", "Checklist: Tab finishes the title")
@@ -198,7 +201,53 @@ enum SelfCheck {
         checklist.click(row: 0)
         check(!checklist.editingRowLooksEdited && checklist.keysGoToList && checklist.cursor == 0 && checklist.rows[2].draft.title == "G",
               "Checklist: clicking another row while editing keeps the new title and gives the keys back to the list")
-        checklist.close()
+
+        // Typing a phrase in the row's box: only what it names changes, live.
+        checklist.click(row: 1)
+        checklist.press(.character("f"))
+        checklist.typeInBox("ri 3pm")
+        let midterm = checklist.rows[1]
+        print("      Checklist: “fri 3pm” on Midterm 2 → \(checklist.shownRows[1]) · window \(Int(checklist.panelSize.height)) pt tall while editing")
+        check(midterm.draft.title == "Midterm 2" && checklist.shownRows[1].contains("Fri") && checklist.shownRows[1].contains("3:00–3:50 PM")
+              && !midterm.isPast && midterm.ticked,
+              "Checklist: “fri 3pm” in the box moves Midterm 2 to Friday 3 PM as you type, keeps its title and length, and ticks it")
+        checklist.press(.enter)
+        checklist.press(.character("i"))
+        checklist.typeInBox("n Royce 190")
+        check(checklist.rows[1].draft.location == "Royce 190" && checklist.rows[1].draft.title == "Midterm 2" && checklist.shownRows[1].contains("Royce 190"),
+              "Checklist: “in Royce 190” sets only the place")
+        checklist.press(.enter)
+        checklist.press(.character("L"))
+        checklist.typeInBox("ab 6")
+        check(checklist.rows[1].draft.title == "Lab 6" && checklist.shownRows[1].contains("3:00–3:50 PM"), "Checklist: “Lab 6” is a title, not a time")
+        checklist.press(.escape)
+        check(checklist.rows[1].draft.title == "Midterm 2", "Checklist: Esc in the box puts the row back")
+        checklist.clickTitle(row: 1)
+        check(checklist.editBoxText == "Midterm 2", "Checklist: clicking the highlighted row's title opens the box with the title in it")
+        checklist.pressKey(0, "a", command: true)
+        check(checklist.boxSelection == 9 && checklist.rows.map(\.ticked) != [true, true, true],
+              "Checklist: ⌘A in the box selects what's typed (doesn't tick)")
+        checklist.press(.enter)
+
+        // ⌘A, through the real key.
+        checklist.pressKey(0, "a", command: true)
+        check(checklist.rows.allSatisfy(\.ticked), "Checklist: ⌘A ticks all")
+        checklist.pressKey(0, "a", command: true)
+        check(checklist.rows.allSatisfy { !$0.ticked }, "Checklist: ⌘A again unticks all")
+
+        // Esc with changes: warns first, the warning goes after a couple of seconds, then Esc twice closes.
+        checklist.pressKey(53, "\u{1B}")
+        check(checklist.isShown && checklist.hintText == "Esc again to discard changes", "Checklist: with changes, the first Esc says “Esc again to discard changes”")
+        RunLoop.main.run(until: Date().addingTimeInterval(2.3))
+        check(checklist.hintText.contains("Add all"), "Checklist: the warning goes after a couple of seconds")
+        checklist.pressKey(53, "\u{1B}")
+        checklist.pressKey(53, "\u{1B}")
+        check(!checklist.isShown, "Checklist: Esc twice closes it")
+
+        // No changes: Esc closes at once.
+        capture.present(result, near: point)
+        checklist.pressKey(53, "\u{1B}")
+        check(!checklist.isShown, "Checklist: with no changes, Esc closes at once")
 
         // Partial failure: a stand-in calendar adds the first two and is offline for the third.
         capture.present(result, near: point)

@@ -10,8 +10,8 @@ final class ChecklistPanel: NSPanel {
         if onKey?(event) != true { super.keyDown(with: event) }
     }
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        // ⌘Enter and ⌘E, also while a title is being edited.
-        if event.modifierFlags.contains(.command), [36, 76, 14].contains(event.keyCode), onKey?(event) == true { return true }
+        // ⌘Enter, ⌘E and ⌘A, also while a row is being edited.
+        if event.modifierFlags.contains(.command), [36, 76, 14, 0].contains(event.keyCode), onKey?(event) == true { return true }
         return super.performKeyEquivalent(with: event)
     }
 }
@@ -40,6 +40,9 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
     private let hint = NSTextField(labelWithString: "")
     private let message = NSTextField(labelWithString: "")
     private var rowViews: [RowView] = []
+    /// Counts Esc warnings, so an old timer doesn't clear a newer one.
+    private var escapeWarning = 0
+    private static let parser = QuickAddParser()
 
     static let rowHeight: CGFloat = 32
     static let visibleRows = 8
@@ -57,7 +60,7 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
     // MARK: Showing
 
     func show(_ result: CaptureResult, summary: String, info infoText: String, near point: NSPoint, now: Date = Date()) {
-        list = Checklist(events: result.events, start: result.bestIndex) { [model] in model.isAlreadyAdded($0) }
+        list = Checklist(events: result.events, start: result.bestIndex, now: now, parser: Self.parser) { [model] in model.isAlreadyAdded($0) }
         sourceText = summary
         capturedAt = now
         self.point = point
@@ -106,6 +109,7 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         case 48: key = .tab
         case 53: key = .escape
         case 14 where flags == .command: key = .commandE
+        case 0 where flags == .command: key = .commandA
         default:
             // ←/→, Home/End, Page Up/Down, F-keys, fn-Delete aren't typing (they'd replace the title).
             guard flags.isEmpty, ![123, 124].contains(event.keyCode), let c = event.characters, Checklist.isTyping(c)
@@ -119,10 +123,22 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
     /// Runs one key through the checklist and acts on the outcome (also used by the self-check).
     func press(_ key: Checklist.Key) {
         let wasEditing = list.editing
+        if key == .commandA, wasEditing != nil {
+            (panel.firstResponder as? NSText)?.selectAll(nil)  // ⌘A in the box selects what's typed
+            return
+        }
         let outcome = list.handle(key)
-        if wasEditing != nil && list.editing == nil { titleEditFinished() }
+        if wasEditing != nil && list.editing == nil { rowEditFinished() }
         message.stringValue = ""
         switch outcome {
+        case .confirmDiscard:
+            escapeWarning += 1
+            let warning = escapeWarning
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                guard let self, self.escapeWarning == warning, self.list.escapeArmed else { return }
+                self.list.disarmEscape()
+                self.render()
+            }
         case .none:
             if key == .enter && wasEditing == nil {
                 message.stringValue = "Nothing is ticked. Space ticks a row; ⌘⏎ adds all."
@@ -144,32 +160,42 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         if list.editing != nil && wasEditing == nil { startEditingField() }
     }
 
-    /// A click elsewhere in the list while a title is being edited: keep the new title, give the keys back to the list.
+    /// A click elsewhere in the list while a row is being edited: keep the edit, give the keys back to the list.
     private func finishEditingIfNeeded() {
         guard list.editing != nil else { return }
         list.finishEditing()
-        titleEditFinished()
+        rowEditFinished()
     }
 
-    private func titleEditFinished() {
-        list.refreshAlreadyAdded { [model] in model.isAlreadyAdded($0) }
+    private func rowEditFinished() {
         panel.makeFirstResponder(nil)
+        render()
     }
 
-    // MARK: Title editing in the row
+    // MARK: Editing a row: a box under it, read like quick-add as you type
 
     private func startEditingField() {
         guard let row = list.editing, rowViews.indices.contains(row) else { return }
-        let field = rowViews[row].title
+        let field = rowViews[row].editBox
+        field.stringValue = list.editText
         panel.makeFirstResponder(field)
         if let editor = field.currentEditor() {
-            editor.selectedRange = NSRange(location: (field.stringValue as NSString).length, length: 0)  // after the typed letter
+            editor.selectedRange = NSRange(location: (field.stringValue as NSString).length, length: 0)  // after what's typed
         }
     }
 
+    private func beginEditing(_ row: Int) {
+        if list.editing == row { return }
+        finishEditingIfNeeded()
+        list.beginEditing(at: row)
+        render()
+        startEditingField()
+    }
+
     func controlTextDidChange(_ obj: Notification) {
-        guard let field = obj.object as? NSTextField, let row = list.editing, rowViews[row].title === field else { return }
-        list.setEditingTitle(field.stringValue)
+        guard let field = obj.object as? NSTextField, let row = list.editing, rowViews[row].editBox === field else { return }
+        list.setEditingText(field.stringValue)
+        render()
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -197,7 +223,7 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
             guard let self else { return }
             if clickedAway { return }  // clicked into another app: the list is cancelled too, like clicking away from it
             if let edited {
-                self.list.replace(row, with: edited, isPast: Self.isPast(edited, now: Date()),
+                self.list.replace(row, with: edited, isPast: Checklist.isPast(edited, now: Date()),
                                   alreadyAdded: self.model.isAlreadyAdded(edited))
             }
             self.rebuildRows()
@@ -207,39 +233,28 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         }
     }
 
-    static func isPast(_ d: EventDraft, now: Date, calendar: Calendar = .current) -> Bool {
-        guard let end = d.end ?? d.start else { return false }
-        return d.isAllDay ? end < calendar.startOfDay(for: now) : end < now
-    }
-
     // MARK: Drawing
 
     private func rebuildRows() {
         rowsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         rowViews = list.rows.indices.map { i in
             let v = RowView()
-            v.title.delegate = self
+            v.editBox.delegate = self
             v.onToggle = { [weak self] in
                 guard let self else { return }
                 self.finishEditingIfNeeded()
                 self.list.setTicked(i, !self.list.rows[i].ticked)
                 self.render()
             }
-            v.onClick = { [weak self] in
+            v.onClick = { [weak self] onTitle in
                 guard let self else { return }
-                if self.list.editing == i { return }  // a click inside the title being edited
+                if self.list.editing == i { return }  // a click in the row being edited
+                if onTitle && self.list.cursor == i { self.beginEditing(i); return }  // a click in the highlighted row's title
                 self.finishEditingIfNeeded()
                 self.list.moveCursor(to: i)
                 self.render()
             }
-            v.onDoubleClickTitle = { [weak self] in
-                guard let self else { return }
-                if self.list.editing == i { return }
-                self.finishEditingIfNeeded()
-                self.list.beginEditing(at: i)
-                self.render()
-                self.startEditingField()
-            }
+            v.onDoubleClickTitle = { [weak self] in self?.beginEditing(i) }
             rowsStack.addArrangedSubview(v)
             v.widthAnchor.constraint(equalTo: rowsStack.widthAnchor).isActive = true
             return v
@@ -251,14 +266,29 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         for (i, row) in list.rows.enumerated() where rowViews.indices.contains(i) {
             rowViews[i].show(row, isCursor: i == list.cursor, isEditing: i == list.editing)
         }
+        if let r = list.editing, rowViews.indices.contains(r), rowViews[r].editBox.stringValue != list.editText {
+            rowViews[r].editBox.stringValue = list.editText  // keys that came through the list (not the box itself)
+        }
+        // The row being edited is taller (its box sits under it); the list grows downwards, its top stays put.
+        let height = CGFloat(min(list.rows.count, Self.visibleRows)) * Self.rowHeight + (list.editing != nil ? RowView.boxHeight : 0)
+        if scrollHeight.constant != height {
+            let top = panel.frame.maxY
+            scrollHeight.constant = height
+            panel.layoutIfNeeded()
+            if panel.isVisible { panel.setFrameOrigin(NSPoint(x: panel.frame.minX, y: top - panel.frame.height)) }
+        }
         if rowViews.indices.contains(list.cursor) {
             rowViews[list.cursor].scrollToVisible(rowViews[list.cursor].bounds)
         }
+        hint.textColor = .tertiaryLabelColor
         if list.editing != nil {
-            hint.stringValue = "Editing title · ⏎ or Tab done · Esc undo"
+            hint.stringValue = "Type a date, time, place or title · ⏎ done · Esc undo"
+        } else if list.escapeArmed {
+            hint.stringValue = "Esc again to discard changes"
+            hint.textColor = .labelColor
         } else {
             let all = list.addAllRows.count
-            hint.stringValue = "⏎ Add \(list.tickedCount) ticked · ⌘⏎ Add all \(all) · ⌘E Edit · Esc Cancel"
+            hint.stringValue = "⏎ Add \(list.tickedCount) ticked · ⌘⏎ Add all \(all) · ⌘A Tick all · ⌘E Edit · Esc Cancel"
         }
     }
 
@@ -271,12 +301,30 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
     var cursor: Int { list.cursor }
     /// What each row shows on screen: "☑ Mon Dec 7, 11:30 AM–2:30 PM · Final exam · <tag>".
     var shownRows: [String] { rowViews.map(\.summary) }
-    /// The editing row is drawn differently (a text box with a frame, an "editing" tag, the cursor in it).
+    /// The editing row is drawn differently (a box under it with the cursor in it, an "editing" tag).
     var editingRowLooksEdited: Bool {
         guard let row = list.editing, rowViews.indices.contains(row) else { return false }
         let v = rowViews[row]
         let field = (panel.firstResponder as? NSText)?.delegate as? NSTextField
-        return v.title.isEditable && v.title.isBezeled && v.tagLabel.stringValue == "editing" && field === v.title
+        return !v.editBox.isHidden && v.tagLabel.stringValue == "editing" && field === v.editBox
+    }
+    /// How many characters are selected in the box.
+    var boxSelection: Int { (panel.firstResponder as? NSTextView)?.selectedRange().length ?? -1 }
+    /// What's in the editing row's box.
+    var editBoxText: String { list.editing.map { rowViews[$0].editBox.stringValue } ?? "" }
+    /// Types into the editing row's box like the keyboard would (the text box's own typing, not the list's keys).
+    func typeInBox(_ text: String) {
+        guard let editor = panel.firstResponder as? NSTextView else { return }
+        editor.insertText(text, replacementRange: editor.selectedRange())
+    }
+    /// A real ⌘A or Esc key press sent through the window.
+    func pressKey(_ keyCode: UInt16, _ characters: String, command: Bool = false) {
+        if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: command ? .command : [],
+                                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil,
+                                    characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode) {
+            if command, panel.performKeyEquivalent(with: e) { return }
+            panel.sendEvent(e)
+        }
     }
     var panelSize: NSSize { panel.frame.size }
     /// Keys go to the list (not to a title box): no text editor has the keyboard.
@@ -304,7 +352,9 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
     }
 
     /// As if the row was clicked.
-    func click(row: Int) { if rowViews.indices.contains(row) { rowViews[row].onClick?() } }
+    func click(row: Int) { if rowViews.indices.contains(row) { rowViews[row].onClick?(false) } }
+    /// As if the row's title was clicked.
+    func clickTitle(row: Int) { if rowViews.indices.contains(row) { rowViews[row].onClick?(true) } }
     func close() { hide() }
 
     // MARK: Layout
@@ -392,15 +442,20 @@ final class FlippedStack: NSStackView {
     override var isFlipped: Bool { true }
 }
 
-/// One checklist row: tick box · date and time · title · tag ("past", "already added", "editing").
-final class RowView: NSView {
+/// One checklist row: tick box · date and time · title · tag ("past", "already added", "editing"),
+/// and, while editing, a box under it for what's typed.
+final class RowView: NSView, NSGestureRecognizerDelegate {
     let box = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     let when = NSTextField(labelWithString: "")
-    let title = NSTextField(string: "")
+    let title = NSTextField(labelWithString: "")
     let tagLabel = NSTextField(labelWithString: "")
+    let editBox = NSTextField(string: "")
     var onToggle: (() -> Void)?
-    var onClick: (() -> Void)?
+    /// A click on the row; true when it landed on the title.
+    var onClick: ((Bool) -> Void)?
     var onDoubleClickTitle: (() -> Void)?
+    private var height: NSLayoutConstraint!
+    static let boxHeight: CGFloat = 30
 
     init() {
         super.init(frame: .zero)
@@ -410,53 +465,69 @@ final class RowView: NSView {
         box.action = #selector(toggled)
         box.refusesFirstResponder = true
         when.lineBreakMode = .byTruncatingTail
-        title.isEditable = false
-        title.isSelectable = false
-        title.isBordered = false
-        title.drawsBackground = false
-        title.focusRingType = .none
-        title.cell?.isScrollable = true
-        title.cell?.wraps = false
+        title.lineBreakMode = .byTruncatingTail
         tagLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         tagLabel.alignment = .right
+        editBox.placeholderString = "fri 3pm · in Royce 190 · a new title"
+        editBox.font = .systemFont(ofSize: NSFont.systemFontSize + 1)
+        editBox.cell?.isScrollable = true
+        editBox.cell?.wraps = false
+        editBox.isHidden = true
+        editBox.translatesAutoresizingMaskIntoConstraints = false
         let row = NSStackView(views: [box, when, title, tagLabel])
         row.orientation = .horizontal
         row.spacing = 10
         row.edgeInsets = NSEdgeInsets(top: 0, left: 6, bottom: 0, right: 8)
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
+        addSubview(editBox)
+        height = heightAnchor.constraint(equalToConstant: ChecklistController.rowHeight)
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: ChecklistController.rowHeight),
+            height,
             row.leadingAnchor.constraint(equalTo: leadingAnchor),
             row.trailingAnchor.constraint(equalTo: trailingAnchor),
-            row.centerYAnchor.constraint(equalTo: centerYAnchor),
+            row.topAnchor.constraint(equalTo: topAnchor),
+            row.heightAnchor.constraint(equalToConstant: ChecklistController.rowHeight),
             when.widthAnchor.constraint(equalToConstant: 220),
             tagLabel.widthAnchor.constraint(equalToConstant: 96),
+            editBox.leadingAnchor.constraint(equalTo: when.leadingAnchor),
+            editBox.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            editBox.topAnchor.constraint(equalTo: row.bottomAnchor),
         ])
         title.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let click = NSClickGestureRecognizer(target: self, action: #selector(clicked(_:)))
         let double = NSClickGestureRecognizer(target: self, action: #selector(doubleClicked(_:)))
         double.numberOfClicksRequired = 2
-        addGestureRecognizer(click)
-        addGestureRecognizer(double)
+        for g in [click, double] {
+            g.delegate = self
+            addGestureRecognizer(g)
+        }
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
+    /// Clicks in the edit box go to the box (placing the text cursor), not to the row.
+    func gestureRecognizer(_ g: NSGestureRecognizer, shouldAttemptToRecognizeWith event: NSEvent) -> Bool {
+        editBox.isHidden || !editBox.frame.contains(convert(event.locationInWindow, from: nil))
+    }
+
     @objc private func toggled() { onToggle?() }
+    private func onBox(_ p: NSPoint) -> Bool { box.frame.insetBy(dx: -6, dy: -6).contains(convert(p, to: box.superview)) }
+    private func onTitle(_ p: NSPoint) -> Bool { title.frame.contains(convert(p, to: title.superview)) }
     /// The row's click handler gets the click before the tick box does, so a click on the box toggles it here.
     @objc private func clicked(_ g: NSClickGestureRecognizer) {
         let p = g.location(in: self)
-        if box.frame.insetBy(dx: -6, dy: -6).contains(convert(p, to: box.superview)) { onToggle?() } else { onClick?() }
+        if onBox(p) { onToggle?() } else { onClick?(onTitle(p)) }
     }
     @objc private func doubleClicked(_ g: NSClickGestureRecognizer) {
         let p = g.location(in: self)
-        if box.frame.insetBy(dx: -6, dy: -6).contains(convert(p, to: box.superview)) {
+        if onBox(p) {
             onToggle?()  // a quick second click on the box toggles it back
-        } else if title.frame.contains(convert(p, to: title.superview)) {
+        } else if onTitle(p) {
             onDoubleClickTitle?()
         } else {
-            onClick?()
+            onClick?(false)
         }
     }
 
@@ -469,16 +540,12 @@ final class RowView: NSView {
         box.state = row.ticked ? .on : .off
         when.stringValue = WhenFormatter.string(for: d.when)
         when.font = d.dateConfidence == .guess ? italic : .systemFont(ofSize: size)
-        if title.currentEditor() == nil || !isEditing { title.stringValue = d.title }
+        title.stringValue = d.location.isEmpty ? d.title : "\(d.title) · \(d.location)"
         title.placeholderString = "No title"
         title.font = d.titleConfidence == .guess && !isEditing ? italic : .systemFont(ofSize: size)
 
-        // Editing: a framed text box and an "editing" tag; otherwise plain text.
-        title.isEditable = isEditing
-        title.isSelectable = isEditing
-        title.isBezeled = isEditing
-        title.drawsBackground = isEditing
-        title.focusRingType = isEditing ? .default : .none
+        editBox.isHidden = !isEditing
+        height.constant = ChecklistController.rowHeight + (isEditing ? Self.boxHeight : 0)
 
         let dim = (row.isPast || row.alreadyAdded) && !isEditing
         when.textColor = dim ? .tertiaryLabelColor : .labelColor
@@ -496,6 +563,6 @@ final class RowView: NSView {
             tagLabel.stringValue = ""
         }
         layer?.backgroundColor = isCursor ? NSColor.selectedContentBackgroundColor.withAlphaComponent(0.22).cgColor : nil
-        summary = "\(row.ticked ? "☑" : "☐") \(when.stringValue) · \(d.title)\(tagLabel.stringValue.isEmpty ? "" : " · " + tagLabel.stringValue)"
+        summary = "\(row.ticked ? "☑" : "☐") \(when.stringValue) · \(title.stringValue)\(tagLabel.stringValue.isEmpty ? "" : " · " + tagLabel.stringValue)"
     }
 }

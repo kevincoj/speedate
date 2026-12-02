@@ -17,9 +17,12 @@ final class ChecklistTests: XCTestCase {
         return result.events
     }
 
-    private func list(alreadyAdded: (EventDraft) -> Bool = { _ in false }) -> Checklist {
+    static let now = CaseTable.calendar.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 9))!
+
+    private func list(alreadyAdded: @escaping (EventDraft) -> Bool = { _ in false }) -> Checklist {
         let events = exams()
-        return Checklist(events: events, start: events.firstIndex { !$0.isPast }, alreadyAdded: alreadyAdded)
+        return Checklist(events: events, start: events.firstIndex { !$0.isPast }, now: Self.now, calendar: CaseTable.calendar,
+                         alreadyAdded: alreadyAdded)
     }
 
     // MARK: Ticks and keys
@@ -111,7 +114,8 @@ final class ChecklistTests: XCTestCase {
     func testTextFieldKeepsListInStep() {
         var c = list()
         c.beginEditing(at: 0)
-        c.setEditingTitle("Midterm one")
+        XCTAssertEqual(c.editText, "Midterm 1", "a click in the title opens the box with the title in it")
+        c.setEditingText("Midterm one")
         XCTAssertEqual(c.rows[0].draft.title, "Midterm one")
         _ = c.handle(.escape)
         XCTAssertEqual(c.rows[0].draft.title, "Midterm 1", "Esc restores the title from before editing")
@@ -197,5 +201,214 @@ final class ChecklistReviewTests: XCTestCase {
         XCTAssertTrue(c.rows[0].ticked, "now upcoming → ticked")
         c.replace(0, with: past, isPast: true, alreadyAdded: false)
         XCTAssertFalse(c.rows[0].ticked, "back in the past → unticked")
+    }
+}
+
+/// Typing on a row reads the phrase like quick-add and changes only what it names; ⌘A; Esc with changes.
+final class ChecklistRowEditTests: XCTestCase {
+    private let cal = CaseTable.calendar
+    private func list(alreadyAdded: @escaping (EventDraft) -> Bool = { _ in false }) -> Checklist {
+        let lines = CaptureCases.layout([
+            "Midterm 1:    11:00 am – 11:50 am Friday, October 23",
+            "Midterm 2:    11:00 am – 11:50 am Friday, November 20",
+            "Final exam:   11:30 am – 2:30 pm Monday, December 7",
+        ])
+        let events = CaptureExtractor().extract(lines, now: ChecklistTests.now, calendar: cal).events
+        return Checklist(events: events, start: 2, now: ChecklistTests.now, calendar: cal, alreadyAdded: alreadyAdded)
+    }
+    private func type(_ text: String, on row: Int, _ c: inout Checklist) {
+        while c.cursor > row { _ = c.handle(.up) }
+        while c.cursor < row { _ = c.handle(.down) }
+        for ch in text { _ = c.handle(ch == " " ? .space : .character(String(ch))) }
+    }
+    private func date(_ day: Int, _ month: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+        cal.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour, minute: minute))!
+    }
+
+    func testDateAndTimeOnlyKeepTheTitle() {
+        var c = list()
+        type("fri 3pm", on: 1, &c)
+        let d = c.rows[1].draft
+        XCTAssertEqual(d.title, "Midterm 2", "a date and time alone keep the title")
+        XCTAssertEqual(d.start, date(4, 12, 15), "Fri Dec 4, 3 PM")
+        XCTAssertEqual(d.end, date(4, 12, 15, 50), "keeps the event's length (50 min)")
+        XCTAssertFalse(c.rows[1].isPast)
+        XCTAssertTrue(c.rows[1].ticked, "a past row moved to an upcoming date is ticked")
+        XCTAssertEqual(c.editing, 1, "still editing until Enter or Tab")
+    }
+
+    func testPlaceOnlyKeepsTitleAndDate() {
+        var c = list()
+        let before = c.rows[2].draft
+        type("in Royce 190", on: 2, &c)
+        XCTAssertEqual(c.rows[2].draft.location, "Royce 190")
+        XCTAssertEqual(c.rows[2].draft.title, "Final exam")
+        XCTAssertEqual(c.rows[2].draft.start, before.start)
+        XCTAssertEqual(c.rows[2].draft.end, before.end)
+    }
+
+    func testTitleWordsReplaceTheTitle() {
+        var c = list()
+        let before = c.rows[2].draft
+        type("Math 61 final", on: 2, &c)
+        XCTAssertEqual(c.rows[2].draft.title, "Math 61 final")
+        XCTAssertEqual(c.rows[2].draft.start, before.start, "no date typed: the date stays")
+        XCTAssertEqual(c.rows[2].draft.titleConfidence, .confident)
+    }
+
+    func testTitlesWithNumbersStayTitles() {
+        for (phrase, title) in [("midterm 2", "Midterm 2"), ("Lab 6", "Lab 6"), ("Midterm 2", "Midterm 2")] {
+            var c = list()
+            let before = c.rows[2].draft
+            type(phrase, on: 2, &c)
+            XCTAssertEqual(c.rows[2].draft.title, title, phrase)
+            XCTAssertEqual(c.rows[2].draft.start, before.start, "“\(phrase)”: the number isn't a time")
+            XCTAssertEqual(c.rows[2].draft.end, before.end, phrase)
+        }
+        var c = list()
+        type("Lab 6 fri 3pm", on: 2, &c)
+        XCTAssertEqual(c.rows[2].draft.title, "Lab 6")
+        XCTAssertEqual(c.rows[2].draft.start, date(4, 12, 15))
+        c = list()
+        type("Midterm 2 thu", on: 2, &c)
+        XCTAssertEqual(c.rows[2].draft.title, "Midterm 2")
+        XCTAssertEqual(c.rows[2].draft.start, date(3, 12, 11, 30), "a day alone keeps the time")
+    }
+
+    func testTimeOnlyKeepsDayAndLength() {
+        var c = list()
+        type("3pm", on: 2, &c)
+        XCTAssertEqual(c.rows[2].draft.start, date(7, 12, 15), "same day (Mon Dec 7), new time")
+        XCTAssertEqual(c.rows[2].draft.end, date(7, 12, 18), "same length (3 hours)")
+        XCTAssertEqual(c.rows[2].draft.title, "Final exam")
+    }
+
+    func testRowChangesLiveAsYouType() {
+        var c = list()
+        type("thu", on: 2, &c)
+        XCTAssertEqual(c.rows[2].draft.start, date(3, 12, 11, 30), "after “thu” the row already shows Thursday")
+        type(" in Royce 190", on: 2, &c)
+        XCTAssertEqual(c.rows[2].draft.location, "Royce 190")
+        XCTAssertEqual(c.rows[2].draft.start, date(3, 12, 11, 30))
+        XCTAssertEqual(c.rows[2].draft.title, "Final exam")
+    }
+
+    func testEscUndoesTheWholeEdit() {
+        var c = list()
+        let before = c.rows[1]
+        type("fri 3pm in Royce 190", on: 1, &c)
+        XCTAssertNotEqual(c.rows[1], before)
+        XCTAssertEqual(c.handle(.escape), .none)
+        XCTAssertEqual(c.rows[1], before, "date, place and tick are all back")
+        XCTAssertNil(c.editing)
+    }
+
+    func testMovedIntoThePastIsUnticked() {
+        var c = list()
+        type("nov 2", on: 2, &c)
+        XCTAssertTrue(c.rows[2].isPast)
+        XCTAssertFalse(c.rows[2].ticked)
+        XCTAssertEqual(c.rows[2].draft.start, date(2, 11, 11, 30), "Nov 2, same time")
+    }
+
+    func testAPlaceWordAloneIsATitle() {
+        var c = list()
+        type("physics lab", on: 2, &c)
+        XCTAssertEqual(c.rows[2].draft.title, "Physics lab")
+        XCTAssertEqual(c.rows[2].draft.location, "")
+    }
+
+    func testBuildingWithRoomIsAPlaceEvenWithoutIn() {
+        for (phrase, place) in [("thu 3pm ms 6229", "MS 6229"), ("ms 6229", "MS 6229"), ("in Royce 190", "Royce 190")] {
+            var c = list()
+            type(phrase, on: 2, &c)
+            XCTAssertEqual(c.rows[2].draft.title, "Final exam", "“\(phrase)”: the title stays")
+            XCTAssertEqual(c.rows[2].draft.location, place, phrase)
+        }
+    }
+
+    func testCourseCodeAloneIsATitle() {
+        // A 3-digit room only counts after "in"/"at" (the quick-add rule), so a course code stays a title.
+        var c = list()
+        type("CS 161", on: 2, &c)
+        XCTAssertEqual(c.rows[2].draft.title, "CS 161")
+        XCTAssertEqual(c.rows[2].draft.location, "")
+    }
+
+    func testDueMakesADeadline() {
+        var c = list()
+        type("due fri", on: 2, &c)
+        XCTAssertTrue(c.rows[2].draft.isDeadline, "“due” makes it a deadline, as in quick-add")
+        XCTAssertEqual(c.rows[2].draft.title, "Final exam")
+        XCTAssertEqual(c.rows[2].draft.start, date(4, 12, 0))
+    }
+
+    func testClickInTitleAddsToIt() {
+        var c = list()
+        c.beginEditing(at: 2)
+        c.setEditingText(c.editText + " 3pm")
+        XCTAssertEqual(c.rows[2].draft.title, "Final exam")
+        XCTAssertEqual(c.rows[2].draft.start, date(7, 12, 15))
+    }
+
+    func testCommandATicksAllThenUnticksAll() {
+        var c = list()
+        XCTAssertEqual(c.handle(.commandA), .none)
+        XCTAssertEqual(c.rows.map(\.ticked), [true, true, true], "⌘A ticks all, past ones too")
+        _ = c.handle(.commandA)
+        XCTAssertEqual(c.rows.map(\.ticked), [false, false, false], "all ticked: ⌘A unticks all")
+        _ = c.handle(.commandA)
+        XCTAssertEqual(c.rows.map(\.ticked), [true, true, true], "some unticked: ⌘A ticks all")
+    }
+
+    func testCommandADoesNotTickAlreadyAdded() {
+        let final = list().rows[2].draft
+        var c = list { AddedHistory.sameEvent($0, final) }
+        _ = c.handle(.commandA)
+        XCTAssertEqual(c.rows.map(\.ticked), [true, true, false], "already added stays unticked")
+        _ = c.handle(.commandA)
+        XCTAssertEqual(c.rows.map(\.ticked), [false, false, false])
+    }
+
+    func testEscWithChangesAsksFirst() {
+        var c = list()
+        XCTAssertFalse(c.hasEdits)
+        XCTAssertEqual(c.handle(.escape), .cancel, "no changes: Esc closes at once")
+
+        c = list()
+        _ = c.handle(.space)  // ticks alone aren't changes
+        XCTAssertEqual(c.handle(.escape), .cancel)
+
+        c = list()
+        type("3pm", on: 2, &c)
+        _ = c.handle(.enter)
+        XCTAssertTrue(c.hasEdits)
+        XCTAssertEqual(c.handle(.escape), .confirmDiscard, "changes: the first Esc only warns")
+        XCTAssertTrue(c.escapeArmed)
+        XCTAssertEqual(c.handle(.escape), .cancel, "Esc again closes")
+
+        c = list()
+        type("3pm", on: 2, &c)
+        _ = c.handle(.enter)
+        _ = c.handle(.escape)
+        _ = c.handle(.down)
+        XCTAssertEqual(c.handle(.escape), .confirmDiscard, "another key in between: it warns again")
+        c.disarmEscape()  // the warning timed out
+        XCTAssertEqual(c.handle(.escape), .confirmDiscard)
+
+        c = list()
+        type("3pm", on: 2, &c)
+        _ = c.handle(.escape)  // undoes the edit
+        XCTAssertFalse(c.hasEdits)
+        XCTAssertEqual(c.handle(.escape), .cancel, "edit undone: nothing to lose")
+    }
+
+    func testFullPopupEditsCount() {
+        var c = list()
+        var d = c.rows[2].draft
+        d.title = "Final"
+        c.replace(2, with: d, isPast: false, alreadyAdded: false)
+        XCTAssertTrue(c.hasEdits)
+        XCTAssertEqual(c.handle(.escape), .confirmDiscard)
     }
 }
