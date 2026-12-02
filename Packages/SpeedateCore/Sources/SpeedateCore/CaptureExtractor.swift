@@ -123,6 +123,9 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             guard block.rows.count >= 2 else { return [block] }
             let found = block.rows.map { finder.find(in: Shorthand.expand($0.clean), now: now, calendar: calendar) }
             let hasDay = found.map { $0.contains(where: \.hasDay) }
+            if let items = Self.repeatingItems(block.rows, hasDay: hasDay) {
+                return items.map { Block(rows: Array(block.rows[$0]), reference: block.reference, heading: block.heading, isListItem: true) }
+            }
             let timed = found.map { $0.contains(where: \.hasTime) }
             var out: [Block] = []
             var pending: [Row] = []  // lines that aren't part of a list stay together
@@ -178,6 +181,32 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
 
     // MARK: Rows and blocks
 
+    /// A list of items that each take the same few lines, one of them dated: "title / Due Date: …" or
+    /// "title / Date: … / Location: …", repeated. The dated lines start alike ("Due Date:", "Due"), are evenly spaced,
+    /// and the lines between them have no date. Returns each item's lines (lines around the list stay with the nearest item).
+    static func repeatingItems(_ rows: [Row], hasDay: [Bool]) -> [Range<Int>]? {
+        let dated = rows.indices.filter { hasDay[$0] }
+        guard dated.count >= 2 else { return nil }
+        let period = dated[1] - dated[0]
+        guard (2...4).contains(period), zip(dated, dated.dropFirst()).allSatisfy({ $1 - $0 == period }) else { return nil }
+        func firstWord(_ r: Row) -> String {
+            r.clean.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).first.map { $0.lowercased() } ?? ""
+        }
+        let words = Set(dated.map { firstWord(rows[$0]) })
+        guard words.count == 1, words.first?.isEmpty == false else { return nil }
+        let start = max(0, dated[0] - (period - 1))
+        var items: [Range<Int>] = dated.indices.map { k in (start + k * period)..<min(rows.count, start + (k + 1) * period) }
+        items[0] = 0..<items[0].upperBound
+        items[items.count - 1] = items[items.count - 1].lowerBound..<rows.count
+        return items
+    }
+
+    /// Field labels: their value is the date ("Due Date: Sat, Dec 5 8:00 AM"; "Due" makes it a deadline) or the place;
+    /// the label itself is never a title.
+    static let dateLabel = Patterns.regex(#"^\s*(?:(due)(?:\s+date)?|date|when|time|(deadline))\s*:\s*"#)
+    static let placeLabel = Patterns.regex(#"^\s*(?:location|where|place)\s*:\s*"#)
+    static func isLabel(_ text: String) -> Bool { dateLabel.matches(in: text) || placeLabel.matches(in: text) }
+
     struct Row {
         var cells: [OCRLine]
         var text: String
@@ -197,6 +226,8 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         var reference: ReferenceTime?
         /// A big line just above the block, on its own, with no date (a flyer's title).
         var heading: Row?
+        /// One item of a repeating list ("title / Due Date: …"): a heading above the list isn't its title.
+        var isListItem = false
         /// Rows joined into one line of text, with timestamps removed (dates are found in this).
         var text: String { rows.map(\.clean).joined(separator: " \n ") }
         var originalText: String { rows.map(\.text).joined(separator: "\n") }
@@ -247,6 +278,9 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         if let m = Self.headerStamp.firstMatch(in: trimmed) {
             let rest = trimmed.substring(m.range(at: 1))
             guard let hit = finder.find(in: rest, now: now, calendar: calendar).first else { return nil }
+            // "Date: Friday, December 11, 2026 10:00 AM" ahead of now is an event's field, not when an email was sent.
+            if trimmed.lowercased().hasPrefix("date"), !hit.isRelative,
+               hit.hasTime ? hit.start > now : hit.start > calendar.startOfDay(for: now) { return nil }
             return ReferenceTime(date: pastTime(hit, now: now, calendar: calendar), source: trimmed, hasTime: hit.hasTime)
         }
         let hits = finder.find(in: trimmed, now: now, calendar: calendar)
@@ -321,7 +355,11 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         return hits.map { hit in
             let sentenceRange = Self.part(of: Self.sentence(containing: hit.ranges[0], in: text), for: hit, among: hits, in: text)
             let sentence = text.substring(sentenceRange)
-            let isDeadline = Patterns.deadline.matches(in: sentence)
+            // The block's line the date is on ("Due Date: …"): a label line takes its title from the nearest line above.
+            let rowIndex = min(block.rows.count - 1, (text as NSString).substring(to: hit.ranges[0].location).filter { $0 == "\n" }.count)
+            let label = Self.dateLabel.firstMatch(in: block.rows[rowIndex].clean)
+            let saysDue = label.map { $0.range(at: 1).location != NSNotFound || $0.range(at: 2).location != NSNotFound } ?? false
+            let isDeadline = saysDue || Patterns.deadline.matches(in: sentence)
 
             var draft = EventDraft()
             var when = QuickAddParser.when(from: hit, isDeadline: isDeadline, calendar: calendar)
@@ -329,7 +367,16 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             draft.apply(when)
 
             let blankedSentence = blanked.substring(sentenceRange)
-            if let title = titleCandidates(block: block, sentence: sentence, blanked: blankedSentence, wholeBlock: hits.count == 1).first {
+            let titleAbove = label == nil ? nil : block.rows[..<rowIndex].last { !Self.isLabel($0.clean) && $0.clean.contains(where: \.isLetter) }
+            // A clearly bigger heading (a flyer's name) still wins over the line just above "When:".
+            let candidates = titleCandidates(block: block, sentence: sentence, blanked: blankedSentence, wholeBlock: hits.count == 1)
+            let bigHeading = candidates.first.flatMap { c in
+                c.confident && (block.heading != nil && !block.isListItem || Self.hasLargestLine(block)) ? c : nil
+            }
+            if bigHeading == nil, let row = titleAbove, let title = cleanedTitle(row.clean) {
+                draft.title = title
+                draft.titleConfidence = .confident
+            } else if let title = candidates.first {
                 draft.title = title.text
                 draft.titleConfidence = title.confident ? .confident : .guess
             }
@@ -339,7 +386,16 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             let shared = Self.sharedPlace.firstMatch(in: fullSentence).flatMap { m in
                 LocationFinder.find(in: (fullSentence as NSString).substring(from: m.range(at: 1).location))  // from "in …"
             }
-            if let place = shared ?? LocationFinder.find(in: blankedSentence) ?? (hits.count == 1 ? LocationFinder.find(in: blanked) : nil) {
+            // "Location: Ackerman Ballroom" / "Where: Powell Library": the nearest one after the date's line, else before it.
+            let labelled = (block.rows[rowIndex...] + block.rows[..<rowIndex].reversed()).lazy.compactMap { row -> String? in
+                guard let m = Self.placeLabel.firstMatch(in: row.clean) else { return nil }
+                let value = (row.clean as NSString).substring(from: NSMaxRange(m.range)).trimmingCharacters(in: .whitespaces)
+                return value.isEmpty ? nil : value
+            }.first
+            if let labelled {
+                draft.location = labelled
+                draft.locationConfidence = .confident
+            } else if let place = shared ?? LocationFinder.find(in: blankedSentence) ?? (hits.count == 1 ? LocationFinder.find(in: blanked) : nil) {
                 draft.location = place.value
                 draft.locationConfidence = place.confidence
             }
@@ -429,22 +485,12 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
     func titleCandidates(block: Block, sentence: String, blanked: String, wholeBlock: Bool = true) -> [TitleCandidate] {
         var out: [TitleCandidate] = []
         func add(_ raw: String, confident: Bool) {
-            let words = raw.blanking(finder.find(in: raw).flatMap(\.ranges))
-            var t = QuickAddParser.cleanTitle(words.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression))
-            t = t.trimmingCharacters(in: CharacterSet(charactersIn: "!?.,:;- "))
-            t = Self.stripStrayWords(t)
-            guard t.count >= 2, t.rangeOfCharacter(from: .letters) != nil,
-                  let first = t.split(separator: " ").first, !Self.pronouns.contains(first.lowercased()) else { return }
-            if t.count > 60 { t = String(t.prefix(57)).trimmingCharacters(in: .whitespaces) + "…" }
-            out.append(TitleCandidate(text: Self.tidyCase(t), confident: confident))
+            if let t = cleanedTitle(raw) { out.append(TitleCandidate(text: t, confident: confident)) }
         }
 
         // 1. The largest line, if it's clearly larger than the rest (or a big heading just above the block).
         if let heading = block.heading { add(heading.clean, confident: true) }
-        if block.rows.count >= 2, let largest = block.rows.max(by: { $0.size < $1.size }) {
-            let others = block.rows.filter { $0.y != largest.y }.map(\.size)
-            if largest.size >= 1.35 * Self.median(others) { add(largest.clean, confident: true) }
-        }
+        if Self.hasLargestLine(block), let largest = block.rows.max(by: { $0.size < $1.size }) { add(largest.clean, confident: true) }
         // 2. Phrase patterns.
         let fullText = (wholeBlock ? block.text : sentence).replacingOccurrences(of: " \n ", with: " ")
         for (pattern, confident) in Self.patterns {
@@ -457,6 +503,32 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         add(String(blanked.prefix(40)), confident: false)
         return out
     }
+
+    /// One line in the block is clearly larger than the rest.
+    static func hasLargestLine(_ block: Block) -> Bool {
+        guard block.rows.count >= 2, let largest = block.rows.max(by: { $0.size < $1.size }) else { return false }
+        return largest.size >= 1.35 * median(block.rows.filter { $0.y != largest.y }.map(\.size))
+    }
+
+    /// A line or phrase made into a title: dates, labels, a term code ("26F") and a status ("(Open)") taken out.
+    func cleanedTitle(_ raw: String) -> String? {
+        var words = raw.blanking(finder.find(in: raw).flatMap(\.ranges))
+        for pattern in [Self.dateLabel, Self.placeLabel, Self.termCode, Self.status] {
+            if let m = pattern.firstMatch(in: words) { words = (words as NSString).replacingCharacters(in: m.range, with: " ") }
+        }
+        var t = QuickAddParser.cleanTitle(words.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression))
+        t = t.trimmingCharacters(in: CharacterSet(charactersIn: "!?.,:;- "))
+        t = Self.stripStrayWords(t)
+        guard t.count >= 2, t.rangeOfCharacter(from: .letters) != nil,
+              let first = t.split(separator: " ").first, !Self.pronouns.contains(first.lowercased()) else { return nil }
+        if t.count > 60 { t = String(t.prefix(57)).trimmingCharacters(in: .whitespaces) + "…" }
+        return Self.tidyCase(t)
+    }
+
+    /// "26F MATH 61 …": a term code at the start (26F, 25W, 26S, 26SU…).
+    private static let termCode = Patterns.regex(#"^\s*\d{2}(?:F|W|S|SU|SP|FA|WI)\s+(?=\S)"#)
+    /// "… (Open)" / "(Closed)" at the end, also cut short by the reader ("(Open", "(Open).").
+    private static let status = Patterns.regex(#"\s*\((?:open|closed|completed|submitted|missing|late)\b\)?[.\s]*$"#)
 
     /// Extends an event word to its neighbouring nouns, adjectives and numbers (stopping at gaps left by dates).
     func eventPhrase(in text: String) -> String? {
@@ -515,8 +587,13 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
     static func tidyCase(_ t: String) -> String {
         let letters = t.filter(\.isLetter)
         if letters.count > 3, letters.allSatisfy(\.isUppercase) {
-            return t.split(separator: " ").map { w in
-                w.count <= 3 && w.contains(where: \.isNumber) ? String(w) : w.prefix(1) + w.dropFirst().lowercased()
+            let words = t.split(separator: " ")
+            return words.indices.map { i in
+                let w = words[i]
+                if w.contains(where: \.isNumber) { return String(w) }  // "M73A", "33A", "1F"
+                // "DIS 1A", "LEC 1": a section word before its number stays as written.
+                if DateFinder.sectionWords.contains(w.lowercased()), i + 1 < words.count, words[i + 1].contains(where: \.isNumber) { return String(w) }
+                return w.prefix(1) + w.dropFirst().lowercased()
             }.joined(separator: " ")
         }
         return t.prefix(1).uppercased() + t.dropFirst()

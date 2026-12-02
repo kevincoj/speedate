@@ -58,10 +58,10 @@ do {
                 print(String(format: "  y %6.1f  h %5.1f  x %6.1f  w %6.1f  %@", l.y, l.height, l.x, l.width, l.text))
             }
         }
-        exit(0)
     }
+    let dumping = ProcessInfo.processInfo.environment["DUMP"] != nil
     var passing: [TextReader.Level] = []
-    for level in [TextReader.Level.fast, .accurate] {
+    for level in dumping ? [] : [TextReader.Level.fast, .accurate] {
         let r = run(items, level: level)
         let ok = r.results.allSatisfy(\.passed)
         if ok { passing.append(level) }
@@ -71,8 +71,8 @@ do {
         print("")
         if level == TextReader.defaultLevel && !ok { failed = true }
     }
-    print("The app uses: \(TextReader.defaultLevel.rawValue). Levels that read every stand-in correctly: "
-          + (passing.isEmpty ? "none" : passing.map(\.rawValue).joined(separator: ", ")))
+    if !dumping { print("The app uses: \(TextReader.defaultLevel.rawValue). Levels that read every stand-in correctly: "
+          + (passing.isEmpty ? "none" : passing.map(\.rawValue).joined(separator: ", "))) }
 
     // Your screenshots (never committed)
     let privateDir = root.appendingPathComponent("tests/private-fixtures")
@@ -90,8 +90,18 @@ do {
                 print("  (skipped \(image.lastPathComponent): its .txt needs “expect:” followed by what should be found)")
                 continue
             }
+            if let want = ProcessInfo.processInfo.environment["DUMP"] {  // DUMP=<part of the file name>
+                if image.lastPathComponent.lowercased().contains(want.lowercased()) {
+                    print("== \(image.lastPathComponent)")
+                    for l in (try? TextReader.read(cg)) ?? [] {
+                        print(String(format: "  y %6.1f  h %5.1f  x %6.1f  w %6.1f  %@", l.y, l.height, l.x, l.width, l.text))
+                    }
+                }
+                continue
+            }
             privateItems.append((c, cg))
         }
+        if dumping { exit(0) }
         print("")
         if privateItems.isEmpty {
             print("Your screenshots (tests/private-fixtures): none yet")

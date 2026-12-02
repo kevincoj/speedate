@@ -92,12 +92,30 @@ lunch at 11p                            | Lunch                  | Mon Nov 30 11
 gym 9a tmr                              | Gym                    | Tue Dec 1 9:00 AM–10:00 AM (sure)    | -
 call 11:30p                             | Call                   | Mon Nov 30 11:30 PM–Tue Dec 1 12:30 AM | -
 standup 9:15a fri                       | Standup                | Fri Dec 4 9:15 AM–10:15 AM           | -
-meeting 10A                             | Meeting                | Tue Dec 1 10:00 AM–11:00 AM (sure)   | -
+meeting 10A                             | Meeting 10A            | none                                 | -
 party 9 P.M.                            | Party                  | * 9:00 PM–10:00 PM (sure)            | -
 dinner fri 7p-9p                        | Dinner                 | Fri Dec 4 7:00 PM–9:00 PM            | -
 class 10a-11:50a                        | Class                  | Tue Dec 1 10:00 AM–11:50 AM          | -
 lunch at 1 a friend's place             | *                      | Tue Dec 1 1:00 PM–2:00 PM (guess)    | *
 hw 3 by 11p                             | Hw 3                   | deadline Mon Nov 30 ending 11:00 PM  | -
+
+# Bug 2026-12-01 (course page): section and course codes aren't times. A lone a/p needs time context:
+# after at/@/by/from, in a range, or right next to a date or day word; never after DIS/LEC/SEM/LAB/SEC or in an all-caps code.
+math 33a dis 1a                         | *                      | none                                 | *
+OCEAN SCI M73A DIS 1A                     | *                      | none                                 | *
+MATH 61 LEC 1                           | *                      | none                                 | *
+OCEAN SCI M73A DIS 1A dec 5 8am           | *                      | Sat Dec 5 8:00 AM–9:00 AM            | *
+MATH 33A DIS 1A fri                     | *                      | all-day Fri Dec 4                    | *
+LAB 2A sat                             | *                      | all-day Sat Dec 5                    | *
+review 10a-11a                          | Review                 | Tue Dec 1 10:00 AM–11:00 AM          | -
+office hours from 2p tmr                | Office hours           | Tue Dec 1 2:00 PM–3:00 PM (sure)     | -
+lunch @ 1p                              | Lunch                  | Tue Dec 1 1:00 PM–2:00 PM (sure)     | -
+# Review 2026-12-01: capitals with time context are still times
+PARTY FRI 9P                            | *                      | Fri Dec 4 9:00 PM–10:00 PM           | *
+LUNCH AT 11P                            | *                      | Mon Nov 30 11:00 PM–Tue Dec 1 12:00 AM | *
+STANDUP 9:15A FRI                       | *                      | Fri Dec 4 9:15 AM–10:15 AM           | *
+OH 3P-4P FRI                            | *                      | Fri Dec 4 3:00 PM–4:00 PM            | *
+FINAL EXAM DEC 5 9A                     | *                      | Sat Dec 5 9:00 AM–10:00 AM           | *
 
 # Session 2 rules (decided 2026-11-30): hour before a day needs a context word; bare ranges; ordinals
 standup 7 tmr                           | Standup                | Tue Dec 1 7:00 AM–8:00 AM (guess)    | -

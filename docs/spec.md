@@ -39,6 +39,7 @@ A shortcut is refused, with the reason shown next to its recorder, when it has n
    - fallback: the block's first sentence, trimmed to about 40 characters.
    - Mark the title as **confident** only for the largest-line or deadline-pattern cases, and as a **guess** otherwise.
 6. **Location:** `NSDataDetector` addresses; patterns like "at/in ___ (Hall|Room|Park|Center|Building|Library|Lab)", "@ ___", room codes ("MS 6229", "Boelter 3400"); NaturalLanguage place names. Leave it empty if there's nothing.
+6b. **Lists and field labels:** a repeating item pattern (title line + dated line, optionally a "Location:" line; dated lines evenly spaced and starting with the same word) gives one event per item, even when every item has the same date and time. A line starting "Due Date:", "Date:", "Due:", "When:", "Time:" or "Deadline:" holds the date ("Due"/"Deadline" make it a deadline) and takes its title from the nearest non-label line above; "Location:"/"Where:"/"Place:" give the place. Titles drop a trailing "(Open)"/"(Closed)"-style status and a leading term code ("26F"). A lone "a"/"p" ("1A", "9p") is am/pm only after at/@/by/from, in a range, or next to a date or day word, never right after DIS/LEC/SEM/LAB/SEC. A clearly larger heading beats the line above a label.
 7. **Notes:** always the full block text, plus the source line ("Captured <date/time>").
 
 ## Quick-add parsing

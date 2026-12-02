@@ -385,3 +385,85 @@ now: Tue Dec 1 2026 10:00 AM
 text:
 expect:
 no text
+
+=== Course list (bug 2026-12-01): course line, then "Due Date:" line; one deadline per pair, codes aren't times
+now: Tue Dec 1 2026 10:00 AM
+text:
+26F ASTRO 19 DIS 1F - GALACTIC ASTRONOMY (Open)
+Due Date: Friday, December 4, 2026 11:59 PM
+
+26F OCEAN SCI M73A DIS 1A - WAVE MDLS-NMRC SSTM (Open)
+Due Date: Monday, December 7, 2026 8:00 AM
+
+26F MUSIC 2B LEC 2 - HARMONY (Closed)
+Due Date: Wednesday, December 9, 2026 5:00 PM
+expect:
+events: 3
+best: Astro 19 DIS 1F - Galactic Astronomy | deadline Fri Dec 4 ending 11:59 PM | -
+event 2: Ocean Sci M73*A DIS 1A - Wave Mdls-*Sstm | deadline Mon Dec 7 ending 8:00 AM | -
+event 3: Music 2B LEC 2 - Harmony | deadline Wed Dec 9 ending 5:00 PM | -
+reference: none
+
+=== Assignment list with no gaps: title line + "Due:" line repeats; two share a date and time but stay separate
+now: Tue Dec 1 2026 10:00 AM
+text:
+Problem Set 7
+Due: Dec 4 at 11:59pm
+Lab Report 3
+Due: Dec 8 at 5pm
+Reading Response
+Due: Dec 8 at 5pm
+expect:
+events: 3
+best: Problem Set 7 | deadline Fri Dec 4 ending 11:59 PM | -
+event 2: Lab Report 3 | deadline Tue Dec 8 ending 5:00 PM | -
+event 3: Reading Response | deadline Tue Dec 8 ending 5:00 PM | -
+
+=== Field labels: "When:" is the date, "Where:" the place, the title is the line above
+now: Tue Dec 1 2026 10:00 AM
+text:
+Study Jam
+When: Thursday, December 3, 2026 6:00 PM
+Where: Powell Library
+expect:
+events: 1
+best: Study Jam | Thu Dec 3 6:00 PM–7:00 PM | Powell Library
+reference: none
+
+=== Event list with "Date:" and "Location:" lines (a future "Date:" is a field, not an email header)
+now: Tue Dec 1 2026 10:00 AM
+text:
+Career Fair
+Date: Friday, December 11, 2026 10:00 AM
+Location: Ackerman Ballroom
+Resume Workshop
+Date: Monday, December 14, 2026 3:00 PM
+Location: Career Center
+expect:
+events: 2
+best: Career Fair | Fri Dec 11 10:00 AM–11:00 AM | Ackerman Ballroom
+event 2: Resume Workshop | Mon Dec 14 3:00 PM–4:00 PM | Career Center
+reference: none
+
+=== Flyer with "When:" / "Where:" lines: the big heading is still the title (review 2026-12-01)
+now: Tue Dec 1 2026 10:00 AM
+text:
+[28] Spring Mixer
+Join us for food and games!
+When: Friday, December 4, 2026 7:00 PM
+Where: Ackerman Ballroom
+expect:
+events: 1
+best: Spring Mixer | Fri Dec 4 7:00 PM–8:00 PM | Ackerman Ballroom
+
+=== All-caps course list with a lone P and minutes: still times (review 2026-12-01)
+now: Tue Dec 1 2026 10:00 AM
+text:
+HW 5
+DUE FRI 11:59P
+HW 6
+DUE WED 11:59P
+expect:
+events: 2
+best: HW 5 | deadline Fri Dec 4 ending 11:59 PM | -
+event 2: HW 6 | deadline Wed Dec 2 ending 11:59 PM | -
