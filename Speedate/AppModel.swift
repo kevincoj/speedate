@@ -4,7 +4,7 @@ import SpeedateCore
 
 /// Holds the settings, Google sign-in state and the outbox, and routes each confirmed event to its calendar.
 @MainActor
-final class AppModel: ObservableObject, EventSending {
+final class AppModel: ObservableObject, EventSending, CalendarEditing {
     // Settings (remembered in UserDefaults)
     @Published var provider: Destination.Provider { didSet { defaults.set(provider.rawValue, forKey: "provider"); changed() } }
     @Published var googleCalendarID: String { didSet { defaults.set(googleCalendarID, forKey: "googleCalendarID"); changed() } }
@@ -361,6 +361,98 @@ final class AppModel: ObservableObject, EventSending {
         }
     }
 
+    // MARK: /move and /delete
+
+    /// Self-check: stand-ins for your calendar, so nothing real is searched or changed.
+    var testFetch: ((DateInterval) async throws -> [CalendarEvent])?
+    var testEditor: CalendarEditing?
+    private lazy var runner = CommandRunner(editor: self)
+    /// Self-check: the last command bubble's title.
+    private(set) var lastCommandBubble: String?
+
+    /// A fresh search for the quick-add popup, in the calendar service you've chosen.
+    func makeSlashSession(now: @escaping () -> Date = Date.init) -> SlashSession {
+        SlashSession(now: now) { [weak self] range in
+            guard let self else { return [] }
+            return try await self.upcomingEvents(range)
+        }
+    }
+
+    private func upcomingEvents(_ range: DateInterval) async throws -> [CalendarEvent] {
+        if let testFetch { return try await testFetch(range) }
+        switch destination.provider {
+        case .google:
+            guard auth.isConfigured, auth.isSignedIn else {
+                throw NSError(domain: "Speedate", code: 1, userInfo: [NSLocalizedDescriptionKey: "Not signed in to Google. Sign in in Settings."])
+            }
+            guard online else {
+                throw NSError(domain: "Speedate", code: 2, userInfo: [NSLocalizedDescriptionKey: "No internet connection."])
+            }
+            return try await google.upcoming(range)
+        case .apple:
+            return try await apple.upcoming(range)
+        }
+    }
+
+    /// The popup closed: forget what the search found.
+    func forgetSearch() { apple.forgetFound() }
+
+    /// A confirmed /move or /delete: done in the background, then a bubble with Undo (⌘Z for its 4 seconds).
+    func perform(_ request: SlashRequest) {
+        let title: String
+        let verb: String
+        switch request {
+        case .move(let e, _, _, _): title = e.title; verb = "move"
+        case .delete(let e): title = e.title; verb = "delete"
+        }
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let done = try await self.runner.perform(request, now: Date(), recent: self.recent)
+                self.runner.record(done, in: &self.recent)
+                self.changed()
+                self.lastCommandBubble = done.bubbleTitle
+                self.bubble.show(.success, done.bubbleTitle, detail: done.bubbleDetail(), actions: [
+                    .init("Undo") { [weak self] in self?.undoCommand(done) },
+                ], autoHide: 4)
+            } catch {
+                self.lastCommandBubble = "Couldn't \(verb) “\(title)”"
+                self.bubble.show(.failure, "Couldn't \(verb) “\(title)”", detail: error.localizedDescription, actions: [])
+            }
+        }
+    }
+
+    private func undoCommand(_ done: CommandRunner.Done) {
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                guard let back = try await self.runner.revert(done) else { return }  // already undone
+                self.runner.recordUndo(done, restored: back, in: &self.recent)
+                self.changed()
+                let title: String
+                switch done.kind {
+                case .moved: title = "Moved back “\(back.title)”"
+                case .deleted: title = "Put back “\(back.title)”"
+                }
+                self.lastCommandBubble = title
+                self.bubble.show(.success, title, detail: done.bubbleDetail(), actions: [], autoHide: 2)
+            } catch {
+                self.lastCommandBubble = "Couldn't undo"
+                self.bubble.show(.failure, "Couldn't undo", detail: error.localizedDescription, actions: [
+                    .init("Try again") { [weak self] in self?.undoCommand(done) },
+                ])
+            }
+        }
+    }
+
+    /// The menu's "Undo delete “…”", for 10 minutes after a delete.
+    var undoDeleteMenuTitle: String? { runner.undoDeleteItem(now: Date()) }
+
+    func undoLastDelete() {
+        guard runner.undoDeleteItem(now: Date()) != nil, let done = runner.lastDeleteDone else { return }
+        undoCommand(done)
+    }
+
     // MARK: Automatic retry
 
     private func startAutomaticRetry() {
@@ -501,5 +593,32 @@ final class AppModel: ObservableObject, EventSending {
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = draft.isAllDay ? "EEE MMM d" : "EEE MMM d, h:mm a"
         return f.string(from: draft.isDeadline && !draft.isAllDay ? (draft.end ?? start) : start)
+    }
+}
+
+// MARK: Routing /move and /delete to the event's own calendar service
+extension AppModel {
+    func move(_ event: CalendarEvent, start: Date, end: Date, isAllDay: Bool) async throws -> CalendarEvent {
+        if let testEditor { return try await testEditor.move(event, start: start, end: end, isAllDay: isAllDay) }
+        switch event.destination.provider {
+        case .google: return try await google.move(event, start: start, end: end, isAllDay: isAllDay)
+        case .apple: return try await apple.move(event, start: start, end: end, isAllDay: isAllDay)
+        }
+    }
+
+    func delete(_ event: CalendarEvent) async throws {
+        if let testEditor { return try await testEditor.delete(event) }
+        switch event.destination.provider {
+        case .google: try await google.delete(event)
+        case .apple: try await apple.delete(event)
+        }
+    }
+
+    func restore(_ event: CalendarEvent) async throws -> CalendarEvent {
+        if let testEditor { return try await testEditor.restore(event) }
+        switch event.destination.provider {
+        case .google: return try await google.restore(event)
+        case .apple: return try await apple.restore(event)
+        }
     }
 }

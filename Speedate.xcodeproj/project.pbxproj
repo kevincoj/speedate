@@ -159,7 +159,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Speedate;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSUIElement = YES;
-				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Speedate adds the events you confirm to your “Speedate” calendar.";
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Speedate adds the events you confirm, and with /move or /delete finds, moves or deletes the upcoming event you pick.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -186,7 +186,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Speedate;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSUIElement = YES;
-				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Speedate adds the events you confirm to your “Speedate” calendar.";
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Speedate adds the events you confirm, and with /move or /delete finds, moves or deletes the upcoming event you pick.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

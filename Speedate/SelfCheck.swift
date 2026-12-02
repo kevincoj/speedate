@@ -46,6 +46,7 @@ enum SelfCheck {
         checkEditKeepsEvent(check)
         checkCapture(check)
         checkChecklist(check)
+        checkSlashCommands(check)
         finish(failures)
     }
 
@@ -428,6 +429,131 @@ enum SelfCheck {
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         check(checklist.rows.map(\.alreadyAdded) == [false, false, true], "Checklist: after Undo, those events are no longer “already added”")
         checklist.close()
+        model.bubble.hide()
+    }
+
+    /// Stands in for your calendars: nothing real is searched or changed.
+    @MainActor
+    final class StandInCalendar: CalendarEditing {
+        var log: [String] = []
+        func move(_ e: CalendarEvent, start: Date, end: Date, isAllDay: Bool) async throws -> CalendarEvent {
+            log.append("move \(e.title)")
+            var m = e; m.start = start; m.end = end; m.isAllDay = isAllDay
+            return m
+        }
+        func delete(_ e: CalendarEvent) async throws { log.append("delete \(e.title)") }
+        func restore(_ e: CalendarEvent) async throws -> CalendarEvent { log.append("restore \(e.title)"); return e }
+    }
+
+    /// "/move" and "/delete" in the real popup with real key presses, against stand-in calendars.
+    private static func checkSlashCommands(_ check: @escaping (Bool, String) -> Void) {
+        let cal = Calendar.current
+        func at(_ m: Int, _ d: Int, _ h: Int, _ min: Int = 0) -> Date { cal.date(from: DateComponents(year: 2026, month: m, day: d, hour: h, minute: min))! }
+        let now = at(10, 6, 18)  // Tue Oct 6 2026, 6 PM
+        let classes = Destination(provider: .google, calendarID: "classes", calendarName: "Classes")
+        let home = Destination(provider: .apple, calendarID: "Home", calendarName: "Home")
+        let events = [
+            CalendarEvent(id: "m1", destination: classes, title: "Midterm 1", start: at(10, 23, 11), end: at(10, 23, 11, 50)),
+            CalendarEvent(id: "m2", destination: classes, title: "Midterm 2", start: at(11, 20, 11), end: at(11, 20, 11, 50), guestCount: 3, isRecurring: true),
+            CalendarEvent(id: "d1", destination: home, title: "Dinner with Sam", start: at(10, 7, 19), end: at(10, 7, 20)),
+            CalendarEvent(id: "r1", destination: home, title: "Review", start: at(10, 8, 10), end: at(10, 8, 11), guestCount: 2),
+        ]
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("speedate-selfcheck-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let model = AppModel(automaticRetry: false, outboxURL: dir.appendingPathComponent("outbox.json"), historyURL: nil)
+        var fetches = 0
+        model.testFetch = { _ in fetches += 1; return events }
+        let standIn = StandInCalendar()
+        model.testEditor = standIn
+        let quickAdd = QuickAddController(parser: QuickAddParser(), calendarName: "Self-check") { _, _ in }
+        quickAdd.clock = { now }
+        quickAdd.slash = model.makeSlashSession(now: { now })
+        quickAdd.onCommand = { model.perform($0) }
+        func settle(_ seconds: Double = 0.15) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+        func waitFor(_ condition: () -> Bool) { let end = Date().addingTimeInterval(3); while !condition() && Date() < end { settle(0.05) } }
+
+        quickAdd.show()
+        quickAdd.typeInTopBox("/")
+        settle()
+        print("      /: \(quickAdd.shownCommandLines)")
+        check(quickAdd.shownCommandLines == ["/move    Move an event to a new time", "/delete    Delete an event"],
+              "Commands: typing “/” shows /move and /delete")
+        quickAdd.typeInTopBox("/re")
+        check(quickAdd.shownCommandLines == ["/move (reschedule)    Move an event to a new time"], "Commands: “/re” offers /move (reschedule)")
+
+        quickAdd.typeInTopBox("/move mid")
+        settle()
+        print("      /move mid: \(quickAdd.shownCommandLines)")
+        check(quickAdd.shownCommandLines.count == 2 && quickAdd.shownCommandLines[0].hasPrefix("Midterm 1    Fri Oct 23, 11:00–11:50 AM")
+              && quickAdd.shownCommandLines[1].hasPrefix("Midterm 2"), "Commands: “/move mid” lists the matches, soonest first")
+        check(fetches == 1, "Commands: your calendar is read once when “/” is typed, then filtered as you type (\(fetches) reads)")
+        quickAdd.pressKey(125, String(Character(UnicodeScalar(NSDownArrowFunctionKey)!)))
+        quickAdd.pressKey(36, "\r")
+        settle()
+        print("      picked: “\(quickAdd.shownQuery)” · \(quickAdd.shownCommandLines)")
+        check(quickAdd.shownQuery == "/move Midterm 2 to ", "Commands: ↓ then Enter picks Midterm 2")
+        check(quickAdd.shownCommandLines.contains("Has 3 guests: they won't be notified.")
+              && quickAdd.shownCommandLines.contains("Repeating event: only this one changes."),
+              "Commands: guests and repeating-event warnings show before confirming")
+        quickAdd.typeInTopBox("/move Midterm 2 to fri 3pm")
+        check(quickAdd.shownCommandLines.dropFirst().first == "Fri Nov 20, 11:00–11:50 AM  →  Fri Oct 9, 3:00–3:50 PM",
+              "Commands: the popup shows old → new, keeping the length")
+        quickAdd.pressKey(36, "\r")
+        waitFor { model.lastCommandBubble != nil }
+        print("      bubble: \(model.lastCommandBubble ?? "none") · \(model.bubble.shownDetail)")
+        check(!quickAdd.isShown && model.lastCommandBubble == "Moved “Midterm 2”" && standIn.log == ["move Midterm 2"],
+              "Commands: Enter moves it and the bubble says “Moved “Midterm 2””")
+        check(model.recent.items.first?.title == "Midterm 2", "Commands: the moved event goes to the top of Recently added")
+        model.bubble.press("Undo")
+        waitFor { model.lastCommandBubble != "Moved “Midterm 2”" }
+        check(standIn.log == ["move Midterm 2", "move Midterm 2"] && model.lastCommandBubble == "Moved back “Midterm 2”" && model.recent.items.isEmpty,
+              "Commands: Undo moves it back")
+
+        // Delete, then the menu's "Undo delete" for 10 minutes.
+        quickAdd.show()
+        quickAdd.typeInTopBox("/rm din")
+        settle()
+        quickAdd.pressKey(36, "\r")
+        settle()
+        print("      delete: \(quickAdd.shownCommandLines)")
+        check(quickAdd.shownCommandLines.first == "Delete “Dinner with Sam” · Wed Oct 7?   ⏎ to confirm", "Commands: delete asks “Delete “Dinner with Sam” · Wed Oct 7?”")
+        model.bubble.hide()
+        quickAdd.pressKey(36, "\r")
+        waitFor { model.lastCommandBubble == "Deleted “Dinner with Sam”" }
+        check(standIn.log.last == "delete Dinner with Sam", "Commands: the second Enter deletes it")
+        let menu = NSMenu()
+        StatusMenu.fill(menu, model: model, .init())
+        check(menu.items.first?.title == "Undo delete “Dinner with Sam”", "Menu: “Undo delete “Dinner with Sam”” is at the top after a delete")
+        menu.performActionForItem(at: 0)
+        waitFor { standIn.log.last == "restore Dinner with Sam" }
+        StatusMenu.fill(menu, model: model, .init())
+        check(standIn.log.last == "restore Dinner with Sam" && !(menu.items.first?.title.hasPrefix("Undo delete") ?? false),
+              "Menu: “Undo delete” puts it back, and then goes")
+
+        // Refused: an Apple event with guests. Flagged: a time that has passed.
+        model.bubble.hide()
+        quickAdd.show()
+        quickAdd.typeInTopBox("/delete review")
+        settle()
+        quickAdd.pressKey(36, "\r")
+        quickAdd.pressKey(36, "\r")
+        settle()
+        check(quickAdd.isShown && quickAdd.shownCommandMessage == "Has guests: change it in Calendar so you control the notices." && standIn.log.count == 4,
+              "Commands: an Apple Calendar event with guests is refused, with the reason")
+        quickAdd.typeInTopBox("/move Dinner with Sam to today 9am")  // not picked: searches "Dinner with Sam to today 9am"
+        quickAdd.typeInTopBox("/move din")
+        settle()
+        quickAdd.pressKey(36, "\r")
+        quickAdd.typeInTopBox(quickAdd.shownQuery + "today 9am")
+        check(quickAdd.shownCommandLines.contains("⚠ This time has passed"), "Commands: a new time that has passed says “⚠ This time has passed”")
+        quickAdd.pressKey(53, "\u{1B}")
+        check(!quickAdd.isShown, "Commands: Esc closes the popup")
+
+        // Plain quick-add is unchanged.
+        quickAdd.show()
+        quickAdd.typeInTopBox("lunch tmr 12")
+        check(quickAdd.shownTitle == "Lunch" && quickAdd.shownCommandLines.isEmpty, "Commands: typing without “/” is the usual quick-add")
+        quickAdd.close()
         model.bubble.hide()
     }
 

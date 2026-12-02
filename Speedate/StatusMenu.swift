@@ -17,6 +17,11 @@ enum StatusMenu {
 
     static func fill(_ menu: NSMenu, model: AppModel, _ a: Actions) {
         menu.removeAllItems()
+        // For 10 minutes after a /delete: a second chance besides the bubble's 4-second Undo.
+        if let undo = model.undoDeleteMenuTitle {
+            menu.addItem(item(undo) { [weak model] in model?.undoLastDelete() })
+            menu.addItem(.separator())
+        }
         menu.addItem(item(a.quickAddKey.map { "Quick Add…    \($0)" } ?? "Quick Add…", a.quickAdd))
         menu.addItem(item(a.captureKey.map { "Capture…    \($0)" } ?? "Capture…", a.capture))
         for problem in a.problems { menu.addItem(disabled(problem)) }

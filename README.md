@@ -16,6 +16,7 @@ Press a hotkey, drag a box around anything with a date in it (an email, a course
 - **Quick-add (⇧⌘D):** type `math 33a office hours thurs 3-4pm ms 6229` and press Enter.
 - **Deadlines vs. events:** "due Fri 11:59pm" becomes a short deadline entry ending at that time, not a one-hour meeting.
 - **Reads dates the way people write them:** "tmr 7p", "next Tuesday 2–3pm", "Thu 12-Nov", "Dec 6 from 12–3pm", "Due Date: Saturday, December 5, 2026 8:00 AM". Relative dates in a chat or email count from when the message was written ("Yesterday 9:41 PM … dinner tmr?"), not from when you capture it.
+- **Move or delete an event (/move, /delete):** in quick-add, type `/move midterm` or `/delete dinner` (also /mv, /reschedule, /del, /rm, /cancel). Your upcoming events (next 60 days, or the day you name: `/delete math 61 tue`, `/cancel lecture dec 15`) show as you type; ↑/↓ and Enter pick one. For a move, type the new time (`fri 3pm`): the length stays the same and the popup shows old → new. A delete asks once more. Guests are never notified, a repeating event changes only that occurrence, and both end with Undo (plus "Undo delete" in the menu for 10 minutes).
 - **Recently added:** the menu bar menu lists the last 5 events Speedate added; click one to open it in your calendar.
 - **Nothing is added without your confirmation.** After saving, a small bubble says "Added ✓" (⌘Z to undo), or "Couldn't add" (⌘R to retry, ⌘E to edit). Events that can't be sent yet wait on disk and go out when the connection is back.
 
@@ -30,6 +31,7 @@ Both hotkeys can be changed in Settings.
 | Space · ↑ ↓ · Tab | Checklist: tick, move between rows |
 | ⌘A | Checklist: tick all / untick all |
 | ⌘E | Checklist: open a row in the full popup |
+| / | Quick-add: commands (/move, /delete) |
 | Esc | Cancel |
 | ⌘Z · ⌘R · ⌘E | While a bubble shows: Undo (on "Added ✓") · Retry · Edit |
 
@@ -46,6 +48,7 @@ Native Swift (AppKit + SwiftUI for Settings), macOS 14 or later, menu bar only.
 
 - What you capture never leaves your Mac. Text recognition and parsing run locally, with no AI service and no analytics.
 - The only thing sent anywhere is the event you confirm, to the calendar you chose.
+- /move and /delete read your upcoming events (from your Mac for Apple Calendar, from Google for Google Calendar) only while you type a command, keep them in memory only, and change only the event you pick and confirm.
 - Google sign-in is stored only in the macOS Keychain. Speedate has no accounts or servers of its own.
 - On disk (in `~/Library/Application Support/Speedate`): events waiting to be sent, and fingerprints of events already added (so the checklist can say "already added"). These are hashes, not titles.
 
@@ -77,4 +80,5 @@ You need macOS 14 or later and Xcode 27 (what it is developed and tested with; o
 - A first capture several seconds after the last one can take up to ~200 ms longer than the next one, while the system's text reader wakes up. Very large captures (a whole page of text) can exceed the 300 ms target.
 - Google sign-in uses an unverified app in "production" mode: Google shows an "unverified app" warning (Advanced › Go to Speedate), and it's limited to 100 users.
 - ⇧⌘D and ⇧⌘E are global shortcuts, so they take over those keys in other apps (change them in Settings). For the first 10 seconds of a failure bubble, ⌘R and ⌘E belong to it in every app.
+- /move and /delete can't change Apple Calendar events that have guests (Apple gives apps no way to stop the notices); change those in Calendar. Undoing an Apple delete puts back a copy, and a deleted occurrence of a repeating Apple event comes back as a one-off event.
 - Not signed or notarized for distribution: build it yourself.

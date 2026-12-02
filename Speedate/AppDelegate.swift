@@ -44,6 +44,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         model.onEdit = { [weak self] text, draft in self?.quickAdd.show(prefill: text, draft: draft) }
         quickAdd.onCancel = { [weak self] in self?.model.cancelEdit() }
+        // "/move" and "/delete": searches your calendar only while you type a command.
+        quickAdd.slash = model.makeSlashSession()
+        quickAdd.onCommand = { [weak self] request in self?.model.perform(request) }
+        quickAdd.onCommandClosed = { [weak self] in self?.model.forgetSearch() }
         model.onSaved = { [weak self] in self?.flashStatusIcon() }
         model.onChange = { [weak self] in
             guard let self else { return }

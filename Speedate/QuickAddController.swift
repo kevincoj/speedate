@@ -8,6 +8,7 @@ final class QuickAddPanel: NSPanel {
 }
 
 /// The Spotlight-style quick-add box: type an event, see the parsed fields live, Enter to add.
+@MainActor
 final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private enum Field { case title, when, location }
 
@@ -20,12 +21,29 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     private let whenField = NSTextField()
     private let locationField = NSTextField()
     private let calendarLabel = NSTextField(labelWithString: "")
-    private let hint = NSTextField(labelWithString: "Tab to edit · Esc to cancel · ⏎ to add")
+    private let hint = NSTextField(labelWithString: QuickAddController.normalHint)
     private let message = NSTextField(labelWithString: "")
     /// For captures: "Read as of Sat Nov 28, 9:41 PM · 2 more dates found".
     private let info = NSTextField(labelWithString: "")
     /// A capture's notes (the captured text) stay as they are even if you type in the top box.
     private var keepNotes = false
+
+    // "/move" and "/delete": a list in place of the fields while a command is typed.
+    /// Set by the app; nil means no commands (e.g. in tests of other parts).
+    var slash: SlashSession? {
+        didSet { slash?.onChange = { [weak self] in self?.renderCommand() } }
+    }
+    /// A confirmed command (the popup is already gone).
+    var onCommand: ((SlashRequest) -> Void)?
+    /// The popup closed while a command was typed: the search results are forgotten.
+    var onCommandClosed: (() -> Void)?
+    private var grid: NSGridView!
+    private let commandStack = NSStackView()
+    private let commandRows: [NSTextField] = (0..<7).map { _ in NSTextField(labelWithString: "") }
+    private let commandMessage = NSTextField(labelWithString: "")
+    private var inCommandMode = false
+    private var refreshTimer: Timer?
+    private static let normalHint = "Tab to edit · Esc to cancel · ⏎ to add"
 
     private var draft = EventDraft()
     /// Fields the user has typed into; live parsing no longer overwrites them.
@@ -205,8 +223,21 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     /// Self-check: as if you typed this in the top box.
     func typeInTopBox(_ text: String) {
         query.stringValue = text
-        reparse()
+        if !handleSlash() { reparse() }
     }
+    /// Self-check: a real key press sent through the popup's window (↑ 126, ↓ 125, Enter 36, Tab 48, Esc 53).
+    func pressKey(_ keyCode: UInt16, _ characters: String) {
+        if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                    windowNumber: panel.windowNumber, context: nil, characters: characters,
+                                    charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode) {
+            panel.sendEvent(e)
+        }
+    }
+    /// Self-check: the command list's lines and the line under it.
+    var shownCommandLines: [String] { commandStack.isHidden ? [] : commandRows.filter { !$0.isHidden }.map(\.stringValue) }
+    var shownCommandMessage: String { commandMessage.isHidden ? "" : commandMessage.stringValue }
+    var shownHint: String { hint.stringValue }
+    var shownQuery: String { query.stringValue }
     func close() { hide() }
     /// Self-check: as if you typed this in the Title field.
     func typeInTitle(_ text: String) {
@@ -240,6 +271,11 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         }
         let wasVisible = panel.isVisible
         panel.orderOut(nil)
+        if slash != nil, slash?.state != .inactive || inCommandMode {
+            slash?.reset()
+            setCommandMode(false)
+            onCommandClosed?()
+        }
         if wasVisible && !submitting {
             if let done = editDone {
                 editDone = nil
@@ -302,7 +338,7 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         message.stringValue = ""
         switch field {
         case query:
-            reparse()
+            if !handleSlash() { reparse() }
         case titleField:
             edited.insert(.title)
             draft.title = titleField.stringValue
@@ -322,6 +358,22 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     // MARK: Keys
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        if inCommandMode, control === query, let slash {
+            switch selector {
+            case #selector(NSResponder.moveUp(_:)):
+                slash.up(); renderCommand(); return true
+            case #selector(NSResponder.moveDown(_:)):
+                slash.down(); renderCommand(); return true
+            case #selector(NSResponder.insertNewline(_:)):
+                run(slash.enter()); return true
+            case #selector(NSResponder.insertTab(_:)):
+                run(slash.tab()); return true
+            case #selector(NSResponder.cancelOperation(_:)):
+                hide(); return true
+            default:
+                return false
+            }
+        }
         switch selector {
         case #selector(NSResponder.insertNewline(_:)):
             submit()
@@ -361,6 +413,122 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
             return
         }
         onSubmit(draft, text)  // saving happens in the background; the box is already gone
+    }
+
+    // MARK: "/move" and "/delete"
+
+    /// Hands the top box to the command session when it starts with "/". Returns true while a command is shown.
+    private func handleSlash() -> Bool {
+        guard let slash, editDone == nil, !keepNotes, !isReading else { return false }
+        slash.textChanged(query.stringValue)
+        let active = slash.state != .inactive
+        setCommandMode(active)
+        if active { renderCommand() }
+        return active
+    }
+
+    private func run(_ action: SlashSession.Action?) {
+        switch action {
+        case .setText(let text)?:
+            query.stringValue = text
+            query.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0)
+            slash?.textChanged(text)
+            renderCommand()
+        case .perform(let request)?:
+            submitting = true
+            hide()
+            submitting = false
+            onCommand?(request)
+        case nil:
+            renderCommand()  // e.g. "Type the new day or time…"
+        }
+    }
+
+    private func setCommandMode(_ on: Bool) {
+        guard on != inCommandMode else { return }
+        inCommandMode = on
+        grid.isHidden = on
+        commandStack.isHidden = !on
+        message.stringValue = ""
+        if on {
+            refreshTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in self?.slash?.refreshIfStale() }
+        } else {
+            refreshTimer?.invalidate()
+            refreshTimer = nil
+            hint.stringValue = Self.normalHint
+        }
+        fitKeepingTop()
+    }
+
+    /// The popup grows or shrinks downward, its top edge staying put.
+    private func fitKeepingTop() {
+        guard panel.isVisible else { panel.layoutIfNeeded(); return }
+        let top = panel.frame.maxY
+        panel.layoutIfNeeded()
+        let size = panel.contentView?.fittingSize ?? panel.frame.size
+        panel.setFrame(NSRect(x: panel.frame.minX, y: top - size.height, width: panel.frame.width, height: size.height), display: true)
+    }
+
+    private func renderCommand() {
+        guard inCommandMode, let slash else { return }
+        var lines: [NSAttributedString] = []
+        var selected: Int?
+        let base: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize + 1)]
+        let bold: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize + 1, weight: .semibold)]
+        let dim: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize + 1), .foregroundColor: NSColor.secondaryLabelColor]
+        let warn: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize + 1), .foregroundColor: NSColor.systemOrange]
+        func line(_ parts: [(String, [NSAttributedString.Key: Any])]) -> NSAttributedString {
+            let s = NSMutableAttributedString()
+            for (text, attrs) in parts { s.append(NSAttributedString(string: text, attributes: attrs)) }
+            return s
+        }
+        let now = clock()
+        switch slash.state {
+        case .inactive:
+            break
+        case .commands(let options, let index, _):
+            lines = options.map { line([($0.label, bold), ("    " + $0.command.summary, dim)]) }
+            selected = options.isEmpty ? nil : index
+            hint.stringValue = "↑↓ choose · ⏎ or Tab to pick · Esc to cancel"
+        case .searching:
+            lines = [line([("Searching…", dim)])]
+            hint.stringValue = "Esc to cancel"
+        case .results(_, let events, let index, _):
+            let calendars = Set(events.map(\.destination.calendarName)).count
+            lines = events.map { e in
+                var parts: [(String, [NSAttributedString.Key: Any])] = [(e.title, base), ("    " + e.whenText(now: now), dim)]
+                if calendars > 1 || events.count == 1 { parts.append(("    " + e.destination.calendarName, dim)) }
+                return line(parts)
+            }
+            selected = events.isEmpty ? nil : index
+            hint.stringValue = "↑↓ choose · ⏎ to pick · Esc to cancel"
+        case .move(let event, _, let notes, let blocked):
+            let service = event.destination.provider == .google ? "Google" : "Apple Calendar"
+            lines = [line([(event.title, bold)]),
+                     line([(slash.oldToNew ?? "\(event.whenText(now: now))  →  type a new day or time", base)]),
+                     line([("Calendar   ", dim), ("\(service) · \(event.destination.calendarName)", base)])]
+            lines += notes.map { line([($0, warn)]) }
+            hint.stringValue = blocked == nil ? "⏎ to move · Esc to cancel" : "Esc to cancel"
+        case .delete(let event, let notes, let blocked):
+            lines = [line([(slash.confirmText ?? event.title, bold)])]
+            lines += notes.map { line([($0, warn)]) }
+            hint.stringValue = blocked == nil ? "⏎ to delete · Esc to cancel" : "Esc to cancel"
+        }
+        for (i, row) in commandRows.enumerated() {
+            row.isHidden = i >= lines.count
+            row.attributedStringValue = i < lines.count ? lines[i] : NSAttributedString()
+            row.layer?.backgroundColor = i == selected ? NSColor.controlAccentColor.withAlphaComponent(0.25).cgColor : nil
+        }
+        let note = slash.message ?? ""
+        commandMessage.stringValue = note
+        commandMessage.isHidden = note.isEmpty
+        let isProblem: Bool
+        switch slash.state {
+        case .move(_, _, _, _?), .delete(_, _, _?): isProblem = true
+        default: isProblem = note.hasPrefix("Couldn't") || note.hasPrefix("No command")
+        }
+        commandMessage.textColor = isProblem ? .systemRed : .secondaryLabelColor
+        fitKeepingTop()
     }
 
     // MARK: Layout
@@ -415,7 +583,7 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
             l.alignment = .right
             return l
         }
-        let grid = NSGridView(views: [
+        grid = NSGridView(views: [
             [label("Title"), titleField],
             [label("When"), whenField],
             [label("Location"), locationField],
@@ -434,7 +602,25 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         let footer = NSStackView(views: [message, info, NSView(), hint])
         footer.orientation = .horizontal
 
-        let stack = NSStackView(views: [query, divider, grid, footer])
+        commandStack.orientation = .vertical
+        commandStack.alignment = .leading
+        commandStack.spacing = 6
+        for row in commandRows {
+            row.font = .systemFont(ofSize: NSFont.systemFontSize + 1)
+            row.lineBreakMode = .byTruncatingTail
+            row.wantsLayer = true
+            row.layer?.cornerRadius = 5
+            commandStack.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: commandStack.widthAnchor).isActive = true
+        }
+        commandMessage.font = .systemFont(ofSize: NSFont.systemFontSize)
+        commandMessage.lineBreakMode = .byWordWrapping
+        commandMessage.maximumNumberOfLines = 2
+        commandStack.addArrangedSubview(commandMessage)
+        commandMessage.widthAnchor.constraint(equalTo: commandStack.widthAnchor).isActive = true
+        commandStack.isHidden = true
+
+        let stack = NSStackView(views: [query, divider, grid, commandStack, footer])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 12
@@ -450,6 +636,7 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
             query.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40),
             divider.widthAnchor.constraint(equalTo: query.widthAnchor),
             grid.widthAnchor.constraint(equalTo: query.widthAnchor),
+            commandStack.widthAnchor.constraint(equalTo: query.widthAnchor),
             footer.widthAnchor.constraint(equalTo: query.widthAnchor),
         ])
 
