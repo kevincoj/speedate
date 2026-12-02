@@ -251,6 +251,22 @@ final class SlashCommandTests: XCTestCase {
         XCTAssertFalse(try GoogleEventRequests.parse(Data(json.utf8), destination: classes).events[0].notYours)
     }
 
+    /// A calendar Google won't let Speedate read is named under the results, never skipped silently (owner, 2026-12-02).
+    @MainActor
+    func testUnreadableCalendarIsNamedUnderTheResults() async {
+        let mine = event("Studio review", date(10, 8, 10))
+        let session = SlashSession(now: { self.now }, calendar: cal) { _ in
+            throw SearchGaps(events: [mine], unreadable: ["speedtest-share-test-MAKE CHANGES"])
+        }
+        session.textChanged("/delete studio")
+        await session.waitForFetches()
+        guard case .results(.delete, let found, _, _) = session.state else { return XCTFail("\(session.state)") }
+        XCTAssertEqual(found, [mine])
+        XCTAssertEqual(session.message, "Can't search “speedtest-share-test-MAKE CHANGES”: Speedate's Google permission doesn't cover calendars shared to you.")
+        session.textChanged("/delete auto cad")
+        XCTAssertEqual(session.message, "No upcoming events match “auto cad”.\nCan't search “speedtest-share-test-MAKE CHANGES”: Speedate's Google permission doesn't cover calendars shared to you.")
+    }
+
     // MARK: Order: events that already started come after those that haven't
 
     func testStartedEventsComeAfterUpcomingOnes() {

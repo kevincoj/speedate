@@ -123,6 +123,32 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         ("breakfast", 9, false), ("brunch", 11, false), ("lunch", 12, false), ("dinner", 19, false), ("supper", 19, false),
     ]
     static let vague = Patterns.regex(#"\b(morning|afternoon|evening|breakfast|brunch|lunch|dinner|supper)\b"#)
+    /// A part of the day with an hour: "morning 9", "afternoon 3-5", "wed night 10" (word first), or "9 in the morning",
+    /// "10 at night" (hour first). The word decides am/pm (owner, 2026-12-02).
+    private static let partOfDayFirst = Patterns.regex(
+        #"\b(?:in\s+the\s+|this\s+)?(morning|afternoon|evening|night)\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?(?:\s*(?:-|–|—|to)\s*(\d{1,2})(?::(\d{2}))?)?\b(?![:/%]|\s*(?:a\.?m|p\.?m|[ap]\b|st\b|nd\b|rd\b|th\b|mins?\b|minutes?\b|hours?\b|hrs?\b|people\b|guests\b|of\b)|\s*(?:-|–|—|to\b)\s*\d)"#)
+    private static let partOfDayAfter = Patterns.regex(
+        #"(?<![\d/:.])\b(\d{1,2})(?::(\d{2}))?(?:\s*(?:-|–|—|to)\s*(\d{1,2})(?::(\d{2}))?)?\s+(?:in\s+the\s+(morning|afternoon|evening)|at\s+(night))\b"#)
+    /// An hour 1–12 (or a 24-hour one) in that part of the day; 24 = midnight at the end of the day. nil when it doesn't
+    /// fit the word ("night 2", "evening 2 of 3", "morning 12"), so it's left alone: morning 5–11 AM, afternoon noon–6 PM,
+    /// evening 5–11 PM, night 6 PM–midnight.
+    static func hour(_ h: Int, partOfDay word: String) -> Int? {
+        guard h <= 23 else { return nil }
+        let h24: Int
+        switch word {
+        case "morning": h24 = h
+        case "afternoon": h24 = h == 12 || h > 12 ? h : h + 12
+        default: h24 = h == 12 ? 24 : (h > 12 ? h : h + 12)  // evening, night
+        }
+        let fits: ClosedRange<Int>
+        switch word {
+        case "morning": fits = 5...11
+        case "afternoon": fits = 12...18
+        case "evening": fits = 17...23
+        default: fits = 18...24  // night
+        }
+        return fits.contains(h24) ? h24 : nil
+    }
 
     // MARK: Finding
 
@@ -259,6 +285,38 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
             }
         }
 
+        // A part of the day with an hour ("morning 9", "9 in the morning"): the word says am or pm.
+        func partOfDay(_ word: String, _ h1: Int?, _ mi1: Int?, _ h2: Int?, _ mi2: Int?, _ r: NSRange) {
+            guard let h1, let start = hour(h1, partOfDay: word), (mi1 ?? 0) < 60, (mi2 ?? 0) < 60 else { return }
+            var end: (Int, Int)?
+            if let h2 {
+                guard let e = hour(h2, partOfDay: word) else { return }
+                end = (e % 24, mi2 ?? 0)
+            }
+            add(TimeMatch(range: r, hour: start, minute: mi1 ?? 0, end: end, confidence: .confident, vague: false, removeFromTitle: true))
+        }
+        for m in partOfDayFirst.allMatches(in: text) where free(m.range) {
+            let word = text.substring(m.range(at: 1)).lowercased()
+            var r = m.range
+            if word == "night" {
+                // "game night 8": the title keeps "night"; "wed night 10": it goes, as part of the day.
+                let before = ns.substring(to: m.range.location)
+                let afterDay = days.contains { day in
+                    NSMaxRange(day.range) <= m.range.location
+                        && ns.substring(with: NSRange(location: NSMaxRange(day.range), length: m.range.location - NSMaxRange(day.range)))
+                            .range(of: #"^[\s,]*$"#, options: .regularExpression) != nil
+                }
+                if !afterDay && !before.isEmpty {
+                    r = NSRange(location: m.range(at: 2).location, length: NSMaxRange(m.range) - m.range(at: 2).location)
+                }
+            }
+            partOfDay(word, int(m, 2), int(m, 3), int(m, 4), int(m, 5), r)
+        }
+        for m in partOfDayAfter.allMatches(in: text) where free(m.range) {
+            let wordRange = m.range(at: 5).location != NSNotFound ? m.range(at: 5) : m.range(at: 6)
+            partOfDay(text.substring(wordRange).lowercased(), int(m, 1), int(m, 2), int(m, 3), int(m, 4), m.range)
+        }
+
         for m in timeRange.allMatches(in: text) where free(m.range) {
             guard let h1 = int(m, 1), let h2 = int(m, 4) else { continue }
             let m1 = int(m, 2) ?? 0, m2 = int(m, 5) ?? 0
@@ -345,6 +403,16 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
                 if let t = bareRange(h1, h2, numbers) { add(t) }
             } else if (1...12).contains(h1) {
                 add(TimeMatch(range: numbers, hour: TimeContext.hour(forBare: h1, in: text), minute: 0, end: nil, confidence: .guess, vague: false, removeFromTitle: true))
+            }
+        }
+
+        // "afternoon 3-5pm": a part-of-day word right before a time leaves the title with it (owner, 2026-12-02).
+        for i in found.indices {
+            let before = ns.substring(to: found[i].range.location)
+            if let r = before.range(of: #"(?i)\b(?:in\s+the\s+|this\s+)?(?:morning|afternoon|evening)\s+$"#, options: .regularExpression) {
+                let start = NSRange(r, in: before).location
+                found[i].range = NSRange(location: start, length: NSMaxRange(found[i].range) - start)
+                used.append(found[i].range)
             }
         }
 

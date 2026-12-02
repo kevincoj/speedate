@@ -79,15 +79,17 @@ final class GoogleCalendarClient {
         try Self.check(listStatus, listData, doing: "list your calendars")
         let calendars = try GoogleEventRequests.editableCalendars(listData)
         var events: [CalendarEvent] = []
+        var unreadable: [String] = []
         for c in calendars {
             let destination = Destination(provider: .google, calendarID: c.id, calendarName: c.name)
             var token: String?
             repeat {
                 let (data, status) = try await request("GET", url(GoogleEventRequests.list(calendarID: c.id, range: range, pageToken: token)))
-                // Speedate's Google permission covers "calendars you own": if Google won't let it read one shared
-                // with you, that calendar is left out rather than failing the whole search. Your own still fail loudly.
+                // Speedate's Google permission covers "calendars you own": Google answers 403/404 for one shared with
+                // you. The rest of the search still works, and the popup names that calendar under the results.
                 if !c.isMine && (status == 403 || status == 404) {
-                    log.info("/move search left out a shared calendar Google wouldn't read (HTTP \(status))")
+                    log.info("/move search couldn't read a shared calendar (HTTP \(status))")
+                    unreadable.append(c.name)
                     break
                 }
                 try Self.check(status, data, doing: "search “\(c.name)”")
@@ -96,6 +98,7 @@ final class GoogleCalendarClient {
                 token = page.nextPageToken
             } while token != nil
         }
+        if !unreadable.isEmpty { throw SearchGaps(events: events, unreadable: unreadable) }
         return events
     }
 
