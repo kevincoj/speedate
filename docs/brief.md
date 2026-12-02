@@ -121,7 +121,10 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 - Slow reads (owner, 2026-12-02): if the text isn't read within 250 ms of the drag ending, the popup appears at once saying "Reading…" (nothing to edit yet) and fills in when done; a list or "No text found" replaces it instead. Esc or a click elsewhere while it reads cancels, and nothing appears afterwards.
 - Commit email (owner, 2026-12-02): this repo commits with the GitHub no-reply address (set for this project only). The whole history was rewritten to it; force-pushed with the owner's OK; the old history is kept locally in the branch backup/before-email-rewrite until the owner says to delete it.
 
+- Table rows (2026-12-02, found while preparing the demo): a row that names itself in its first cell, with only the date, time and place in the other cells ("Midterm 1 | Fri Oct 9 | 9:00–9:50 AM | Pine Hall 120"), takes that cell as its title, even under a bigger heading ("Exams and deadlines"), which stays context. A table with another text column ("Week 9 | Tue Nov 24 | Midterm 2 | MS 6229") keeps the usual rules.
+
 ## Known limits
+- Capture: a paragraph with "Mon/Wed/Fri" ("Lectures meet Mon/Wed/Fri") is read as dates, so dragging over a whole syllabus page (not just its table) adds stray events.
 - "Reading…": after Esc on it, ⇧⌘E does nothing until the cancelled read has finished (usually well under a second). ⇧⌘D while it reads switches to quick-add and the capture is dropped. Whether keys typed while it says "Reading…" are ignored, and the real Esc key, are checked by hand only (the self-check closes it directly).
 - Speed: a large, dense capture (a whole course page) still takes ~465 ms on the first read after a pause, and ~285 ms even when warm: over the 300 ms target. A very quick drag (under ~0.3 s) gives the warm-up less time. Smaller captures are ~110–240 ms.
 - Checklist: a title starting with the start of a date word ("M…", "Th…") shows its first letters ~150 ms late while you type.

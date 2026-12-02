@@ -648,3 +648,19 @@ events: 2
 past: 2
 event 1: No Class | all-day Wed Nov 12 2025 | -
 event 2: Discussion | all-day Thu Nov 13 2025 | -
+
+=== Demo scene 1: the "Exams and deadlines" table dragged over on a syllabus page (demo 2026-12-02)
+now: Tue Oct 6 2026 6:00 PM
+text:
+[20] Exams and deadlines
+Midterm 1 | Fri Oct 9 | 9:00–9:50 AM | Pine Hall 120
+Midterm 2 | Fri Nov 6 | 9:00–9:50 AM | Pine Hall 120
+Project | Due Fri Dec 4, 11:59 PM
+Final exam | Mon Dec 14 | 3:00 PM–6:00 PM | Pine Hall 120
+expect:
+events: 4
+past: 0
+event 1: Midterm 1 | Fri Oct 9 9:00 AM–9:50 AM | Pine Hall 120
+event 2: Midterm 2 | Fri Nov 6 9:00 AM–9:50 AM | Pine Hall 120
+event 3: Project | deadline Fri Dec 4 ending 11:59 PM | -
+event 4: Final exam | Mon Dec 14 3:00 PM–6:00 PM | Pine Hall 120
