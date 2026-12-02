@@ -366,6 +366,65 @@ final class ChecklistRowEditTests: XCTestCase {
         XCTAssertFalse(c.closesOnClickAway, "changes: clicking away keeps it open")
     }
 
+    func testTabAndShiftTabMoveBetweenRows() {
+        var c = list()
+        XCTAssertEqual(c.cursor, 2)
+        _ = c.handle(.backTab)
+        XCTAssertEqual(c.cursor, 1, "⇧Tab moves up, like ↑")
+        _ = c.handle(.backTab)
+        _ = c.handle(.backTab)
+        XCTAssertEqual(c.cursor, 0, "stops at the top")
+        _ = c.handle(.tab)
+        XCTAssertEqual(c.cursor, 1, "Tab moves down, like ↓")
+        XCTAssertNil(c.editing)
+    }
+
+    func testTabInTheBoxSavesAndOpensTheNextRow() {
+        var c = list()
+        type("fri", on: 0, &c)
+        XCTAssertEqual(c.handle(.tab), .none, "Tab never adds")
+        XCTAssertEqual(c.rows[0].draft.start, date(4, 12, 11), "the edit is kept")
+        XCTAssertEqual(c.editing, 1, "the next row's box opens right away")
+        XCTAssertEqual(c.cursor, 1)
+        XCTAssertEqual(c.editText, "", "the new box starts empty: typing a date changes only the date")
+        type("thu", on: 1, &c)
+        XCTAssertEqual(c.rows[1].draft.start, date(3, 12, 11))
+        _ = c.handle(.escape)
+        XCTAssertEqual(c.rows[1].draft.start, list().rows[1].draft.start, "Esc undoes only this row's edit")
+        XCTAssertEqual(c.rows[0].draft.start, date(4, 12, 11), "the row before keeps its edit")
+        XCTAssertNil(c.editing)
+    }
+
+    func testShiftTabInTheBoxSavesAndOpensThePreviousRow() {
+        var c = list()
+        type("3pm", on: 2, &c)
+        _ = c.handle(.backTab)
+        XCTAssertEqual(c.rows[2].draft.start, date(14, 12, 15))
+        XCTAssertEqual(c.editing, 1)
+        _ = c.handle(.backTab)
+        XCTAssertEqual(c.editing, 0)
+        _ = c.handle(.backTab)
+        XCTAssertNil(c.editing, "on the first row, ⇧Tab saves and closes the box")
+        XCTAssertEqual(c.cursor, 0)
+    }
+
+    func testTabOnTheLastRowSavesAndCloses() {
+        var c = list()
+        type("3pm", on: 2, &c)
+        _ = c.handle(.tab)
+        XCTAssertNil(c.editing)
+        XCTAssertEqual(c.cursor, 2)
+        XCTAssertEqual(c.rows[2].draft.start, date(14, 12, 15))
+    }
+
+    func testEnterSavesAndStays() {
+        var c = list()
+        type("3pm", on: 1, &c)
+        _ = c.handle(.enter)
+        XCTAssertNil(c.editing)
+        XCTAssertEqual(c.cursor, 1)
+    }
+
     func testCourseCodeAloneIsATitle() {
         // A 3-digit room only counts after "in"/"at" (the quick-add rule), so a course code stays a title.
         var c = list()

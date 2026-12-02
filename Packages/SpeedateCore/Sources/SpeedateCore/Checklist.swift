@@ -3,12 +3,12 @@ import Foundation
 /// The checklist shown when a capture finds 2 or more events: what's ticked, where the cursor is, row editing,
 /// and what each key does. No UI here, so every key can be checked by the tests.
 ///
-/// Keys (outside editing): ↑/↓ move · Space ticks · Enter adds the ticked ones · ⌘Enter adds all (not the
+/// Keys (outside editing): ↑/↓ or Tab/⇧Tab move · Space ticks · Enter adds the ticked ones · ⌘Enter adds all (not the
 /// already-added ones unless ticked by hand) · ⌘A ticks all (not already-added ones), or unticks all if they're all
 /// ticked · ⌘E opens the row in the full popup · Esc cancels (with changes: the first Esc only warns) ·
 /// typing starts editing the row: what's typed is read like quick-add and changes only what it names.
-/// While editing: Space types a space · Enter or Tab finishes (never adds) · Esc undoes that edit ·
-/// ↑/↓ or ⌘E finish, then move or open.
+/// While editing: Space types a space · Enter finishes and stays (never adds) · Esc undoes that edit ·
+/// ↑/↓ or ⌘E finish, then move or open · Tab / ⇧Tab save and open the next / previous row's box.
 public struct Checklist: Equatable {
     public struct Row: Equatable, Sendable {
         public var draft: EventDraft
@@ -26,7 +26,7 @@ public struct Checklist: Equatable {
     }
 
     public enum Key: Equatable, Sendable {
-        case up, down, space, enter, commandEnter, tab, escape, commandE, commandA
+        case up, down, space, enter, commandEnter, tab, backTab, escape, commandE, commandA
         /// A typed character (not a space).
         case character(String)
     }
@@ -111,8 +111,18 @@ public struct Checklist: Equatable {
                 setEditingText(editText + " ")
             case .character(let c):
                 setEditingText(editText + c)
-            case .enter, .tab, .commandEnter:
+            case .enter, .commandEnter:
                 finishEditing()  // finishing an edit never adds anything
+            case .tab, .backTab:
+                // Saves this edit and opens the next (⇧Tab: previous) row's box, empty; at the end it just closes.
+                finishEditing()
+                let next = row + (key == .tab ? 1 : -1)
+                if rows.indices.contains(next) {
+                    cursor = next
+                    editing = next
+                    rowBeforeEditing = rows[next]
+                    editText = ""
+                }
             case .escape:
                 if let before = rowBeforeEditing { rows[row] = before }
                 finishEditing()
@@ -146,7 +156,8 @@ public struct Checklist: Equatable {
             } else {
                 for i in tickable { rows[i].ticked = true }
             }
-        case .tab: break
+        case .tab: move(1)
+        case .backTab: move(-1)
         case .escape:
             if hasEdits && !escapeArmed {
                 escapeArmed = true

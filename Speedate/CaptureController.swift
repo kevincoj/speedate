@@ -57,6 +57,7 @@ final class CaptureController {
 
     func start() {
         guard !capturing else { return }
+        if checklist?.holdForNewCapture() == true { return }  // a list with changes is waiting: bring it back first
         guard CGPreflightScreenCaptureAccess() else {
             log.info("Capture: permission NO at start")
             CGRequestScreenCaptureAccess()  // asks the first time; afterwards it's in System Settings
