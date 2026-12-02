@@ -123,6 +123,9 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 
 - Table rows (2026-12-02, found while preparing the demo): a row that names itself in its first cell, with only the date, time and place in the other cells ("Midterm 1 | Fri Oct 23 | 11:00–11:50 AM | Pine Hall 120"), takes that cell as its title, even under a bigger heading ("Exams and deadlines"), which stays context. A table with another text column ("Week 9 | Tue Nov 24 | Midterm 2 | MS 6229") keeps the usual rules.
 
+- Recently added (2026-12-02): the menu lists the last 5 events Speedate saved, newest first; click opens the event (Google: its page in the browser; Apple: Calendar). Kept in memory only, so it starts empty after a restart: the on-disk "already added" history holds only scrambled fingerprints, so nothing new is stored and the privacy policy stays as is. Calendar names show only when the listed events are in more than one calendar. Undo removes an event; events still waiting aren't listed.
+- README demo (2026-12-02): recorded by the app itself (`scripts/record-demo.sh`, hidden `--demo` flag) with real parsing and saving and "now" fixed at Tue Oct 6 2026, 6 PM. It draws its own 800×500 stage (shown 1.6× bigger, so text reads at half size), records at 2× and shrinks to 1280×800. It saves to a throwaway "Speedate Demo" calendar (On My Mac if there is one; this Mac has none, so iCloud, with the owner's OK) and deletes it afterwards; a calendar by that name with other events is never touched. Each scene is checked, and the run fails rather than hiding a difference.
+
 ## Known limits
 - Capture: a paragraph with "Mon/Wed/Fri" ("Lectures meet Mon/Wed/Fri") is read as dates, so dragging over a whole syllabus page (not just its table) adds stray events.
 - "Reading…": after Esc on it, ⇧⌘E does nothing until the cancelled read has finished (usually well under a second). ⇧⌘D while it reads switches to quick-add and the capture is dropped. Whether keys typed while it says "Reading…" are ignored, and the real Esc key, are checked by hand only (the self-check closes it directly).
@@ -165,11 +168,10 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 - Dates with no year assume the next time that date comes around, unless it passed within the last 3 months (then it stays this year, flagged as a guess).
 
 ## Where we left off
-2026-12-01 (session 3, after milestone 3):
-- Milestone 3 (screen capture) is done. Milestone 4 has started: the owner's first real course page (6 "Due Date:" items, all the same date) now gives 6 deadline rows titled from the line above. It's in tests/private-fixtures as canvas-survey-list (cropped to the list; the full screenshot with Speedate's popup in it is in evidence/captures).
-- New rules: codes like "DIS 1A" aren't times (strict on screen; typed "dinner 7p" is still 7 PM), field labels aren't titles, a repeating title + date pattern is one event per item, and "(Open)"/"26F" are dropped from titles.
-- All checks pass: unit tests, 114 phrases, 52 capture cases, both private screenshots, app self-check.
-- Also since: list notes trimmed only for real lists (with heading/subject), vague titles use the heading or subject, day-month dates ("Thu 12-Nov"), and milestone 5 (slash commands) planned in the milestones.
-- 2026-12-02: class-schedule screenshot added as a private test (passes). Then: ⇧⌘E with a row open in the full popup brings the list back; bubble keys ⌘Z/⌘R/⌘E; no flicker for partial date words on rows; reader warmed on ⇧⌘E (first reads after a pause ~2–3× faster); README written; git history checked for credentials (clean). Pushed. Then: failed-bubble keys stop after 10 s; "Reading…" popup for slow reads; commit email moved to the GitHub no-reply address; history rewritten and force-pushed with the owner's OK (2026-12-02).
-- Next: more real wide screenshots (syllabus table, flyer, email, group chat) into tests/private-fixtures, tune the rules; decide whether large captures over 300 ms need work (e.g. reading only the dragged area at lower resolution).
-- Open/fragile: titles ending in Hall/Center/Gym typed on a row are read as places; click-away and ⇧⌘E behaviour only checked by imitation.
+2026-12-02 (session 4):
+- Milestone 4 continues. New: "Recently added" in the menu (last 5 saves, click to open). The README demo can be re-recorded with one command (`scripts/record-demo.sh`, ~25 s, hands off): scene 1 syllabus → checklist → "Added 4 events" → the real menu; scene 2 quick-add "dinner with sam tmr 7". Output in demo/ (git-ignored): 18.8 s MP4 1.8 MB, GIF 3.8 MB.
+- Waiting on the owner: approve the stills, then the GIF goes into the README (placeholder still there) and README gets a line about Recently added. Also to try by hand: clicking a recent Apple and a Google event opens it (Calendar's link format is undocumented).
+- Known: the small grey key hints under the checklist and quick-add popup can't be read at half size (they're the app's real size).
+- Earlier today: class-schedule fixture, bubble keys, reader warm-up, README, history check, "Reading…" popup, no-reply email and history rewrite (pushed).
+- Next: more real wide screenshots into tests/private-fixtures; whether large captures over 300 ms need work.
+- Open/fragile: titles ending in Hall/Center/Gym typed on a row are read as places; click-away and ⇧⌘E behaviour only checked by imitation; "Mon/Wed/Fri" in a paragraph read as dates.
