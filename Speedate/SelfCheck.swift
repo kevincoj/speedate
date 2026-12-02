@@ -57,7 +57,7 @@ enum SelfCheck {
         guard let content = bubble.panel.contentView,
               let title = content.allSubviews(of: NSTextField.self).first(where: { $0.stringValue.hasPrefix("Added") }),
               let detail = content.allSubviews(of: NSTextField.self).first(where: { $0.stringValue.hasPrefix("Tue") }),
-              let undo = content.allSubviews(of: NSButton.self).first(where: { $0.title == "Undo" })
+              let undo = content.allSubviews(of: NSButton.self).first(where: { $0.title.hasPrefix("Undo") })
         else { check(false, "Bubble shows title and Undo"); return }
         content.layoutSubtreeIfNeeded()
         func frame(_ v: NSView) -> NSRect { v.convert(v.bounds, to: content) }
@@ -66,13 +66,40 @@ enum SelfCheck {
         check(abs(t.midY - u.midY) <= 1, "Bubble: Undo is vertically centered with the title")
         check(u.minX >= max(t.maxX, d.maxX) - 0.5 && b.maxX - u.maxX <= 12, "Bubble: Undo sits at the right, beside the text")
         check(b.height <= 56, "Bubble: compact (two lines of text, tight padding)")
+        check(undo.title.contains("⌘Z"), "Bubble: Undo shows its key (“\(undo.title)”)")
+        check(bubble.activeKeys == ["⌘Z"], "Bubble: ⌘Z works while “Added” shows (\(bubble.activeKeys))")
+        bubble.hide()
+        check(bubble.activeKeys.isEmpty, "Bubble: once it's gone, ⌘Z is left alone for other apps")
+
+        // The keys run the same action as the buttons, and the bubble goes away.
+        var pressed: [String] = []
+        bubble.show(.success, "Added “Test”", detail: nil, actions: [.init("Undo") { pressed.append("Undo") }], autoHide: 0.3)
+        bubble.pressKey("⌘Z")
+        check(pressed == ["Undo"] && !bubble.panel.isVisible && bubble.activeKeys.isEmpty, "Bubble: ⌘Z = Undo, and the bubble closes")
+        bubble.show(.success, "Added “Test”", detail: nil, actions: [.init("Undo") {}], autoHide: 0.3)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        check(!bubble.panel.isVisible && bubble.activeKeys.isEmpty, "Bubble: when it fades by itself, ⌘Z is released too")
+        bubble.show(.failure, "Couldn't add “Test”", detail: "x", actions: [.init("Retry") { pressed.append("Retry") }, .init("Edit") { pressed.append("Edit") }])
+        check(bubble.activeKeys == ["⌘R", "⌘E"], "Bubble: a failed one has ⌘R = Retry and ⌘E = Edit (\(bubble.activeKeys))")
+        bubble.pressKey("⌘E")
+        check(pressed == ["Undo", "Edit"], "Bubble: ⌘E = Edit")
+        bubble.show(.failure, "Couldn't add “Test”", detail: "x", actions: [.init("Retry") { pressed.append("Retry") }, .init("Edit") {}])
+        bubble.pressKey("⌘R")
+        check(pressed == ["Undo", "Edit", "Retry"], "Bubble: ⌘R = Retry")
+        bubble.show(.failure, "Couldn't add “Test”", detail: "x", actions: [.init("Retry") {}, .init("Edit") {}])
+        bubble.speedateWindowInFront = { true }
+        bubble.refreshKeys()
+        check(bubble.activeKeys.isEmpty, "Bubble: while Speedate's own popup or list is in front, its keys (⌘E full edit, ⌘Z) stay theirs")
+        bubble.speedateWindowInFront = { false }
+        bubble.refreshKeys()
+        check(bubble.activeKeys == ["⌘R", "⌘E"], "Bubble: …and come back when it's gone")
         bubble.hide()
 
         bubble.show(.failure, "Couldn't add “Test”", detail: "No internet connection.", actions: [.init("Retry") {}, .init("Edit") {}, .init("Discard") {}])
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         if let c = bubble.panel.contentView,
            let ft = c.allSubviews(of: NSTextField.self).first(where: { $0.stringValue.hasPrefix("Couldn't") }),
-           let retry = c.allSubviews(of: NSButton.self).first(where: { $0.title == "Retry" }) {
+           let retry = c.allSubviews(of: NSButton.self).first(where: { $0.title.hasPrefix("Retry") }) {
             c.layoutSubtreeIfNeeded()
             check(abs(ft.convert(ft.bounds, to: c).minX - retry.convert(retry.bounds, to: c).minX) <= 6,
                   "Bubble: Retry · Edit · Discard line up under the text")

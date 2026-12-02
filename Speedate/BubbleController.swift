@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 
 /// A small message under the menu bar icon: "Added ✓ · Undo" (fades) or "Couldn't add · Retry · Edit" (stays).
 /// It never takes keyboard focus away from what you're doing.
@@ -40,6 +41,60 @@ final class BubbleController {
     var actionTitles: [String] { actions.map(\.title) }
     func press(_ title: String) { actions.first { $0.title == title }?.handler() }
 
+    // MARK: Keys
+    // While the bubble shows: ⌘Z = Undo, ⌘R = Retry, ⌘E = Edit. They're system-wide shortcuts (the bubble never takes
+    // focus), switched on only while it's visible, and paused while one of Speedate's own windows is in front
+    // (the list uses ⌘E for its full edit, and the popup's text boxes use ⌘Z).
+    private static let keys: [(action: String, label: String, keyCode: Int)] = [
+        ("Undo", "⌘Z", kVK_ANSI_Z), ("Retry", "⌘R", kVK_ANSI_R), ("Edit", "⌘E", kVK_ANSI_E),
+    ]
+    private var hotKeys: [(label: String, key: HotKey)] = []
+    private var keyWatch: [NSObjectProtocol] = []
+    /// True while one of Speedate's own windows (popup, list, Settings) has the keyboard.
+    var speedateWindowInFront: () -> Bool = {
+        guard let key = NSApp.keyWindow else { return false }
+        return key.isVisible
+    }
+    /// The bubble's keys that work right now, e.g. ["⌘R", "⌘E"] (self-check).
+    var activeKeys: [String] { hotKeys.map(\.label) }
+    /// Self-check: as if that key were pressed (the same path the shortcut takes).
+    func pressKey(_ label: String) {
+        guard let entry = Self.keys.first(where: { $0.label == label }), activeKeys.contains(label) else { return }
+        run(entry.action)
+    }
+
+    private func run(_ title: String) {
+        guard let action = actions.first(where: { $0.title == title }) else { return }
+        hide()
+        action.handler()
+    }
+
+    /// Switches the keys on or off to match: bubble visible, no Speedate window in front.
+    func refreshKeys() {
+        let wanted = panel.isVisible && !speedateWindowInFront()
+            ? Self.keys.filter { k in actions.contains { $0.title == k.action } } : []
+        guard wanted.map(\.label) != activeKeys else { return }
+        hotKeys = wanted.compactMap { k in
+            HotKey(keyCode: UInt32(k.keyCode), modifiers: UInt32(cmdKey)) { [weak self] in
+                Task { @MainActor in self?.run(k.action) }
+            }.map { (k.label, $0) }
+        }
+    }
+
+    private func watchKeyWindows() {
+        guard keyWatch.isEmpty else { return }
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            keyWatch.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                // After the change settles (a closing window resigns before the key window is updated).
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.refreshKeys() } }
+            })
+        }
+    }
+
+    private static func buttonTitle(_ action: String) -> String {
+        keys.first { $0.action == action }.map { "\(action)  \($0.label)" } ?? action
+    }
+
     func show(_ style: Style, _ title: String, detail: String?, actions: [Action], autoHide: TimeInterval? = nil) {
         hideWork?.cancel()
         self.actions = actions
@@ -73,7 +128,7 @@ final class BubbleController {
         textStack.spacing = 2
 
         let buttons = actions.enumerated().map { i, a -> NSButton in
-            let b = NSButton(title: a.title, target: self, action: #selector(tapped(_:)))
+            let b = NSButton(title: Self.buttonTitle(a.title), target: self, action: #selector(tapped(_:)))
             b.tag = i
             b.bezelStyle = .rounded
             b.controlSize = .small
@@ -138,6 +193,8 @@ final class BubbleController {
         x = min(max(x, screen.minX + 8), screen.maxX - size.width - 8)
         panel.setFrameOrigin(NSPoint(x: x, y: icon_.minY - size.height - 6))
         panel.orderFrontRegardless()
+        watchKeyWindows()
+        refreshKeys()
 
         if let autoHide {
             let work = DispatchWorkItem { [weak self] in self?.hide() }
@@ -149,13 +206,12 @@ final class BubbleController {
     func hide() {
         hideWork?.cancel()
         panel.orderOut(nil)
+        refreshKeys()
     }
 
     @objc private func tapped(_ sender: NSButton) {
         guard actions.indices.contains(sender.tag) else { return }
-        let action = actions[sender.tag]
-        hide()
-        action.handler()
+        run(actions[sender.tag].title)
     }
 
     @objc private func closeTapped() { hide() }
