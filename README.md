@@ -4,8 +4,9 @@ A Mac menu bar app that turns a date you see on screen into a calendar event in 
 
 Press a hotkey, drag a box around anything with a date in it (an email, a course page, a flyer, a group chat), check what Speedate found, press Enter. It's in your calendar. A second hotkey opens a quick-add box for typing an event in plain words.
 
-<!-- Demo GIF: replace this line with ![Speedate demo](docs/demo.gif) — capture → popup → Enter → "Added ✓" -->
-> *Demo GIF coming soon.*
+![Speedate demo: a syllabus table captured into four calendar events, then a quick-add typed in plain words](docs/demo.gif)
+
+*The real app with scripted input, recorded by `scripts/record-demo.sh`.*
 
 ## What it does
 
@@ -15,6 +16,7 @@ Press a hotkey, drag a box around anything with a date in it (an email, a course
 - **Quick-add (⇧⌘D):** type `math 33a office hours thurs 3-4pm ms 6229` and press Enter.
 - **Deadlines vs. events:** "due Fri 11:59pm" becomes a short deadline entry ending at that time, not a one-hour meeting.
 - **Reads dates the way people write them:** "tmr 7p", "next Tuesday 2–3pm", "Thu 12-Nov", "Dec 6 from 12–3pm", "Due Date: Saturday, December 5, 2026 8:00 AM". Relative dates in a chat or email count from when the message was written ("Yesterday 9:41 PM … dinner tmr?"), not from when you capture it.
+- **Recently added:** the menu bar menu lists the last 5 events Speedate added; click one to open it in your calendar.
 - **Nothing is added without your confirmation.** After saving, a small bubble says "Added ✓" (⌘Z to undo), or "Couldn't add" (⌘R to retry, ⌘E to edit). Events that can't be sent yet wait on disk and go out when the connection is back.
 
 Both hotkeys can be changed in Settings.
