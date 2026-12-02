@@ -26,9 +26,10 @@ Both hotkeys can be changed in Settings.
 | Enter | Add (in the checklist: the ticked rows) |
 | ⌘Enter | Checklist: add all |
 | Space · ↑ ↓ · Tab | Checklist: tick, move between rows |
+| ⌘A | Checklist: tick all / untick all |
 | ⌘E | Checklist: open a row in the full popup |
 | Esc | Cancel |
-| ⌘Z · ⌘R · ⌘E | While a bubble shows: Undo · Retry · Edit |
+| ⌘Z · ⌘R · ⌘E | While a bubble shows: Undo (on "Added ✓") · Retry · Edit |
 
 ## How it works
 
@@ -68,5 +69,5 @@ Checks: `scripts/check.sh` runs the unit tests, the phrase table, the capture ta
 - The rules are tuned on real screenshots but are still rules: an unusual layout can give a wrong title or miss a date. Guesses are shown as guesses, and the full text is kept in the notes.
 - A first capture several seconds after the last one can take up to ~200 ms longer than the next one, while the system's text reader wakes up. Very large captures (a whole page of text) can exceed the 300 ms target.
 - Google sign-in uses an unverified app in "production" mode: Google shows an "unverified app" warning (Advanced › Go to Speedate), and it's limited to 100 users.
-- ⇧⌘D and ⇧⌘E are global shortcuts, so they take over those keys in other apps (change them in Settings). While a "Couldn't add" bubble is showing, ⌘R and ⌘E belong to it.
+- ⇧⌘D and ⇧⌘E are global shortcuts, so they take over those keys in other apps (change them in Settings). While a failure bubble is showing (it stays until closed), ⌘R and ⌘E belong to it in every app.
 - Not signed or notarized for distribution: build it yourself.

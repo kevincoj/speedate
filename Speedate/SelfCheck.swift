@@ -52,7 +52,7 @@ enum SelfCheck {
     /// The bubble: Undo on the title's line at the right, centered on the title; several actions line up under the text.
     private static func checkBubble(_ check: (Bool, String) -> Void) {
         let bubble = BubbleController()
-        bubble.show(.success, "Added “Test speedate”", detail: "Tue Dec 1, 3:00 PM", actions: [.init("Undo") {}])
+        bubble.show(.success, "Added “Test speedate”", detail: "Tue Dec 1, 3:00 PM", actions: [.init("Undo") {}], autoHide: 4)
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         guard let content = bubble.panel.contentView,
               let title = content.allSubviews(of: NSTextField.self).first(where: { $0.stringValue.hasPrefix("Added") }),
@@ -86,6 +86,11 @@ enum SelfCheck {
         bubble.show(.failure, "Couldn't add “Test”", detail: "x", actions: [.init("Retry") { pressed.append("Retry") }, .init("Edit") {}])
         bubble.pressKey("⌘R")
         check(pressed == ["Undo", "Edit", "Retry"], "Bubble: ⌘R = Retry")
+        // A partly-failed list stays on screen: ⌘Z mustn't be held there (only on "Added ✓", which fades in 4 s).
+        bubble.show(.failure, "Added 2 of 3 · 1 waiting", detail: "x", actions: [.init("Undo") {}, .init("Retry") {}, .init("Edit") {}])
+        let undoButton = bubble.panel.contentView?.allSubviews(of: NSButton.self).first { $0.title.hasPrefix("Undo") }
+        check(bubble.activeKeys == ["⌘R", "⌘E"] && undoButton?.title == "Undo",
+              "Bubble: a bubble that stays (e.g. “Added 2 of 3”) doesn't take ⌘Z (\(bubble.activeKeys), “\(undoButton?.title ?? "-")”)")
         bubble.show(.failure, "Couldn't add “Test”", detail: "x", actions: [.init("Retry") {}, .init("Edit") {}])
         bubble.speedateWindowInFront = { true }
         bubble.refreshKeys()

@@ -71,8 +71,7 @@ final class BubbleController {
 
     /// Switches the keys on or off to match: bubble visible, no Speedate window in front.
     func refreshKeys() {
-        let wanted = panel.isVisible && !speedateWindowInFront()
-            ? Self.keys.filter { k in actions.contains { $0.title == k.action } } : []
+        let wanted = panel.isVisible && !speedateWindowInFront() ? keysForActions : []
         guard wanted.map(\.label) != activeKeys else { return }
         hotKeys = wanted.compactMap { k in
             HotKey(keyCode: UInt32(k.keyCode), modifiers: UInt32(cmdKey)) { [weak self] in
@@ -91,13 +90,21 @@ final class BubbleController {
         }
     }
 
-    private static func buttonTitle(_ action: String) -> String {
-        keys.first { $0.action == action }.map { "\(action)  \($0.label)" } ?? action
+    /// ⌘Z only on a bubble that fades by itself ("Added ✓", 4 s): one that stays (e.g. "Added 2 of 3 · 1 waiting")
+    /// would otherwise hold ⌘Z in every app until it's closed.
+    private var fades = false
+    private var keysForActions: [(action: String, label: String, keyCode: Int)] {
+        Self.keys.filter { k in (k.action != "Undo" || fades) && actions.contains { $0.title == k.action } }
+    }
+
+    private func buttonTitle(_ action: String) -> String {
+        keysForActions.first { $0.action == action }.map { "\(action)  \($0.label)" } ?? action
     }
 
     func show(_ style: Style, _ title: String, detail: String?, actions: [Action], autoHide: TimeInterval? = nil) {
         hideWork?.cancel()
         self.actions = actions
+        fades = autoHide != nil
         shownTitle = title
         shownDetail = detail ?? ""
 
@@ -128,7 +135,7 @@ final class BubbleController {
         textStack.spacing = 2
 
         let buttons = actions.enumerated().map { i, a -> NSButton in
-            let b = NSButton(title: Self.buttonTitle(a.title), target: self, action: #selector(tapped(_:)))
+            let b = NSButton(title: self.buttonTitle(a.title), target: self, action: #selector(tapped(_:)))
             b.tag = i
             b.bezelStyle = .rounded
             b.controlSize = .small
