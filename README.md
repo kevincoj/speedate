@@ -49,20 +49,25 @@ Native Swift (AppKit + SwiftUI for Settings), macOS 14 or later, menu bar only.
 - Google sign-in is stored only in the macOS Keychain. Speedate has no accounts or servers of its own.
 - On disk (in `~/Library/Application Support/Speedate`): events waiting to be sent, and fingerprints of events already added (so the checklist can say "already added"). These are hashes, not titles.
 
-## Build it
+## Building it yourself
 
-Requirements: macOS 14 or later and a recent Xcode (developed with Xcode 27).
+You need macOS 14 or later and Xcode 27 (what it is developed and tested with; older versions are untested). There's no installer: you build and run it from source.
 
-1. Open `Speedate.xcodeproj`, select the Speedate target › Signing & Capabilities and choose your own team (a free Personal Team works). If you change the bundle ID, change it in `Config/Signing.xcconfig`.
-2. For Google Calendar: create an OAuth client of type "Desktop app" in Google Cloud Console, enable the Google Calendar API, copy `Config/google-oauth-template.plist` to `Speedate/GoogleOAuth.plist` and fill in your client ID and secret. That file is git-ignored; never commit it. Apple Calendar works without this step.
-3. Build and run (⌘R), or from the terminal:
+1. **Clone and open** `Speedate.xcodeproj`. Select the Speedate target › Signing & Capabilities and choose your own team (a free Personal Team works). If you change the bundle ID, change it in `Config/Signing.xcconfig` too. Keep the team and bundle ID the same between builds, or macOS asks for its permissions again.
+2. **Apple Calendar only? Skip to step 4.** Without a Google client, Speedate saves through Apple Calendar (any account added to the Calendar app) and Settings just won't offer Google.
+3. **Google Calendar (optional): set up your own OAuth client.** Speedate doesn't ship one.
+   1. In [Google Cloud Console](https://console.cloud.google.com/), create a project and enable the **Google Calendar API**.
+   2. Under **Google Auth Platform**, set up the consent screen (External). Add the scopes `https://www.googleapis.com/auth/calendar.calendarlist.readonly` and `https://www.googleapis.com/auth/calendar.events.owned`. While the app is in "Testing", add your Google account as a test user (testing sign-ins expire after 7 days; "In production" without verification shows an "unverified app" warning instead).
+   3. Create an OAuth client of type **Desktop app**.
+   4. Copy `Config/google-oauth-template.plist` to `Speedate/GoogleOAuth.plist` and fill in the client ID and secret. **`Speedate/GoogleOAuth.plist` is git-ignored: never commit it.** `scripts/check-secrets.sh` checks tracked files and history for Google credentials; install it as a pre-push hook with `ln -s ../../scripts/check-secrets.sh .git/hooks/pre-push`.
+4. **Build and run** (⌘R), or from the terminal:
    ```sh
    xcodebuild -project Speedate.xcodeproj -scheme Speedate -derivedDataPath build/DerivedData build
    open build/DerivedData/Build/Products/Debug/Speedate.app
    ```
-4. The first capture asks for Screen Recording permission, and the first Apple Calendar save asks for Calendar access.
+   Speedate lives in the menu bar (no Dock icon). The first capture asks for Screen Recording permission, and the first Apple Calendar save asks for Calendar access.
 
-Checks: `scripts/check.sh` runs the unit tests, the phrase table, the capture table (stand-in screenshots read with real text recognition) and the app's self-check. `scripts/check-secrets.sh` can run as a pre-push hook to refuse pushes that contain credentials.
+**Checks:** `scripts/check.sh` runs the unit tests, the phrase table, the capture table (stand-in screenshots read with real text recognition) and the app's self-check. **Demo:** `scripts/record-demo.sh` re-records the GIF above with the real app (it makes and then removes a throwaway "Speedate Demo" calendar).
 
 ## Known limits
 
