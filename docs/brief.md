@@ -114,7 +114,10 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 
 - Bubble keys (owner, 2026-12-02): while a bubble shows, ⌘Z = Undo on "Added ✓", ⌘R = Retry and ⌘E = Edit on a failed one; the keys are written on its buttons. They're active only while the bubble is visible, and pause while a Speedate window (popup, list, Settings) is in front so its own ⌘E / ⌘Z keep working.
 
+- Typing on a row (owner, 2026-12-02): a last word that's only the start of a date/time word ("f", "th", "tomo", "M") waits instead of flashing in as the title; it's read when it becomes a whole word, after a 150 ms pause, or on Enter/Tab/arrows. Other words and numbers show at once.
+
 ## Known limits
+- Checklist: a title starting with the start of a date word ("M…", "Th…") shows its first letters ~150 ms late while you type.
 - Bubble keys: while a "Couldn't add" bubble stays on screen, ⌘R and ⌘E belong to it in every app (e.g. ⌘R won't reload a browser page) until it's closed or used. "Added ✓" holds ⌘Z only for its 4 seconds. While Speedate's own popup, list or Settings is in front, the bubble's keys pause.
 - Capture: which lines count as "when it was written" is a set of rules (Today/Yesterday + time, a weekday with an exact-minute time like "Mon 3:12 PM", a past date alone on a line, "Sent:", "Posted …"). A chat time on a round quarter hour ("Mon 3:00 PM") is read as an event, not a timestamp. To tune in milestone 4 with real screenshots.
 - Capture: "largest line = title" uses text width per character; an all-caps line can look bigger than it is. A "Due Date:"-style line takes its title from the line above only when they're close together; with a big gap between them (their own paragraphs), the title isn't picked up. The full text is still in notes.
@@ -123,7 +126,7 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 - Capture: the fast text reader (comparison only, not used by the app) misreads the new course-list stand-ins; the accurate reader the app uses reads them all.
 - Checklist: the batch bubble appears once every event has had its first try, so a long list to Google can take a few seconds to report. Clicking into another app while a row is open with ⌘E closes the list too (like clicking away from the list), unless the list has changes.
 - Checklist: the "already added" fingerprints aren't salted: nobody can read titles from them, but someone with the file could confirm a guessed title and time.
-- Checklist: while typing a phrase, the row can flicker through in-between readings ("f" is briefly the title before "fri" becomes Friday); it settles when the phrase is complete. Without "in"/"at", a phrase is a place when it's a place name (up to 3 words ending in Hall, Center, Library, Ballroom, Building…, or a place word with a 3–4 digit room: "Boelter Lab 2444") or a building code with a 4-digit room ("ms 6229"). "Royce 190", "physics lab", "Lab 6", "study room" and course codes ("CS 161") are titles; type "in Royce 190".
+- Checklist: Without "in"/"at", a phrase is a place when it's a place name (up to 3 words ending in Hall, Center, Library, Ballroom, Building…, or a place word with a 3–4 digit room: "Boelter Lab 2444") or a building code with a 4-digit room ("ms 6229"). "Royce 190", "physics lab", "Lab 6", "study room" and course codes ("CS 161") are titles; type "in Royce 190".
 - Checklist: study hall / town hall read as places. A phrase whose words besides the date end in a strong place word (Hall, Center, Gym…) is read as a place, so "study hall 3pm" or "town hall thu 6pm" on a row sets the place and keeps the old title (Esc undoes; "in"-less place names were the owner's choice).
 - Checklist: a second ⇧⌘E discards the waiting list before the drag, so cancelling that drag doesn't bring it back.
 - Checklist: the real ⇧⌘E hotkey and the real switch to another app can't be scripted; the self-check calls the same code directly.

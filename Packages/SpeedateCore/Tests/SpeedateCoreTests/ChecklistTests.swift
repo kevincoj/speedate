@@ -64,7 +64,7 @@ final class ChecklistTests: XCTestCase {
         var c = list()
         XCTAssertEqual(c.handle(.character("M")), .none)
         XCTAssertEqual(c.editing, 2, "typing a letter starts editing the row's title")
-        XCTAssertEqual(c.rows[2].draft.title, "M", "the letter replaces the title")
+        XCTAssertEqual(c.rows[2].draft.title, "Final exam", "“M” could still become “mon”: the title waits")
         _ = c.handle(.character("a")); _ = c.handle(.character("t")); _ = c.handle(.character("h"))
         _ = c.handle(.space)
         _ = c.handle(.character("6")); _ = c.handle(.character("1"))
@@ -109,6 +109,56 @@ final class ChecklistTests: XCTestCase {
         XCTAssertNil(c.editing)
         XCTAssertEqual(c.cursor, 1)
         XCTAssertEqual(c.rows[2].draft.title, "Z")
+    }
+
+    // MARK: No flicker while typing a date word
+
+    func testPartialDateWordWaits() {
+        var c = list()
+        c.beginEditing(at: 1)
+        c.setEditingText("")
+        c.setEditingText("f")
+        XCTAssertEqual(c.rows[1].draft.title, "Midterm 2", "“f” could still become “fri”: the row doesn't change yet")
+        c.setEditingText("fr")
+        XCTAssertEqual(c.rows[1].draft.title, "Midterm 2")
+        c.setEditingText("fri")
+        XCTAssertEqual(c.rows[1].draft.title, "Midterm 2", "a whole date word applies at once")
+        XCTAssertEqual(CaseTable.calendar.component(.weekday, from: c.rows[1].draft.start!), 6, "moved to Friday")
+        c.setEditingText("fri 3pm t")
+        XCTAssertEqual(CaseTable.calendar.component(.hour, from: c.rows[1].draft.start!), 15, "what's complete applies; “t” waits")
+        XCTAssertEqual(c.rows[1].draft.title, "Midterm 2")
+    }
+
+    func testPauseOrFinishAppliesTheWaitingWord() {
+        var c = list()
+        c.beginEditing(at: 1)
+        c.setEditingText("F")
+        XCTAssertEqual(c.rows[1].draft.title, "Midterm 2")
+        XCTAssertTrue(c.isHoldingWord)
+        c.settleEditing()  // the app calls this after ~150 ms without typing
+        XCTAssertEqual(c.rows[1].draft.title, "F", "after a pause the word is read as it stands")
+        XCTAssertFalse(c.isHoldingWord)
+
+        c.setEditingText("Th")
+        _ = c.handle(.enter)
+        XCTAssertEqual(c.rows[1].draft.title, "Th", "Enter reads what's typed, even a partial word")
+
+        _ = c.handle(.character("s"))
+        _ = c.handle(.escape)
+        XCTAssertEqual(c.rows[1].draft.title, "Th", "Esc still puts the row back")
+    }
+
+    func testOtherWordsApplyAtOnce() {
+        var c = list()
+        c.beginEditing(at: 1)
+        c.setEditingText("Midt")
+        XCTAssertEqual(c.rows[1].draft.title, "Midt", "not the start of a date word: shows at once")
+        c.setEditingText("Lab 6")
+        XCTAssertEqual(c.rows[1].draft.title, "Lab 6", "numbers show at once")
+        c.setEditingText("review ")
+        XCTAssertEqual(c.rows[1].draft.title, "Review", "a space ends the word")
+        c.setEditingText("No t")
+        XCTAssertEqual(c.rows[1].draft.title, "No", "the complete words apply, the partial one waits")
     }
 
     func testTextFieldKeepsListInStep() {
