@@ -21,22 +21,13 @@ final class CaptureController {
         warmUp()
     }
 
-    /// Reads a small picture with text at launch so the text reader and word rules are loaded before the first capture.
-    /// (A blank picture isn't enough: the reader only loads fully when it sees text.)
-    func warmUp() {
-        Task.detached(priority: .utility) { Self.warmUpNow() }
+    /// Loads the text reader in the background (at launch, and again when ⇧⌘E is pressed: the system lets it cool down
+    /// within seconds, and the drag gives it time to warm up again). See `TextReader.warmUp`.
+    func warmUp(priority: TaskPriority = .utility) {
+        Task.detached(priority: priority) { Self.warmUpNow() }
     }
 
-    /// Reads large text and small text (like a PDF or web page on screen): the reader loads more the first time it
-    /// sees small text (about 130 ms), so both are read once here instead of on your first capture.
-    nonisolated static func warmUpNow() {
-        let extractor = CaptureExtractor()  // its own copy: never shared with a capture
-        for (size, width) in [(CGFloat(20), CGFloat(640)), (13, 420)] {
-            guard let sample = picture(["Warm up: study group tmr 4pm in Powell Library",
-                                        "Quiz 2: 11:00 am - 11:50 am Friday, October 23"], fontSize: size, width: width) else { continue }
-            _ = extractor.extract((try? TextReader.read(sample)) ?? [])
-        }
-    }
+    nonisolated static func warmUpNow() { TextReader.warmUp() }
 
     /// Black text on white, like a small screenshot (also used by the self-check).
     /// `fontSize` 13 and a tight width look like a real capture of a PDF or web page on screen.
@@ -75,6 +66,7 @@ final class CaptureController {
         }
         do {
             try task.run()
+            warmUp(priority: .userInitiated)  // while you drag
         } catch {
             capturing = false
             bubble.show(.failure, "Couldn't start capture", detail: error.localizedDescription, actions: [])
