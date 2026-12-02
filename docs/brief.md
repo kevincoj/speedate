@@ -60,7 +60,7 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 ## Milestones
 1. **Quick-add works.** Menu bar app plus quick-add hotkey. Type an event, see the parsed fields in the popup, Enter saves to Apple Calendar. (Apple first because it needs no sign-in setup.) (done 2026-11-30: owner re-test passed; independent review passed)
 2. **Google Calendar.** (done 2026-12-01: owner tested sign-in, Google save, Undo, offline → quit → reopen → sent automatically, and the "In production" switch; final review's fixes made) Sign in with Google, choose a calendar, quick-add saves to Google Calendar in the background with an "Added ✓" notification and retry on failure. Settings lets me choose Apple or Google.
-3. **Screen capture.** (step 1 built 2026-12-01, owner to try: capture → best event in the popup; step 2 = checklist) Capture hotkey → drag → text read on-device → dates found → single-event popup or checklist → save. Includes the extraction rules in the spec.
+3. **Screen capture.** (step 1 built 2026-12-01 and tried by the owner; step 2, the checklist, built 2026-12-01, owner to try) Capture hotkey → drag → text read on-device → dates found → single-event popup or checklist → save. Includes the extraction rules in the spec.
 4. **Make it reliable.** Run the extraction test set (real screenshots: Canvas, syllabus table, flyer, prose paragraph, email with header dates, group chat), tune the rules, confirm the ~300ms target with timing logs, then polish.
 
 ## Decisions (and why)
@@ -94,12 +94,18 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 - Capture: a block where every line has its own day, and every line (or none) has a time, is a list: one event per line, each with its own title; a big title above it applies to every line. Otherwise dates join across lines (flyer date above "7–10 PM", wrapped paragraphs). (2026-12-01)
 - Capture: when one sentence names several dates, each event takes its title and place only from its own part of the sentence, split at the first "and", ";" or "," between one date and the next (commas inside a date don't count). Dates joined only by "," / "and" / "or" ("Mon, Wed and Fri 3pm", "Dec 4 and Dec 5") are a list and share the title and place. (2026-12-01)
 - Capture titles drop leading connectors (then, also, and, plus, next) and trailing linking verbs (is, are, will be); "both in …", "all in …", "each in …" gives every event in that sentence the place. (2026-12-01)
+- Checklist (step 2): a capture with 2+ events opens a checklist. Upcoming ticked, past unticked ("past"), already-added unticked ("already added"). ↑/↓ · Space ticks · Enter adds ticked · ⌘Enter adds all (not already-added ones unless ticked) · ⌘E opens the row in the familiar popup and back · Esc cancels. Typing a letter edits that row's title (the letter replaces it; Space types a space; Enter/Tab finish without adding; Esc undoes); double-click a title to edit it in place. One calendar for the list (the Settings one). (2026-12-01)
+- Checklist saving: one bubble for the batch ("Added 3 events", or "Added 2 of 3 · 1 waiting" with the reason); Undo removes only the events that were added. Waiting ones send on their own later, as before. (2026-12-01)
+- Already added = same title (ignoring case and spaces), same start, same calendar, in Speedate's own record (or still waiting to be sent). The record keeps only scrambled fingerprints, on the Mac (Application Support/Speedate/added.json); Undo removes them. The calendar itself isn't read. (2026-12-01)
 - Capture debug mode: opening Speedate with `--debug-capture <folder>` keeps the last captured picture there (only that one, private to you). Off on a normal launch. Each capture logs permission, picture size (pixels and points) and where the drag ended. (2026-12-01)
 - Positioning: free, on-device, student-focused, keyboard-first Mac tool. iPhone/Android/Gmail already have AI "add to calendar" features; the Mac is where built-in options are weakest. Live Text was tried and didn't work well for this. (2026-11-30)
 
 ## Known limits
 - Capture: which lines count as "when it was written" is a set of rules (Today/Yesterday + time, a weekday with an exact-minute time like "Mon 3:12 PM", a past date alone on a line, "Sent:", "Posted …"). A chat time on a round quarter hour ("Mon 3:00 PM") is read as an event, not a timestamp. To tune in milestone 4 with real screenshots.
 - Capture: "largest line = title" uses text width per character; an all-caps line can look bigger than it is. A title in its own paragraph above a same-size "Due …" line isn't picked up (title may come out as "Due"); the full text is still in notes.
+- Checklist: the batch bubble appears once every event has had its first try, so a long list to Google can take a few seconds to report. Clicking into another app while a row is open with ⌘E closes the list too (like clicking away from the list).
+- Checklist: the "already added" fingerprints aren't salted: nobody can read titles from them, but someone with the file could confirm a guessed title and time.
+- Checklist: arrow keys, Esc and Enter typed while editing are checked by unit tests and the self-check through the same code path; the real typing in the title box needs a hand try.
 - Capture: in "quiz friday … nvm quiz is thursday" the best event is Friday (first upcoming in reading order), even though the later message corrects it; Thursday is one of the "more dates found".
 - Captured events' notes hold everything that was captured (all paragraphs, email headers, timestamps), so nothing is lost; typing in the popup's top box never replaces them.
 - The spec's BBQ example says "Saturday, Dec 6", but Dec 6, 2026 is a Sunday: Speedate keeps Dec 6 and marks it a guess.
@@ -125,7 +131,6 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 
 ## Where we left off
 2026-12-01 (session 3, latest):
-- Milestone 2 done and pushed. Milestone 3 step 1 built: ⌃⌥⌘E → drag → popup with the best event, "Read as of …", "N more dates found"; no date → cursor in When; no text → "No text found"; missing permission → permission bubble.
-- Owner's first real try said "No text found" on clear text: fixed (picture deleted before it was read), plus exam-time lists ("Midterm 1: 9:00 am – 9:50 am Friday, October 9") now give one event per line. Owner's Math 47 picture is a private fixture. Checks: 33 capture cases (text + stand-ins through the real file path), 1 private fixture, app self-check; all pass.
-- Next: owner re-tries the Math 47 capture (expect Final exam · Mon Dec 14 3:00 PM–6:00 PM, "2 more dates found"), then more real captures. Then step 2, the checklist.
-- Open: Speedate is currently running in debug-capture mode (last picture kept in evidence/captures/); a normal reopen turns it off. macOS's own capture step isn't timed yet. Not pushed: this session's capture commits.
+- Milestone 3 step 2 built: the checklist (keys, title editing mode, partial-failure bubble, already added), with 13 unit tests and an app self-check that drives the real checklist window. All checks pass.
+- Next: owner tries the checklist (Math 47 exam times: 3 rows, only the Final ticked). Then milestone 3 is done → milestone 4 (reliability, real screenshots, speed).
+- Open: privacy policy updated for screen capture and the already-added record, committed in site/ but NOT published (needs the owner's OK to push). Checklist reading time in the self-check is 240–280 ms, close to the 300 ms budget (Apple's text reader on the drawn picture); look at it in milestone 4.
