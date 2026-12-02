@@ -52,6 +52,19 @@ public enum LocationFinder {
     /// The text right after the date: "fri 7pm ackerman ballroom" → "ackerman ballroom".
     /// It must be short and end in a place word (plus optional room), or be "building room" ("ms 6229").
     private static let trailingSegment = Patterns.regex(#"^[\s,]*(?:(?:at|in)\s+)?([^,;.!?\n]+?)\s*(?=$|[,;.!?\n]|\s(?:with|for|about|re|to)\b)"#)
+    /// The whole text is a place name: "Royce Hall", "Student Activities Center", "Boelter Lab 2444".
+    /// Weak place words (lab, room, park) need a 3–4 digit room, so "physics lab", "Lab 6" and "study room" aren't.
+    private static let wholePlaceName = Patterns.regex(
+        #"^(?:(?:\#(word) ){1,3}(?:\#(strongPlaceWords))(?: \#(room))?|(?:\#(word) ){0,3}(?:\#(placeWords)) [A-Za-z]?\d{3,4}[A-Za-z]?)$"#
+    )
+
+    /// The whole text names a place (tidied), or nil.
+    public static func placeName(_ text: String) -> String? {
+        let t = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard wholePlaceName.matches(in: t), !notAPlaceStart.matches(in: t) else { return nil }
+        return tidy(t)
+    }
+
     private static let endsWithPlace = Patterns.regex(#"^(?:\#(word) ){0,3}(?:\#(placeWords))(?: \#(room))?$"#)
     private static let buildingAndRoom = Patterns.regex(#"^(\#(word))\.? ?(\#(room))$"#)
     /// Trailing text starting with these is about the event, not a place ("with the park family", "to discuss lab 3").

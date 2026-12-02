@@ -15,6 +15,12 @@ public extension QuickAddParser {
         if let hit { draft.apply(Self.moved(original, to: hit, saysDeadline: saysDeadline, calendar: calendar)) }
 
         var rest = input.blanking((hit?.ranges ?? []) + Patterns.deadline.allMatches(in: input).map(\.range))
+        // Everything besides the date is a place name ("thu 3pm Royce Hall"): it's the place, the title stays.
+        if let name = LocationFinder.placeName(Self.cleanTitle(rest)) {
+            draft.location = name
+            draft.locationConfidence = .confident
+            return draft
+        }
         if let place = LocationFinder.find(in: rest, afterDate: hit?.ranges.map(NSMaxRange).max()) {
             let without = rest.blanking([place.range])
             // A place that would be the whole phrase only counts when it says so ("in Royce Hall", "at Powell") or has a
