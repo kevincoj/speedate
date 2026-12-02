@@ -51,12 +51,43 @@ public enum GoogleEventRequests {
     /// A deleted event (or occurrence) comes back by being marked confirmed again.
     public static let restoreBody: [String: Any] = ["status": "confirmed"]
 
+    /// Path and query for the calendars /move and /delete search: every one you can edit (view-only ones are left out).
+    public static let calendarList = "users/me/calendarList?minAccessRole=writer&maxResults=250"
+
+    public struct EditableCalendar: Equatable, Sendable {
+        public var id: String
+        /// What you see in Google Calendar: your own name for it, else its title; never an email address.
+        public var name: String
+        /// Your main calendar, or one Google records you as the data owner of. Google's "owner" access level also
+        /// goes to anyone it's shared with under "manage sharing", so it doesn't prove the calendar is yours.
+        public var isMine: Bool
+    }
+
+    public static func editableCalendars(_ data: Data) throws -> [EditableCalendar] {
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw NSError(domain: "Speedate", code: 1, userInfo: [NSLocalizedDescriptionKey: "Google sent something unexpected."])
+        }
+        let items = root["items"] as? [[String: Any]] ?? []
+        let account = items.first { $0["primary"] as? Bool == true }?["id"] as? String
+        return items.compactMap { item in
+            guard let id = item["id"] as? String, ["owner", "writer"].contains(item["accessRole"] as? String ?? "") else { return nil }
+            let primary = item["primary"] as? Bool == true
+            var name = (item["summaryOverride"] as? String) ?? (item["summary"] as? String) ?? id
+            if name.contains("@") {
+                name = primary ? "Main calendar" : String(name.prefix { $0 != "@" })
+            }
+            let owner = item["dataOwner"] as? String
+            let mine = primary || (owner != nil && owner?.lowercased() == account?.lowercased())
+            return EditableCalendar(id: id, name: name, isMine: mine)
+        }
+    }
+
     public struct Page {
         public var events: [CalendarEvent]
         public var nextPageToken: String?
     }
 
-    public static func parse(_ data: Data, destination: Destination, timeZone: TimeZone = .current) throws -> Page {
+    public static func parse(_ data: Data, destination: Destination, notYours: Bool = false, timeZone: TimeZone = .current) throws -> Page {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw NSError(domain: "Speedate", code: 1, userInfo: [NSLocalizedDescriptionKey: "Google sent something unexpected."])
         }
@@ -73,7 +104,7 @@ public enum GoogleEventRequests {
                                  location: item["location"] as? String ?? "", notes: item["description"] as? String ?? "",
                                  start: start, end: end, isAllDay: startAllDay, guestCount: guests,
                                  isRecurring: item["recurringEventId"] != nil || item["recurrence"] != nil,
-                                 organizedByOther: organizer != nil && organizer?["self"] as? Bool != true)
+                                 organizedByOther: organizer != nil && organizer?["self"] as? Bool != true, notYours: notYours)
         }
         return Page(events: events, nextPageToken: root["nextPageToken"] as? String)
     }

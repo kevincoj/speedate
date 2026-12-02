@@ -494,11 +494,8 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
             lines = [line([("Searching…", dim)])]
             hint.stringValue = "Esc to cancel"
         case .results(_, let events, let index, _):
-            let calendars = Set(events.map(\.destination.calendarName)).count
             lines = events.map { e in
-                var parts: [(String, [NSAttributedString.Key: Any])] = [(e.title, base), ("    " + e.whenText(now: now), dim)]
-                if calendars > 1 || events.count == 1 { parts.append(("    " + e.destination.calendarName, dim)) }
-                return line(parts)
+                line([(e.title, base), ("    " + e.whenText(now: now), dim), ("    " + e.destination.calendarName, dim)])
             }
             selected = events.isEmpty ? nil : index
             hint.stringValue = "↑↓ choose · ⏎ to pick · Esc to cancel"

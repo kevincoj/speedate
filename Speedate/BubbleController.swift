@@ -19,6 +19,19 @@ final class BubbleController {
     /// Where to show it: the menu bar icon's frame on screen.
     var anchor: (() -> NSRect?)?
 
+    /// A bubble background that runs `onClick` when clicked anywhere but its buttons (they handle their own clicks).
+    private final class Body: NSVisualEffectView {
+        var onClick: (() -> Void)?
+        override func mouseDown(with event: NSEvent) {
+            if let onClick { onClick() } else { super.mouseDown(with: event) }
+        }
+        override func resetCursorRects() {
+            if onClick != nil { addCursorRect(bounds, cursor: .pointingHand) }
+        }
+    }
+    /// What clicking the bubble's body does (open the event), if anything.
+    private var opens: (() -> Void)?
+
     private(set) var panel: NSPanel
     private var hideWork: DispatchWorkItem?
     private var actions: [Action] = []
@@ -40,6 +53,9 @@ final class BubbleController {
     private(set) var shownDetail = ""
     var actionTitles: [String] { actions.map(\.title) }
     func press(_ title: String) { actions.first { $0.title == title }?.handler() }
+    var opensOnClick: Bool { opens != nil }
+    /// Self-check: as if the bubble's body were clicked.
+    func clickBody() { bodyClicked() }
 
     // MARK: Keys
     // While the bubble shows: ⌘Z = Undo, ⌘R = Retry, ⌘E = Edit. They're system-wide shortcuts (the bubble never takes
@@ -108,8 +124,10 @@ final class BubbleController {
         keysForActions.first { $0.action == action }.map { "\(action)  \($0.label)" } ?? action
     }
 
-    func show(_ style: Style, _ title: String, detail: String?, actions: [Action], autoHide: TimeInterval? = nil) {
+    func show(_ style: Style, _ title: String, detail: String?, actions: [Action], autoHide: TimeInterval? = nil,
+              opens: (() -> Void)? = nil) {
         hideWork?.cancel()
+        self.opens = opens
         self.actions = actions
         fades = autoHide != nil
         keysExpired = false
@@ -117,7 +135,11 @@ final class BubbleController {
         shownTitle = title
         shownDetail = detail ?? ""
 
-        let background = NSVisualEffectView()
+        let background = Body()
+        if opens != nil {
+            background.onClick = { [weak self] in self?.bodyClicked() }
+            background.toolTip = "Click to open in your calendar"
+        }
         background.material = .popover
         background.state = .active
         background.wantsLayer = true
@@ -243,4 +265,10 @@ final class BubbleController {
     }
 
     @objc private func closeTapped() { hide() }
+
+    private func bodyClicked() {
+        guard let opens else { return }
+        hide()
+        opens()
+    }
 }

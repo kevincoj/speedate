@@ -18,12 +18,14 @@ public struct CalendarEvent: Equatable, Sendable {
     public var isRecurring: Bool
     /// An invitation someone else organized: left out of searches.
     public var organizedByOther: Bool
+    /// On a calendar that isn't yours (shared with you): the popup warns before changing it.
+    public var notYours: Bool
     /// The app's own way back to the event (e.g. which Apple occurrence); not shown.
     public var handle: String
 
     public init(id: String, destination: Destination, title: String, location: String = "", notes: String = "",
                 start: Date, end: Date, isAllDay: Bool = false, guestCount: Int = 0, isRecurring: Bool = false,
-                organizedByOther: Bool = false, handle: String = "") {
+                organizedByOther: Bool = false, notYours: Bool = false, handle: String = "") {
         self.id = id
         self.destination = destination
         self.title = title
@@ -35,6 +37,7 @@ public struct CalendarEvent: Equatable, Sendable {
         self.guestCount = guestCount
         self.isRecurring = isRecurring
         self.organizedByOther = organizedByOther
+        self.notYours = notYours
         self.handle = handle
     }
 

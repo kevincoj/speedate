@@ -115,4 +115,17 @@ final class RecentlyAddedTests: XCTestCase {
         // Apple: Calendar's own link to show an event.
         XCTAssertEqual(RecentlyAdded.link(for: r.items[1])?.absoluteString, "ical://ekevent/AB12:CD-34?method=show&options=more")
     }
+
+    /// Clicking a bubble (owner, 2026-12-02): the event, or for a deleted one its day (Google only; Apple has no day link).
+    func testBubbleLinks() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        let day = cal.date(from: DateComponents(year: 2026, month: 10, day: 9, hour: 15))!
+        let google = Destination(provider: .google, calendarID: "me@example.com", calendarName: "Main calendar")
+        let apple = Destination(provider: .apple, calendarID: "Home", calendarName: "Home")
+        XCTAssertEqual(RecentlyAdded.dayLink(day, provider: .google, calendar: cal)?.absoluteString, "https://calendar.google.com/calendar/r/day/2026/10/9")
+        XCTAssertNil(RecentlyAdded.dayLink(day, provider: .apple, calendar: cal))
+        XCTAssertEqual(RecentlyAdded.link(eventID: "abc", destination: apple)?.absoluteString, "ical://ekevent/abc?method=show&options=more")
+        XCTAssertTrue(RecentlyAdded.link(eventID: "abc", destination: google)?.absoluteString.hasPrefix("https://www.google.com/calendar/event?eid=") ?? false)
+    }
 }

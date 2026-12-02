@@ -178,7 +178,10 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
             detail += (detail.isEmpty ? "" : "\n") + "Couldn't keep: " + batch.notKept.joined(separator: ", ") + " (not added; add again)."
         }
         let clean = summary.allAdded && batch.notKept.isEmpty
-        bubble.show(clean ? .success : .failure, summary.title, detail: detail, actions: actions, autoHide: clean ? 4 : nil)
+        // A click opens the soonest-dated event that was added.
+        let soonest = added.min { ($0.0.draft.start ?? .distantFuture) < ($1.0.draft.start ?? .distantFuture) }
+        bubble.show(clean ? .success : .failure, summary.title, detail: detail, actions: actions, autoHide: clean ? 4 : nil,
+                    opens: soonest.flatMap { opener(eventID: $0.1, in: $0.0.destination, title: $0.0.draft.title) })
         lastBatchSummary = summary.title
         lastBatchUndo = added.map(\.1)
     }
@@ -256,7 +259,7 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
             let detail = userStarted ? when : "\(when) · sent after reconnecting"
             bubble.show(.success, "Added “\(title)”", detail: detail, actions: [
                 .init("Undo") { [weak self] in self?.undo(item, eventID: eventID) },
-            ], autoHide: 4)
+            ], autoHide: 4, opens: opener(eventID: eventID, in: item.destination, title: title))
         case .offline(let message) where userStarted:
             bubble.show(.failure, "Couldn't add “\(title)” yet", detail: message, actions: failureActions(item))
         case .needsSignIn(let message) where userStarted || item.attempts == 1:
@@ -414,7 +417,7 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
                 self.lastCommandBubble = done.bubbleTitle
                 self.bubble.show(.success, done.bubbleTitle, detail: done.bubbleDetail(), actions: [
                     .init("Undo") { [weak self] in self?.undoCommand(done) },
-                ], autoHide: 4)
+                ], autoHide: 4, opens: self.opener(done))
             } catch {
                 self.lastCommandBubble = "Couldn't \(verb) “\(title)”"
                 self.bubble.show(.failure, "Couldn't \(verb) “\(title)”", detail: error.localizedDescription, actions: [
@@ -437,7 +440,8 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
                 case .deleted: title = "Put back “\(back.title)”"
                 }
                 self.lastCommandBubble = title
-                self.bubble.show(.success, title, detail: done.bubbleDetail(), actions: [], autoHide: 2)
+                self.bubble.show(.success, title, detail: done.bubbleDetail(), actions: [], autoHide: 2,
+                                 opens: self.opener(eventID: back.id, in: back.destination, title: back.title))
             } catch {
                 self.lastCommandBubble = "Couldn't undo"
                 self.bubble.show(.failure, "Couldn't undo", detail: error.localizedDescription, actions: [
@@ -446,6 +450,36 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
             }
         }
     }
+
+    /// Clicking a bubble: the event in Google Calendar or Calendar, like Recently added.
+    func opener(eventID: String, in destination: Destination, title: String) -> (() -> Void)? {
+        guard let url = RecentlyAdded.link(eventID: eventID, destination: destination) else { return nil }
+        return { [weak self] in
+            self?.lastOpened = url
+            if self?.openLinks == true, !NSWorkspace.shared.open(url) {
+                self?.bubble.show(.failure, "Couldn't open “\(title)”", detail: "It's in \(destination.calendarName); open it from your calendar.", actions: [])
+            }
+        }
+    }
+
+    /// A command's bubble: the moved event, or a deleted one's day (Google), or Calendar (Apple has no link for a day).
+    private func opener(_ done: CommandRunner.Done) -> (() -> Void)? {
+        switch done.kind {
+        case .moved(_, let new):
+            return opener(eventID: new.id, in: new.destination, title: new.title)
+        case .deleted(let old):
+            let url = RecentlyAdded.dayLink(old.start, provider: old.destination.provider)
+                ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal")
+            return { [weak self] in
+                self?.lastOpened = url
+                if self?.openLinks == true, let url { NSWorkspace.shared.open(url) }
+            }
+        }
+    }
+
+    /// Self-check: what the last bubble click opened, and whether clicks really open things (off in the self-check).
+    private(set) var lastOpened: URL?
+    var openLinks = true
 
     /// The menu's "Undo delete “…”", for 10 minutes after a delete.
     var undoDeleteMenuTitle: String? { runner.undoDeleteItem(now: Date()) }

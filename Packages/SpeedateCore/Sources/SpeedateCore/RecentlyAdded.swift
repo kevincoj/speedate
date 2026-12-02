@@ -70,7 +70,17 @@ public struct RecentlyAdded {
     }
 
     /// Google: the event's page in the browser. Apple: Calendar's own "show this event" link.
-    public static func link(for event: Event) -> URL? {
+    public static func link(for event: Event) -> URL? { link(eventID: event.eventID, destination: event.destination) }
+
+    /// A calendar's page for one day (a deleted event's bubble). Google only: Apple has no link for a day.
+    public static func dayLink(_ date: Date, provider: Destination.Provider, calendar: Calendar = .current) -> URL? {
+        guard provider == .google else { return nil }
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        return URL(string: "https://calendar.google.com/calendar/r/day/\(c.year!)/\(c.month!)/\(c.day!)")
+    }
+
+    public static func link(eventID: String, destination: Destination) -> URL? {
+        let event = (eventID: eventID, destination: destination)
         switch event.destination.provider {
         case .google:
             let eid = Data("\(event.eventID) \(event.destination.calendarID)".utf8).base64EncodedString()
