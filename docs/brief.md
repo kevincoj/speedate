@@ -170,8 +170,8 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 ## Where we left off
 2026-12-02 (session 4):
 - Milestone 4 continues. New: "Recently added" in the menu (last 5 saves, click to open). The README demo can be re-recorded with one command (`scripts/record-demo.sh`, ~25 s, hands off): scene 1 syllabus → checklist → "Added 4 events" → the real menu; scene 2 quick-add "dinner with sam tmr 7". Output in demo/ (git-ignored): 18.8 s MP4 1.8 MB, GIF 3.8 MB.
-- Waiting on the owner: approve the stills, then the GIF goes into the README (placeholder still there) and README gets a line about Recently added. Also to try by hand: clicking a recent Apple and a Google event opens it (Calendar's link format is undocumented).
-- Known: the small grey key hints under the checklist and quick-add popup can't be read at half size (they're the app's real size).
+- Owner approved the demo; the GIF is in the README (docs/demo.gif, 3.8 MB) with a line about Recently added. Still to try by hand: clicking a recent Apple and a Google event opens it (Calendar's link format is undocumented).
+- Decided: the small grey key hints under the checklist and quick-add popup stay as they are (unreadable at half size in the GIF; owner's call 2026-12-02).
 - Earlier today: class-schedule fixture, bubble keys, reader warm-up, README, history check, "Reading…" popup, no-reply email and history rewrite (pushed).
 - Next: more real wide screenshots into tests/private-fixtures; whether large captures over 300 ms need work.
 - Open/fragile: titles ending in Hall/Center/Gym typed on a row are read as places; click-away and ⇧⌘E behaviour only checked by imitation; "Mon/Wed/Fri" in a paragraph read as dates.
