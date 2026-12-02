@@ -56,7 +56,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
     private let finder: DateFinder
     private let parser: QuickAddParser
 
-    public init(finder: DateFinder = DateFinder()) {
+    public init(finder: DateFinder = DateFinder(screenText: true)) {
         self.finder = finder
         parser = QuickAddParser(finder: finder)
     }
