@@ -29,6 +29,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             SelfCheck.run()
             return
         }
+        if AppleCheck.isRequested {  // scripts/apple-check.sh; never in normal use
+            AppleCheck.run()
+            return
+        }
         if Demo.isRequested {  // records the README demo (scripts/record-demo.sh); never in normal use
             Demo.run()
             return

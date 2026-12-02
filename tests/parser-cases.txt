@@ -106,9 +106,9 @@ dinner 7p                               | Dinner                 | Tue Dec 1 7:0
 lab 2p tmr                              | Lab                    | Tue Dec 1 2:00 PM–3:00 PM (sure)     | -
 meeting 10a                             | Meeting                | Tue Dec 1 10:00 AM–11:00 AM (sure)   | -
 gym 9a                                  | Gym                    | Tue Dec 1 9:00 AM–10:00 AM (sure)    | -
-OCEAN SCI M73A DIS 1A                     | *                      | none                                 | *
+OCEAN SCI M73A DIS 1A                   | *                      | none                                 | *
 MATH 61 LEC 1                           | *                      | none                                 | *
-OCEAN SCI M73A DIS 1A dec 5 8am           | *                      | Sat Dec 5 8:00 AM–9:00 AM            | *
+OCEAN SCI M73A DIS 1A dec 5 8am         | *                      | Sat Dec 5 8:00 AM–9:00 AM            | *
 MATH 33A DIS 1A fri                     | *                      | all-day Fri Dec 4                    | *
 LAB 2A sat                             | *                      | all-day Sat Dec 5                    | *
 review 10a-11a                          | Review                 | Tue Dec 1 10:00 AM–11:00 AM          | -
