@@ -124,7 +124,9 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             let found = block.rows.map { finder.find(in: Shorthand.expand($0.clean), now: now, calendar: calendar) }
             let hasDay = found.map { $0.contains(where: \.hasDay) }
             if let items = Self.repeatingItems(block.rows, hasDay: hasDay) {
-                return items.map { Block(rows: Array(block.rows[$0]), reference: block.reference, heading: block.heading, isListItem: true) }
+                let isList = block.rows.indices.allSatisfy { !hasDay[$0] || !Self.isSentence(block.rows[$0].clean) }
+                return items.map { Block(rows: Array(block.rows[$0]), reference: block.reference, heading: block.heading,
+                                         isListItem: isList, listHeading: block.heading?.clean) }
             }
             let timed = found.map { $0.contains(where: \.hasTime) }
             var out: [Block] = []
@@ -140,8 +142,13 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                 let run = i..<j
                 let consistent = run.allSatisfy { timed[$0] } || !run.contains { timed[$0] }
                 if run.count >= 2 && consistent {
+                    // The list's heading: a heading-like line just above it ("Exact times and rules of exams"), or a big one.
+                    let above = pending.last.flatMap { Self.isHeadingLike($0.clean) ? $0.clean : nil } ?? block.heading?.clean
                     flush()
-                    out += run.map { Block(rows: [block.rows[$0]], reference: block.reference, heading: block.heading) }
+                    // Lines that are sentences ("can we do Friday at 6?") are a conversation, not a list: they keep everything.
+                    let isList = !run.contains { Self.isSentence(block.rows[$0].clean) }
+                    out += run.map { Block(rows: [block.rows[$0]], reference: block.reference, heading: block.heading,
+                                           isListItem: isList, listHeading: above) }
                     i = j
                 } else {
                     pending.append(contentsOf: block.rows[i..<max(j, i + 1)])
@@ -152,24 +159,62 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             return out
         }
 
+        // Items separated by gaps that all look alike ("title / Due Date: …" pairs, each its own block) are a list too.
+        var k = 0
+        while k < blocks.count {
+            guard let shape = itemShape(blocks[k], now: now, calendar: calendar) else { k += 1; continue }
+            var e = k + 1
+            while e < blocks.count, itemShape(blocks[e], now: now, calendar: calendar) == shape { e += 1 }
+            if e - k >= 2 {
+                let above = k > 0 && blocks[k - 1].rows.count == 1 && Self.isHeadingLike(blocks[k - 1].rows[0].clean)
+                    && !blocks[k - 1].isListItem ? blocks[k - 1].rows[0].clean : nil
+                for b in k..<e {
+                    blocks[b].isListItem = true
+                    blocks[b].listHeading = blocks[k].heading?.clean ?? above
+                }
+            }
+            k = max(e, k + 1)
+        }
+
+        // What a vague title ("The first", "It") falls back to: the nearest heading above, else the email's subject.
+        func subject(in block: Block) -> String? {
+            block.rows.lazy.compactMap { row -> String? in
+                guard let m = Self.subjectLine.firstMatch(in: row.text) else { return nil }
+                let value = Self.replyPrefix.stringByReplacingMatches(in: row.text.substring(m.range(at: 1)), range: NSRange(location: 0, length: (row.text.substring(m.range(at: 1)) as NSString).length), withTemplate: "")
+                    .trimmingCharacters(in: .whitespaces)
+                return value.isEmpty ? nil : value
+            }.first
+        }
+        // In reading order: the last big heading and the last email subject seen so far.
+        var lastHeading: String?
+        var lastSubject: String?
+        for i in blocks.indices {
+            if let s = subject(in: blocks[i]) { lastSubject = s; lastHeading = nil }
+            if let h = blocks[i].heading?.clean { lastHeading = h }
+            blocks[i].subject = lastSubject
+            blocks[i].context = lastHeading ?? lastSubject ?? blocks[i].listHeading
+        }
+
         // A block with no timestamp above it uses the latest one in the capture, if any.
         let latest = allTimestamps.max { $0.date < $1.date }
         for i in blocks.indices where blocks[i].reference == nil { blocks[i].reference = latest }
 
         var events: [CapturedEvent] = []
-        var ownText: [String] = []
+        var listText: [String?] = []
         for block in blocks {
             for event in self.events(in: block, allText: allText, now: now, calendar: calendar)
             where !events.contains(where: { $0.draft.start == event.draft.start && $0.draft.title == event.draft.title }) {
                 events.append(event)
-                ownText.append(block.originalText)
+                // The list's heading: a big heading, else the email's subject, else a heading-like line just above the list.
+                let heading = block.heading?.clean ?? block.subject ?? block.listHeading
+                listText.append(block.isListItem ? ([heading].compactMap { $0 } + [block.originalText]).joined(separator: "\n") : nil)
             }
         }
-        // Several events: each keeps only its own block (title line + date line), not the whole list.
-        // One event keeps everything captured, so nothing is lost.
+        // A list item keeps only the list's heading (or the email subject) and its own lines, not the whole list.
+        // Everything else (one event, an email, a chat, paragraphs) keeps all that was captured, so nothing is lost.
         if events.count > 1 {
             for i in events.indices {
-                events[i].draft.notes = Self.notes(ownText[i], now: now, reference: events[i].reference)
+                if let own = listText[i] { events[i].draft.notes = Self.notes(own, now: now, reference: events[i].reference) }
             }
         }
 
@@ -210,6 +255,40 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         return items
     }
 
+    /// The shape of a list item made of a few lines with one dated line ("title / Due Date: …"): equal shapes in a row
+    /// are a list. nil for anything else.
+    struct ItemShape: Equatable { var lines: Int; var datedLine: Int; var firstWord: String }
+    func itemShape(_ block: Block, now: Date, calendar: Calendar) -> ItemShape? {
+        guard (2...4).contains(block.rows.count), !block.isListItem else { return nil }
+        let dated = block.rows.indices.filter { finder.find(in: Shorthand.expand(block.rows[$0].clean), now: now, calendar: calendar).contains(where: \.hasDay) }
+        guard dated.count == 1, let d = dated.first, !Self.isSentence(block.rows[d].clean) else { return nil }
+        let word = block.rows[d].clean.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).first.map { $0.lowercased() } ?? ""
+        return word.isEmpty ? nil : ItemShape(lines: block.rows.count, datedLine: d, firstWord: word)
+    }
+
+    /// A short line with no date that can head a list: "Exact times and rules of exams".
+    static func isHeadingLike(_ text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespaces)
+        return (2...100).contains(t.count) && t.contains(where: \.isLetter) && !t.hasSuffix(".") && !isLabel(t)
+            && !greeting.matches(in: t) && !subjectLine.matches(in: t)
+            && headingFinder.find(in: t).isEmpty
+    }
+    private static let headingFinder = DateFinder(screenText: true)
+
+    /// "Hi all,", "Hello everyone", "Thanks,": never a heading.
+    static let greeting = Patterns.regex(#"^\W*(?:hi|hey|hello|dear|greetings|thanks|thank\s+you|best|cheers|regards|sincerely)\b"#)
+    static let replyPrefix = Patterns.regex(#"^\s*(?:(?:re|fwd?|aw|sv)\s*:\s*)+"#)
+    /// A line that ends like a sentence ("… in Boelter 4532.", "can we do Friday at 6?"): prose, not a list item.
+    static func isSentence(_ text: String) -> Bool {
+        guard let last = text.trimmingCharacters(in: .whitespaces).last else { return false }
+        return ".?!".contains(last)
+    }
+    static let subjectLine = Patterns.regex(#"^\s*subject\s*:\s*(.+)$"#)
+    /// Titles that say nothing on their own: "The first", "the second one", "It", "This".
+    static let weakTitle = Patterns.regex(#"^(?:the\s+)?(?:first|second|third|fourth|fifth|last|next|other|former|latter|one|it|this|that|these|those|they|fyi)(?:\s+one)?$"#)
+    /// "It is …", "This ends …": a sentence about something named elsewhere (not "It's Leo's recital").
+    static let pronounStart = Patterns.regex(#"^\W*(?:it|this|that|these|those|they)\s+(?:is|are|was|were|will|ends|starts|begins|happens|meets|runs|goes|takes)\b"#)
+
     /// Field labels: their value is the date ("Due Date: Sat, Dec 12 9:00 AM"; "Due" makes it a deadline) or the place;
     /// the label itself is never a title.
     static let dateLabel = Patterns.regex(#"^\s*(?:(due)(?:\s+date)?|date|when|time|(deadline))\s*:\s*"#)
@@ -235,8 +314,15 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         var reference: ReferenceTime?
         /// A big line just above the block, on its own, with no date (a flyer's title).
         var heading: Row?
-        /// One item of a repeating list ("title / Due Date: …"): a heading above the list isn't its title.
+        /// One item of a list ("title / Due Date: …" pairs, or lines that each have their own date): its notes hold
+        /// only its own lines, and a heading above the list isn't its title.
         var isListItem = false
+        /// The list's heading, if it has one ("Exact times and rules of exams"): it starts each item's notes.
+        var listHeading: String?
+        /// The nearest heading above, or the email's subject: the title when the block's own is vague ("The first").
+        var context: String?
+        /// The nearest email Subject above (without "Re:"/"Fwd:").
+        var subject: String?
         /// Rows joined into one line of text, with timestamps removed (dates are found in this).
         var text: String { rows.map(\.clean).joined(separator: " \n ") }
         var originalText: String { rows.map(\.text).joined(separator: "\n") }
@@ -388,6 +474,14 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             } else if let title = candidates.first {
                 draft.title = title.text
                 draft.titleConfidence = title.confident ? .confident : .guess
+            }
+            // "The first is Thursday at 5", "This ends Saturday": say what it is from the heading or the email's subject.
+            if draft.titleConfidence != .confident, let context = block.context, let fallback = cleanedTitle(context),
+               !Self.weakTitle.matches(in: fallback),
+               draft.title.isEmpty || Self.weakTitle.matches(in: draft.title)
+                || (Self.pronounStart.matches(in: sentence.trimmingCharacters(in: .whitespacesAndNewlines)) && eventPhrase(in: draft.title) == nil) {
+                draft.title = fallback
+                draft.titleConfidence = .guess
             }
             // "both in …" / "all in …" / "each in …" gives every event in the sentence that place; otherwise the place
             // in the event's own part; the whole block's only when it has just this one event.
