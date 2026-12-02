@@ -417,7 +417,9 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
                 ], autoHide: 4)
             } catch {
                 self.lastCommandBubble = "Couldn't \(verb) “\(title)”"
-                self.bubble.show(.failure, "Couldn't \(verb) “\(title)”", detail: error.localizedDescription, actions: [])
+                self.bubble.show(.failure, "Couldn't \(verb) “\(title)”", detail: error.localizedDescription, actions: [
+                    .init("Try again") { [weak self] in self?.perform(request) },
+                ])
             }
         }
     }

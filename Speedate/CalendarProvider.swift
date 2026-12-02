@@ -88,8 +88,8 @@ final class AppleCalendarProvider {
 
     /// The events found by the last search, by handle (memory only; forgotten when the popup closes).
     private var found: [String: EKEvent] = [:]
-    /// Deleted events' calendars, so Undo puts the copy back in the same one.
-    private var deletedFrom: [String: EKCalendar] = [:]
+    /// Deleted events, so Undo can put back a copy with the same details (until it's used).
+    private var deleted: [String: EKEvent] = [:]
 
     /// Upcoming events in the calendars you can change (not subscriptions or birthdays).
     func upcoming(_ range: DateInterval) async throws -> [CalendarEvent] {
@@ -125,11 +125,21 @@ final class AppleCalendarProvider {
                              guestCount: guests, isRecurring: e.hasRecurrenceRules || e.isDetached, organizedByOther: byOther, handle: handle)
     }
 
+    /// The picked event, found again by its ID (and, for a repeating event, which occurrence), since search
+    /// results are forgotten when the popup closes.
     private func lookUp(_ event: CalendarEvent) throws -> EKEvent {
-        guard let e = found[event.handle] else {
-            throw NSError(domain: "Speedate", code: 1, userInfo: [NSLocalizedDescriptionKey: "Couldn't find “\(event.title)” any more. Search again."])
+        if let e = found[event.handle] { return e }
+        let parts = event.handle.split(separator: "|")
+        let occurrence = parts.count == 2 ? Double(parts[1]).map(Date.init(timeIntervalSince1970:)) : nil
+        if let e = store.event(withIdentifier: event.id), !e.hasRecurrenceRules, !e.isDetached { return e }
+        // One occurrence of a repeating event: look around where it was and where it is now.
+        for around in [occurrence, event.start].compactMap({ $0 }) {
+            let predicate = store.predicateForEvents(withStart: around.addingTimeInterval(-86_400), end: around.addingTimeInterval(86_400), calendars: nil)
+            if let e = store.events(matching: predicate).first(where: {
+                $0.eventIdentifier == event.id && (occurrence == nil || $0.occurrenceDate == occurrence || $0.startDate == event.start)
+            }) { return e }
         }
-        return e
+        throw NSError(domain: "Speedate", code: 1, userInfo: [NSLocalizedDescriptionKey: "Couldn't find “\(event.title)” any more. Search again."])
     }
 
     /// Only this event (this occurrence of a repeating one).
@@ -146,24 +156,32 @@ final class AppleCalendarProvider {
 
     func delete(_ event: CalendarEvent) async throws {
         let e = try lookUp(event)
-        deletedFrom[event.handle] = e.calendar
         try store.remove(e, span: .thisEvent, commit: true)
+        deleted[event.handle] = e
         found[event.handle] = nil
     }
 
     /// Apple can't bring a deleted event back, so Undo adds a copy (a repeating event's occurrence comes back on its own).
     func restore(_ event: CalendarEvent) async throws -> CalendarEvent {
         let copy = EKEvent(eventStore: store)
-        copy.calendar = try deletedFrom[event.handle] ?? calendar(named: event.destination.calendarID)
+        let original = deleted[event.handle]
+        copy.calendar = try original?.calendar ?? calendar(named: event.destination.calendarID)
         copy.title = event.title
         copy.location = event.location.isEmpty ? nil : event.location
         copy.notes = event.notes.isEmpty ? nil : event.notes
         copy.isAllDay = event.isAllDay
         copy.startDate = event.start
         copy.endDate = event.isAllDay ? event.end.addingTimeInterval(-1) : event.end
+        if let original {
+            copy.timeZone = original.timeZone
+            copy.url = original.url
+            copy.availability = original.availability
+            copy.alarms = original.alarms?.compactMap { $0.copy() as? EKAlarm }
+        }
         try store.save(copy, span: .thisEvent, commit: true)
-        deletedFrom[event.handle] = nil
-        var back = remember(copy)
+        deleted[event.handle] = nil
+        let handle = "\(copy.eventIdentifier ?? UUID().uuidString)|\(copy.startDate.timeIntervalSince1970)"
+        var back = Self.describe(copy, handle: handle)
         back.isRecurring = false
         return back
     }
