@@ -51,6 +51,7 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     }
 
     func show(prefill: String? = nil, draft restored: EventDraft? = nil) {
+        endReadingState()  // filled in where "Reading…" was
         if let done = editDone {  // reopened for something else: the checklist row edit is dropped with the list
             editDone = nil
             done(nil, true)
@@ -87,6 +88,32 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
 
     /// Called when the popup closes without saving (Esc, or clicking elsewhere).
     var onCancel: (() -> Void)?
+
+    // MARK: "Reading…" (a capture that takes over 250 ms to read)
+
+    /// The popup is up but the capture is still being read: nothing to edit yet.
+    private(set) var isReading = false
+    /// Esc or a click elsewhere while it says "Reading…".
+    var onReadingCancelled: (() -> Void)?
+
+    func showReading(near point: NSPoint) {
+        showCaptured(EventDraft(), summary: "", info: "Reading…", near: point)
+        isReading = true
+        for field in [query, titleField, whenField, locationField] { field.isEditable = false }
+    }
+
+    private func endReadingState() {
+        guard isReading else { return }
+        isReading = false
+        for field in [query, titleField, whenField, locationField] { field.isEditable = true }
+    }
+
+    /// The read finished with something other than a single event (a list, no text, an error): the popup goes quietly.
+    func dismissReading() {
+        guard isReading else { return }
+        endReadingState()
+        panel.orderOut(nil)
+    }
     private var submitting = false
     /// Set while a checklist row is open here (⌘E): Enter hands the edited event back (nil = Esc), nothing is saved.
     private var editDone: ((EventDraft?, _ clickedAway: Bool) -> Void)?
@@ -175,6 +202,12 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     }
 
     private func hide() {
+        if isReading {
+            endReadingState()
+            panel.orderOut(nil)
+            onReadingCancelled?()
+            return
+        }
         let wasVisible = panel.isVisible
         panel.orderOut(nil)
         if wasVisible && !submitting {
@@ -280,6 +313,7 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     }
 
     private func submit() {
+        guard !isReading else { return }
         guard draft.canSave else {
             message.stringValue = edited.contains(.when) && !whenField.stringValue.isEmpty
                 ? "Couldn't read that date. Try “fri 3pm” or “Dec 4”."

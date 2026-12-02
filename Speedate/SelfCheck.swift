@@ -207,6 +207,12 @@ enum SelfCheck {
         print("      Checklist: \(result.events.count) events in \(ms) ms · \(Int(checklist.panelSize.width)) × \(Int(checklist.panelSize.height)) pt")
         for row in checklist.shownRows { print("        \(row)") }
         check(checklist.isShown && !quickAdd.isShown, "Checklist: 2 or more events open the checklist, not the single popup")
+        checklist.close()
+        capture.startReading(near: point)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.35))
+        let readingShown = quickAdd.isReading
+        capture.finishReading { capture.present(result, near: point) }
+        check(readingShown && checklist.isShown && !quickAdd.isShown, "Checklist: after a slow read, “Reading…” makes way for the checklist")
         check(ms <= 300, "Checklist: reading + checklist within 300 ms (\(ms) ms, middle of 5 runs)")
         check(checklist.rows.map(\.ticked) == [false, false, true] && checklist.cursor == 2,
               "Checklist: past rows unticked, upcoming ticked, cursor on the first upcoming")
@@ -464,6 +470,34 @@ enum SelfCheck {
         check(ms <= 300, "Capture: reading + popup within 300 ms (\(ms) ms, middle of 5 runs; the system's capture step itself isn't included)")
         check(quickAdd.shownWhen.hasPrefix("Tue Dec 1, 4:00") && quickAdd.shownInfo.hasPrefix("Read as of"), "Capture: date read relative to the chat time, and it says so")
         quickAdd.close()
+
+        // A slow read (over 250 ms): the popup shows "Reading…" at once, then fills in when the text is read.
+        capture.startReading(near: point)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+        check(!quickAdd.isShown, "Capture: a read under 250 ms shows nothing in between")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        check(quickAdd.isShown && quickAdd.isReading && quickAdd.shownInfo == "Reading…" && quickAdd.shownTitle.isEmpty,
+              "Capture: after 250 ms the popup is up with “Reading…” (“\(quickAdd.shownInfo)”)")
+        capture.finishReading { capture.present(result, near: point) }
+        check(quickAdd.isShown && !quickAdd.isReading && quickAdd.shownTitle == "Study group" && quickAdd.shownInfo.hasPrefix("Read as of"),
+              "Capture: …and fills in when the text has been read")
+        quickAdd.close()
+        capture.startReading(near: point)
+        capture.finishReading { capture.present(result, near: point) }
+        quickAdd.close()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.35))
+        check(!quickAdd.isShown, "Capture: a fast read never shows “Reading…” afterwards")
+        capture.startReading(near: point)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.35))
+        quickAdd.close()  // Esc while reading
+        var shownAfterEsc = false
+        capture.finishReading { shownAfterEsc = true }
+        check(!quickAdd.isShown && !shownAfterEsc, "Capture: Esc while “Reading…” cancels; nothing appears when the read finishes")
+        capture.startReading(near: point)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.35))
+        capture.finishReading { capture.present(extractor.extract([]), near: point) }
+        check(!quickAdd.isShown && bubble.shownTitle == "No text found", "Capture: “Reading…” then no text: the popup goes and the bubble says so")
+        bubble.hide()
 
         // Text but no date: the cursor goes straight to When.
         guard let undated = CaptureController.picture(["Grocery list", "eggs, milk, coffee beans"]) else { return }
