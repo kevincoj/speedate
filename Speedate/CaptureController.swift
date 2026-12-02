@@ -175,7 +175,7 @@ final class CaptureController {
     }
 
     /// The top box shows the start of the captured text.
-    private static func summary(_ draft: EventDraft) -> String {
+    static func summary(_ draft: EventDraft) -> String {
         let text = draft.notes.components(separatedBy: "\n\nCaptured with Speedate").first ?? draft.notes
         let line = text.replacingOccurrences(of: "\n", with: " ")
         return line.count > 90 ? String(line.prefix(88)) + "…" : line

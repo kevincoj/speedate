@@ -20,6 +20,7 @@ import SpeedateCore
 ///     past: 0                        ← how many events are already over
 ///     no text                        ← nothing readable at all
 ///     undated: Title                 ← text but no date: the popup's guessed title
+///     notes: X / notes not: X        ← the best event's notes hold (or leave out) X; "event 2 notes: X" for others
 public enum CaptureCases {
     public struct Case {
         public var name: String
@@ -136,6 +137,19 @@ public enum CaptureCases {
 
         for line in c.expect {
             let lower = line.lowercased()
+            // "notes not: X" (best event) / "event 2 notes: X" / "event 2 notes not: X": what an event's notes hold or leave out.
+            if let m = line.range(of: #"^(?i)(?:event\s+(\d+)\s+)?notes(\s+not)?:"#, options: .regularExpression),
+               lower.hasPrefix("event ") || lower.hasPrefix("notes not:") {
+                let head = String(line[m])
+                let want = line[m.upperBound...].trimmingCharacters(in: .whitespaces)
+                let n = head.split(separator: " ").dropFirst().first.flatMap { Int($0) }
+                let event = n.map { result.events.indices.contains($0 - 1) ? result.events[$0 - 1] : nil } ?? result.best
+                guard let event else { bad.append("no event for “\(head)”"); continue }
+                let has = squash(event.draft.notes).contains(squash(want))
+                let negated = head.lowercased().hasSuffix(" not:")
+                if has == negated { bad.append("\(head) “\(want)”") }
+                continue
+            }
             if lower == "no text" {
                 if result.hasText { bad.append("expected no text") }
             } else if lower.hasPrefix("events:") {
