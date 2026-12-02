@@ -34,6 +34,28 @@ func run(_ items: [(CaptureCases.Case, CGImage)], level: TextReader.Level) -> Ru
     return Run(results: results, readTimes: reads, totalTimes: totals)
 }
 
+// FIRSTREAD=1 FILE=<screenshot> [IDLE=<s>] [DRAG=<s>]: in a fresh process, warm up as the app does at launch, wait IDLE
+// seconds, then (with DRAG) warm up again in the background as ⇧⌘E does and wait DRAG seconds (the drag), then time the
+// first and a second read of the screenshot. scripts/first-read.sh runs it on the private screenshots.
+if ProcessInfo.processInfo.environment["FIRSTREAD"] != nil, let file = ProcessInfo.processInfo.environment["FILE"] {
+    let env = ProcessInfo.processInfo.environment
+    TextReader.warmUp()
+    if let idle = Double(env["IDLE"] ?? "") { Thread.sleep(forTimeInterval: idle) }
+    if let drag = Double(env["DRAG"] ?? "") {
+        Thread.detachNewThread { TextReader.warmUp() }
+        Thread.sleep(forTimeInterval: drag)
+    }
+    func timedRead() -> Int {
+        let start = CFAbsoluteTimeGetCurrent()
+        guard let image = TextReader.load(URL(fileURLWithPath: file)) else { fatalError("can't load \(file)") }
+        _ = extractor.extract((try? TextReader.read(image)) ?? [])
+        return Int(((CFAbsoluteTimeGetCurrent() - start) * 1000).rounded())
+    }
+    let first = timedRead(), second = timedRead()
+    print("\(first) \(second)")
+    exit(0)
+}
+
 do {
     TextReader.warmUp()
     var failed = false

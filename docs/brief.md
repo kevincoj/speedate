@@ -116,7 +116,10 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 
 - Typing on a row (owner, 2026-12-02): a last word that's only the start of a date/time word ("f", "th", "tomo", "M") waits instead of flashing in as the title; it's read when it becomes a whole word, after a 150 ms pause, or on Enter/Tab/arrows. Other words and numbers show at once.
 
+- First-read speed (2026-12-02): macOS lets the text reader cool down within seconds, so a warm-up at launch alone only helps a capture made right away. Speedate now also warms the reader the moment ⇧⌘E is pressed, while you drag. A capture-sized launch picture and keeping one reader object made no difference, and a constant background keep-alive would cost battery all day, so neither was kept. Measured on the 3 real screenshots after 20 s idle (first read, 3 fresh runs each, scripts/first-read.sh): exam times 358–501 → 133–236 ms, class schedule 288–401 → 109–205 ms, course page 708–763 → ~465 ms (one 1255 ms outlier).
+
 ## Known limits
+- Speed: a large, dense capture (a whole course page) still takes ~465 ms on the first read after a pause, and ~285 ms even when warm: over the 300 ms target. A very quick drag (under ~0.3 s) gives the warm-up less time. Smaller captures are ~110–240 ms.
 - Checklist: a title starting with the start of a date word ("M…", "Th…") shows its first letters ~150 ms late while you type.
 - Bubble keys: while a "Couldn't add" bubble stays on screen, ⌘R and ⌘E belong to it in every app (e.g. ⌘R won't reload a browser page) until it's closed or used. "Added ✓" holds ⌘Z only for its 4 seconds. While Speedate's own popup, list or Settings is in front, the bubble's keys pause.
 - Capture: which lines count as "when it was written" is a set of rules (Today/Yesterday + time, a weekday with an exact-minute time like "Mon 3:12 PM", a past date alone on a line, "Sent:", "Posted …"). A chat time on a round quarter hour ("Mon 3:00 PM") is read as an event, not a timestamp. To tune in milestone 4 with real screenshots.
@@ -160,6 +163,6 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 - New rules: codes like "DIS 3A" aren't times (strict on screen; typed "dinner 7p" is still 7 PM), field labels aren't titles, a repeating title + date pattern is one event per item, and "(Open)"/"26F" are dropped from titles.
 - All checks pass: unit tests, 114 phrases, 52 capture cases, both private screenshots, app self-check.
 - Also since: list notes trimmed only for real lists (with heading/subject), vague titles use the heading or subject, day-month dates ("Thu 29-Oct"), and milestone 5 (slash commands) planned in the milestones.
-- Pending: the owner's class-schedule screenshot (Thu 29-Oct … rows) to add as a private test.
-- Next: more real wide screenshots (syllabus table, flyer, email, group chat) into tests/private-fixtures, tune the rules, and look at the first-read speed swings (105–336 ms seen).
+- 2026-12-02: class-schedule screenshot added as a private test (passes). Then: ⇧⌘E with a row open in the full popup brings the list back; bubble keys ⌘Z/⌘R/⌘E; no flicker for partial date words on rows; reader warmed on ⇧⌘E (first reads after a pause ~2–3× faster); README written; git history checked for credentials (clean). Not pushed yet.
+- Next: more real wide screenshots (syllabus table, flyer, email, group chat) into tests/private-fixtures, tune the rules; decide whether large captures over 300 ms need work (e.g. reading only the dragged area at lower resolution).
 - Open/fragile: titles ending in Hall/Center/Gym typed on a row are read as places; click-away and ⇧⌘E behaviour only checked by imitation.

@@ -27,15 +27,6 @@ public enum TextReader {
         }
     }
 
-    /// Loads the recognizer once (at launch) so the first capture isn't slow.
-    public static func warmUp() {
-        let size = 64
-        guard let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
-                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
-              let image = ctx.makeImage() else { return }
-        _ = try? read(image)
-    }
-
     /// What the app does with a capture: load the image, then delete the file at once (the image is never kept).
     public static func loadAndRemove(_ url: URL) -> CGImage? {
         let image = load(url)
