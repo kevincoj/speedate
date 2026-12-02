@@ -177,8 +177,16 @@ enum SelfCheck {
         check(checklist.cursor == 0 && checklist.rows[0].ticked, "Checklist: the Space key ticks a past row")
         checklist.pressSpaceKey()
         checklist.press(.down); checklist.press(.down)
-        check(checklist.hintText.contains("Add 1 ticked") && checklist.hintText.contains("Add all 3") && checklist.hintText.contains("⌘A"),
-              "Checklist: the footer counts what Enter and ⌘Enter add, and shows ⌘A")
+        check(checklist.hintText.hasPrefix("type to edit · Tab next · Space tick · ⏎ add 1") && checklist.hintText.contains("add all 3")
+              && checklist.hintText.contains("⌘A"),
+              "Checklist: the footer shows the keys (type to edit · Tab next · Space tick · ⏎ add) and counts what Enter and ⌘Enter add")
+        check(checklist.hintFits, "Checklist: the footer's keys fit on one line")
+        checklist.pressKey(48, "\t")
+        check(checklist.cursor == 2, "Checklist: Tab on the last row stays there")
+        checklist.pressKey(48, "\u{19}", shift: true)
+        check(checklist.cursor == 1, "Checklist: ⇧Tab moves up a row (real key)")
+        checklist.pressKey(48, "\t")
+        check(checklist.cursor == 2, "Checklist: Tab moves down a row (real key)")
 
         // Editing mode.
         checklist.press(.character("M"))
@@ -241,19 +249,44 @@ enum SelfCheck {
         checklist.pressKey(0, "a", command: true)
         check(checklist.rows.allSatisfy { !$0.ticked }, "Checklist: ⌘A again unticks all")
 
+        // Tab in the box saves and opens the next row's box; ⇧Tab the previous one (real keys into the box).
+        checklist.click(row: 0)
+        checklist.press(.character("t"))
+        checklist.typeInBox("hu")
+        checklist.pressKey(48, "\t")
+        check(checklist.rows[0].draft.title == "Midterm 1" && checklist.shownRows[0].contains("Thu") && checklist.cursor == 1
+              && checklist.editingRowLooksEdited && checklist.editBoxText.isEmpty,
+              "Checklist: Tab in the box saves the edit and opens the next row's box, empty")
+        checklist.pressKey(48, "\u{19}", shift: true)
+        check(checklist.cursor == 0 && checklist.editingRowLooksEdited, "Checklist: ⇧Tab in the box opens the previous row's box")
+        checklist.press(.escape)
+        check(checklist.shownRows[0].contains("Thu") && checklist.keysGoToList, "Checklist: Esc then closes the box; the saved edit stays")
+
         // Clicking away with changes keeps the list open; coming back carries on.
         checklist.clickAway()
         check(checklist.isShown && checklist.hintText.hasPrefix("Changes kept"),
               "Checklist: with changes, clicking away keeps the list open and says the changes are kept")
         checklist.clickBack()
-        check(checklist.isShown && checklist.hintText.contains("Add all") && checklist.rows[1].draft.start != result.events[1].draft.start,
+        check(checklist.isShown && checklist.hintText.contains("add all") && checklist.rows[1].draft.start != result.events[1].draft.start,
               "Checklist: clicking back on it carries on, with the changes")
+
+        // ⇧⌘E while a list with kept changes waits: the list comes back first; a second ⇧⌘E discards it for a new capture.
+        checklist.clickAway()
+        check(checklist.holdForNewCapture() && checklist.isShown && checklist.hintText == "⇧⌘E again for a new capture",
+              "Checklist: ⇧⌘E with a waiting list that has changes brings it back, saying “⇧⌘E again for a new capture”")
+        check(!checklist.holdForNewCapture() && !checklist.isShown, "Checklist: a second ⇧⌘E discards it and goes on to the new capture")
+        capture.present(result, near: point)
+        check(!checklist.holdForNewCapture(), "Checklist: with no changes, ⇧⌘E goes straight to a new capture")
+        capture.present(result, near: point)
+        checklist.press(.character("3"))
+        checklist.typeInBox("pm")
+        checklist.press(.enter)
 
         // Esc with changes: warns first, the warning goes after a couple of seconds, then Esc twice closes.
         checklist.pressKey(53, "\u{1B}")
         check(checklist.isShown && checklist.hintText == "Esc again to discard changes", "Checklist: with changes, the first Esc says “Esc again to discard changes”")
         RunLoop.main.run(until: Date().addingTimeInterval(2.3))
-        check(checklist.hintText.contains("Add all"), "Checklist: the warning goes after a couple of seconds")
+        check(checklist.hintText.contains("add all"), "Checklist: the warning goes after a couple of seconds")
         checklist.pressKey(53, "\u{1B}")
         checklist.pressKey(53, "\u{1B}")
         check(!checklist.isShown, "Checklist: Esc twice closes it")
@@ -289,7 +322,7 @@ enum SelfCheck {
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         check(checklist.rows.allSatisfy { $0.alreadyAdded && !$0.ticked } && checklist.shownRows.allSatisfy { $0.hasSuffix("already added") },
               "Checklist: capturing the same events again shows them unticked, “already added” (also the one still waiting)")
-        check(checklist.hintText.contains("Add 0 ticked") && checklist.hintText.contains("Add all 0"), "Checklist: already-added rows aren't in ⌘Enter")
+        check(checklist.hintText.contains("⏎ add 0 ·") && checklist.hintText.contains("add all 0"), "Checklist: already-added rows aren't in ⌘Enter")
         checklist.close()
 
         // Undo removes only the two that were added.

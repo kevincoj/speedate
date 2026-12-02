@@ -89,11 +89,30 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
 
     private func hide() {
         keptAfterClickAway = false
+        newCaptureAsked = false
         panel.orderOut(nil)
     }
 
     /// Clicked elsewhere while the list had changes: it stays open, waiting.
     private var keptAfterClickAway = false
+    /// ⇧⌘E was pressed while this list had changes: the next ⇧⌘E discards it.
+    private var newCaptureAsked = false
+
+    /// ⇧⌘E (a new capture) while a list with changes is open: the first time, bring the list back and say how to go on
+    /// (true: don't capture yet); the second time, close it and let the capture start (false). No changes: false.
+    func holdForNewCapture() -> Bool {
+        guard panel.isVisible, !list.closesOnClickAway else { return false }
+        if newCaptureAsked {
+            hide()
+            return false
+        }
+        newCaptureAsked = true
+        keptAfterClickAway = false
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+        render()
+        return true
+    }
 
     func windowDidResignKey(_ notification: Notification) {
         guard !handingOff else { return }
@@ -120,7 +139,7 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         case 125: key = .down
         case 49 where flags.isEmpty: key = .space
         case 36, 76: key = flags.contains(.command) ? .commandEnter : .enter
-        case 48: key = .tab
+        case 48: key = event.modifierFlags.contains(.shift) ? .backTab : .tab
         case 53: key = .escape
         case 14 where flags == .command: key = .commandE
         case 0 where flags == .command: key = .commandA
@@ -141,6 +160,7 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
             (panel.firstResponder as? NSText)?.selectAll(nil)  // ⌘A in the box selects what's typed
             return
         }
+        newCaptureAsked = false
         let outcome = list.handle(key)
         if wasEditing != nil && list.editing == nil { rowEditFinished() }
         message.stringValue = ""
@@ -171,7 +191,7 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
             return
         }
         render()
-        if list.editing != nil && wasEditing == nil { startEditingField() }
+        if list.editing != nil && wasEditing != list.editing { startEditingField() }  // a new box (typing, or Tab to the next row)
     }
 
     /// A click elsewhere in the list while a row is being edited: keep the edit, give the keys back to the list.
@@ -208,6 +228,7 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
 
     func controlTextDidChange(_ obj: Notification) {
         guard let field = obj.object as? NSTextField, let row = list.editing, rowViews[row].editBox === field else { return }
+        newCaptureAsked = false  // carrying on with the list: the next ⇧⌘E asks again
         list.setEditingText(field.stringValue)
         render()
     }
@@ -216,7 +237,8 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         let key: Checklist.Key
         switch selector {
         case #selector(NSResponder.insertNewline(_:)): key = .enter
-        case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:)): key = .tab
+        case #selector(NSResponder.insertTab(_:)): key = .tab
+        case #selector(NSResponder.insertBacktab(_:)): key = .backTab
         case #selector(NSResponder.cancelOperation(_:)): key = .escape
         case #selector(NSResponder.moveUp(_:)): key = .up
         case #selector(NSResponder.moveDown(_:)): key = .down
@@ -263,12 +285,14 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
             v.editBox.delegate = self
             v.onToggle = { [weak self] in
                 guard let self else { return }
+                self.newCaptureAsked = false
                 self.finishEditingIfNeeded()
                 self.list.setTicked(i, !self.list.rows[i].ticked)
                 self.render()
             }
             v.onClick = { [weak self] onTitle in
                 guard let self else { return }
+                self.newCaptureAsked = false
                 if self.list.editing == i { return }  // a click in the row being edited
                 if onTitle && self.list.cursor == i { self.beginEditing(i); return }  // a click in the highlighted row's title
                 self.finishEditingIfNeeded()
@@ -302,17 +326,20 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
             rowViews[list.cursor].scrollToVisible(rowViews[list.cursor].bounds)
         }
         hint.textColor = .tertiaryLabelColor
-        if keptAfterClickAway {
+        if newCaptureAsked {
+            hint.stringValue = "⇧⌘E again for a new capture"
+            hint.textColor = .labelColor
+        } else if keptAfterClickAway {
             hint.stringValue = "Changes kept · click the list to go on · Esc twice discards"
             hint.textColor = .labelColor
         } else if list.editing != nil {
-            hint.stringValue = "Type a date, time, place or title · ⏎ done · Esc undo"
+            hint.stringValue = "Type a date, time, place or title · ⏎ done · Tab next row · Esc undo"
         } else if list.escapeArmed {
             hint.stringValue = "Esc again to discard changes"
             hint.textColor = .labelColor
         } else {
             let all = list.addAllRows.count
-            hint.stringValue = "⏎ Add \(list.tickedCount) ticked · ⌘⏎ Add all \(all) · ⌘A Tick all · ⌘E Edit · Esc Cancel"
+            hint.stringValue = "type to edit · Tab next · Space tick · ⏎ add \(list.tickedCount) · ⌘⏎ add all \(all) · ⌘A tick all · ⌘E full edit · Esc cancel"
         }
     }
 
@@ -320,6 +347,11 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
 
     var isShown: Bool { panel.isVisible }
     var hintText: String { hint.stringValue }
+    /// The footer's keys fit without being cut off.
+    var hintFits: Bool {
+        panel.layoutIfNeeded()
+        return hint.attributedStringValue.size().width <= panel.frame.width - 32
+    }
     var messageText: String { message.stringValue }
     var rows: [Checklist.Row] { list.rows }
     var cursor: Int { list.cursor }
@@ -342,8 +374,11 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         editor.insertText(text, replacementRange: editor.selectedRange())
     }
     /// A real ⌘A or Esc key press sent through the window.
-    func pressKey(_ keyCode: UInt16, _ characters: String, command: Bool = false) {
-        if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: command ? .command : [],
+    func pressKey(_ keyCode: UInt16, _ characters: String, command: Bool = false, shift: Bool = false) {
+        var flags: NSEvent.ModifierFlags = []
+        if command { flags.insert(.command) }
+        if shift { flags.insert(.shift) }
+        if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
                                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil,
                                     characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode) {
             if command, panel.performKeyEquivalent(with: e) { return }
@@ -445,8 +480,13 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         message.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         hint.textColor = .tertiaryLabelColor
         hint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        let footer = NSStackView(views: [calendarLabel, message, NSView(), hint])
-        footer.orientation = .horizontal
+        let status = NSStackView(views: [calendarLabel, message])
+        status.orientation = .horizontal
+        hint.lineBreakMode = .byTruncatingTail
+        let footer = NSStackView(views: [status, hint])
+        footer.orientation = .vertical
+        footer.alignment = .leading
+        footer.spacing = 4
 
         let stack = NSStackView(views: [top, d1, scroll, d2, footer])
         stack.orientation = .vertical
