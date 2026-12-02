@@ -279,6 +279,29 @@ enum SelfCheck {
         check(!checklist.holdForNewCapture() && !checklist.isShown, "Checklist: a second ⇧⌘E discards it and goes on to the new capture")
         capture.present(result, near: point)
         check(!checklist.holdForNewCapture(), "Checklist: with no changes, ⇧⌘E goes straight to a new capture")
+
+        // ⇧⌘E while a row is open in the full popup (⌘E): the list comes back (with the popup's edits kept), not lost.
+        capture.present(result, near: point)
+        checklist.press(.character("4"))
+        checklist.typeInBox("pm")
+        checklist.press(.enter)
+        checklist.press(.commandE)
+        check(quickAdd.isShown && !checklist.isShown, "Checklist: ⌘E opens the row in the full popup")
+        quickAdd.typeInTitle("Midterm 2 review")
+        check(checklist.holdForNewCapture() && checklist.isShown && !quickAdd.isShown
+              && checklist.hintText == "⇧⌘E again for a new capture" && checklist.rows[checklist.cursor].draft.title == "Midterm 2 review",
+              "Checklist: ⇧⌘E while a row is open in the full popup brings the list back (with the popup's edits), saying “⇧⌘E again for a new capture”")
+        check(!checklist.holdForNewCapture() && !checklist.isShown, "Checklist: then a second ⇧⌘E discards it for the new capture")
+        capture.present(result, near: point)
+        checklist.press(.commandE)
+        quickAdd.typeInTitle("Final exam (room change)")
+        check(checklist.holdForNewCapture() && checklist.isShown && !quickAdd.isShown && checklist.rows[checklist.cursor].draft.title == "Final exam (room change)",
+              "Checklist: edits made only in the full popup also count: ⇧⌘E brings the list back with them")
+        checklist.close()
+        capture.present(result, near: point)
+        checklist.press(.commandE)
+        check(!checklist.holdForNewCapture() && !quickAdd.isShown && !checklist.isShown,
+              "Checklist: no changes anywhere, a row open in the full popup: ⇧⌘E goes straight to a new capture")
         capture.present(result, near: point)
         checklist.press(.character("3"))
         checklist.typeInBox("pm")
@@ -362,7 +385,9 @@ enum SelfCheck {
         let t0 = CFAbsoluteTimeGetCurrent()
         let loaded = TextReader.loadAndRemove(file)
         let lines = loaded.flatMap { try? TextReader.read($0) } ?? []
-        let result = extractor.extract(lines)
+        // "now" is fixed (Tue Dec 1 2026, 10 AM) so "tmr" from yesterday's chat time is the same day every run.
+        let fixedNow = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 10))!
+        let result = extractor.extract(lines, now: fixedNow)
         capture.present(result, near: point)
         let first = Int((CFAbsoluteTimeGetCurrent() - t0) * 1000)
         // Speed counts the middle of 5 runs (the first one above plus 4 more reads of the same kind of picture).
@@ -373,7 +398,7 @@ enum SelfCheck {
                 guard (try? png.write(to: again)) != nil else { break }
                 reads.append(timed {
                     let image = TextReader.loadAndRemove(again)
-                    _ = extractor.extract(image.flatMap { try? TextReader.read($0) } ?? [])
+                    _ = extractor.extract(image.flatMap { try? TextReader.read($0) } ?? [], now: fixedNow)
                     capture.present(result, near: point)
                 })
             }

@@ -96,6 +96,7 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     func showForEditing(_ row: EventDraft, summary: String, near point: NSPoint, done: @escaping (EventDraft?, _ clickedAway: Bool) -> Void) {
         showCaptured(row, summary: summary, info: "Editing one event from the list · ⏎ back to the list · Esc to discard changes", near: point)
         editDone = done
+        editingOriginal = row
         panel.makeFirstResponder(titleField)
     }
 
@@ -150,6 +151,28 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         reparse()
     }
     func close() { hide() }
+    /// Self-check: as if you typed this in the Title field.
+    func typeInTitle(_ text: String) {
+        titleField.stringValue = text
+        controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: titleField))
+    }
+
+    /// A checklist row is open here (⌘E).
+    var isEditingRow: Bool { panel.isVisible && editDone != nil }
+    /// Something was changed in the open row (a field or the top box).
+    var rowHasEdits: Bool {
+        guard isEditingRow, let original = editingOriginal else { return false }
+        return draft.title != original.title || draft.location != original.location
+            || draft.start != original.start || draft.end != original.end
+            || draft.isAllDay != original.isAllDay || draft.isDeadline != original.isDeadline
+    }
+    private var editingOriginal: EventDraft?
+
+    /// Hands the open row back to the list as if Enter were pressed (Esc if it can't be saved as it stands).
+    func returnRowToList() {
+        guard isEditingRow else { return }
+        if draft.canSave { submit() } else { hide() }
+    }
 
     private func hide() {
         let wasVisible = panel.isVisible

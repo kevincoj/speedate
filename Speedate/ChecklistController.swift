@@ -30,6 +30,8 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
     private var capturedAt = Date()
     /// Hidden on purpose (⌘E opened the full popup): don't treat it as a cancel.
     private var handingOff = false
+    /// ⇧⌘E with no changes while a row was open in the full popup: closing it doesn't bring the list back.
+    private var discardingForCapture = false
 
     private let header = NSTextField(labelWithString: "")
     private let info = NSTextField(labelWithString: "")
@@ -101,6 +103,25 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
     /// ⇧⌘E (a new capture) while a list with changes is open: the first time, bring the list back and say how to go on
     /// (true: don't capture yet); the second time, close it and let the capture start (false). No changes: false.
     func holdForNewCapture() -> Bool {
+        if quickAdd.isEditingRow {
+            // A row is open in the full popup (⌘E), so the list is hidden behind it: with changes in either,
+            // the row goes back to the list (keeping the popup's edits) and the list comes back first.
+            guard !list.closesOnClickAway || quickAdd.rowHasEdits else {
+                // Nothing to lose: both close and the capture starts.
+                discardingForCapture = true
+                quickAdd.close()
+                discardingForCapture = false
+                hide()
+                return false
+            }
+            quickAdd.returnRowToList()
+            newCaptureAsked = true
+            keptAfterClickAway = false
+            NSApp.activate(ignoringOtherApps: true)
+            panel.makeKeyAndOrderFront(nil)
+            render()
+            return true
+        }
         guard panel.isVisible, !list.closesOnClickAway else { return false }
         if newCaptureAsked {
             hide()
@@ -261,7 +282,7 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         hide()
         handingOff = false
         quickAdd.showForEditing(list.rows[row].draft, summary: popupSummary(row: row), near: point) { [weak self] edited, clickedAway in
-            guard let self else { return }
+            guard let self, !self.discardingForCapture else { return }
             if clickedAway {
                 // Clicked into another app: the list goes too, like clicking away from it, unless it has changes.
                 guard !self.list.closesOnClickAway else { return }
