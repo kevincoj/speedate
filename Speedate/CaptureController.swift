@@ -75,6 +75,24 @@ final class CaptureController {
         quickAdd.dismissReading()  // still "Reading…" (a list or a bubble was shown instead): it goes
     }
 
+    /// "Now" for reading dates in captures (the demo fixes it; otherwise the real clock).
+    var clock: () -> Date = Date.init
+
+    /// Demo: captures a fixed area of the screen (top-left origin, points) instead of the interactive drag, then reads it
+    /// exactly like a real capture. `dragEnd` is where the drag would have ended (screen coordinates).
+    func captureRegion(_ rect: CGRect, dragEnd: NSPoint) {
+        guard !capturing else { return }
+        capturing = true
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("speedate-capture-\(UUID().uuidString).png")
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        task.arguments = ["-x", "-o", "-R", "\(Int(rect.minX)),\(Int(rect.minY)),\(Int(rect.width)),\(Int(rect.height))", file.path]
+        task.terminationHandler = { [weak self] _ in
+            Task { @MainActor in self?.finished(file, at: dragEnd) }
+        }
+        do { try task.run() } catch { capturing = false }
+    }
+
     func start() {
         guard !capturing else { return }
         if checklist?.holdForNewCapture() == true { return }  // a list with changes is waiting: bring it back first
@@ -110,9 +128,9 @@ final class CaptureController {
         return URL(fileURLWithPath: args[i + 1], isDirectory: true)
     }()
 
-    private func finished(_ file: URL) {
+    private func finished(_ file: URL, at dragEnd: NSPoint? = nil) {
         let released = CFAbsoluteTimeGetCurrent()
-        let point = NSEvent.mouseLocation  // where the drag ended
+        let point = dragEnd ?? NSEvent.mouseLocation  // where the drag ended
         let screen = NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) } ?? NSScreen.main
         let scale = screen?.backingScaleFactor ?? 1
         let permitted = CGPreflightScreenCaptureAccess()
@@ -121,7 +139,7 @@ final class CaptureController {
             log.info("Capture: cancelled (no image) · permission \(permitted ? "yes" : "NO", privacy: .public)")
             return
         }
-        let now = Date()
+        let now = clock()
         let debugFolder = Self.debugFolder
         startReading(near: point)
         // (The controller lives as long as the app, so holding it here is fine.)
@@ -145,7 +163,7 @@ final class CaptureController {
                         self.bubble.show(.failure, "Couldn't read the capture",
                                          detail: readError ?? "The captured image couldn't be opened. Try again.", actions: [])
                     } else {
-                        self.present(result, near: point)
+                        self.present(result, near: point, now: now)
                     }
                 }
                 let total = Int((CFAbsoluteTimeGetCurrent() - released) * 1000)
@@ -178,14 +196,14 @@ final class CaptureController {
     }
 
     /// Shows what was found: the best event, the popup with an empty date, or "No text found".
-    func present(_ result: CaptureResult, near point: NSPoint) {
+    func present(_ result: CaptureResult, near point: NSPoint, now: Date = Date()) {
         guard result.hasText else {
             bubble.show(.failure, "No text found", detail: "Drag over text that has a date in it.", actions: [], autoHide: 3)
             return
         }
         if let best = result.best, result.events.count >= 2, let checklist {
             let read = best.reference.map { "Read as of \(Self.stamp($0.date, withTime: $0.hasTime))" } ?? ""
-            checklist.show(result, summary: Self.summary(best.draft), info: read, near: point)
+            checklist.show(result, summary: Self.summary(best.draft), info: read, near: point, now: now)
         } else if let best = result.best {
             var notes: [String] = []
             if let ref = best.reference { notes.append("Read as of \(Self.stamp(ref.date, withTime: ref.hasTime))") }
