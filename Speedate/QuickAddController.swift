@@ -51,6 +51,9 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     }
 
     func show(prefill: String? = nil, draft restored: EventDraft? = nil) {
+        if isReading && !fillingCapture {
+            onReadingCancelled?()  // ⇧⌘D while "Reading…": quick-add takes over; the capture's result isn't shown
+        }
         endReadingState()  // filled in where "Reading…" was
         if let done = editDone {  // reopened for something else: the checklist row edit is dropped with the list
             editDone = nil
@@ -93,6 +96,8 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
 
     /// The popup is up but the capture is still being read: nothing to edit yet.
     private(set) var isReading = false
+    /// The capture's own result is filling the popup (not a different use of it, like ⇧⌘D).
+    private var fillingCapture = false
     /// Esc or a click elsewhere while it says "Reading…".
     var onReadingCancelled: (() -> Void)?
 
@@ -130,7 +135,9 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     /// A captured event: the fields filled from the screenshot, placed next to `point` (screen coordinates),
     /// with the cursor in the first field that needs checking (a guess or an empty one).
     func showCaptured(_ captured: EventDraft, summary: String, info infoText: String, near point: NSPoint) {
+        fillingCapture = true
         show(prefill: summary, draft: captured)
+        fillingCapture = false
         keepNotes = true
         info.stringValue = infoText
 

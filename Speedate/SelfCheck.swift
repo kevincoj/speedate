@@ -495,6 +495,14 @@ enum SelfCheck {
         check(!quickAdd.isShown && !shownAfterEsc, "Capture: Esc while “Reading…” cancels; nothing appears when the read finishes")
         capture.startReading(near: point)
         RunLoop.main.run(until: Date().addingTimeInterval(0.35))
+        quickAdd.show(prefill: "dinner fri 7pm")  // ⇧⌘D while it says "Reading…"
+        var shownAfterQuickAdd = false
+        capture.finishReading { shownAfterQuickAdd = true }
+        check(quickAdd.isShown && !shownAfterQuickAdd && quickAdd.shownTitle == "Dinner",
+              "Capture: ⇧⌘D while “Reading…” switches to quick-add; the finished read doesn't replace what you typed (“\(quickAdd.shownTitle)”)")
+        quickAdd.close()
+        capture.startReading(near: point)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.35))
         capture.finishReading { capture.present(extractor.extract([]), near: point) }
         check(!quickAdd.isShown && bubble.shownTitle == "No text found", "Capture: “Reading…” then no text: the popup goes and the bubble says so")
         bubble.hide()
