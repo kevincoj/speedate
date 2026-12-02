@@ -156,9 +156,11 @@ dentist on the 15th 3pm                 | Dentist                | Tue Dec 15 3:
 [now Tue Oct 6 2026 6:00 PM] midterm fri oct 23 11:00–11:50 AM | Midterm | Fri Oct 23 11:00 AM–11:50 AM | -
 [now Tue Oct 6 2026 6:00 PM] midterm fri oct 23 11:00-11:50 AM | Midterm | Fri Oct 23 11:00 AM–11:50 AM | -
 
-# /move (bug 2026-12-02): what's typed after "to", for the event in [move Title · its time]. A bare hour takes am/pm from
-# the event: a context word in its title (dinner → PM, breakfast → AM), else the same half of the day as its old time.
-# Always a guess; an explicit am/pm or a day alone is sure. Title column = * (a move never changes the title).
+# /move (bug 2026-12-02, rule refined by owner same day): what's typed after "to", for the event in [move Title · its time].
+# A bare hour: a context word (typed, else in the title: dinner → PM, breakfast → AM) first; then an evening original
+# (5 PM or later) keeps a bare 8–11 in the evening; otherwise the normal default (1–7 PM, 8–11 AM, 12 noon). Never between
+# midnight and 6 AM unless am or a morning word is typed. Always a guess; an explicit am/pm or a day alone is sure.
+# Title column = * (a move never changes the title).
 [move Dinner with bibbi · Tue Dec 1 7:00 PM–8:00 PM] tmr at 9 | * | Tue Dec 1 9:00 PM–10:00 PM (guess) | *
 [move Dinner with bibbi · Tue Dec 1 7:00 PM–8:00 PM] tmr 9    | * | Tue Dec 1 9:00 PM–10:00 PM (guess) | *
 [move Dinner with bibbi · Tue Dec 1 7:00 PM–8:00 PM] tmr at 9am | * | Tue Dec 1 9:00 AM–10:00 AM (sure) | *
@@ -167,6 +169,50 @@ dentist on the 15th 3pm                 | Dentist                | Tue Dec 15 3:
 [move Breakfast with Al · Tue Dec 1 8:00 PM–9:00 PM] wed at 9 | * | Wed Dec 2 9:00 AM–10:00 AM (guess) | *
 [move Team sync · Tue Dec 1 2:00 PM–3:00 PM] wed at 4         | * | Wed Dec 2 4:00 PM–5:00 PM (guess)  | *
 [move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed at 4:30pm | * | Wed Dec 2 4:30 PM–5:30 PM (sure)  | *
+
+[move Team sync · Tue Dec 1 2:00 PM–3:00 PM] wed at 10        | * | Wed Dec 2 10:00 AM–11:00 AM (guess) | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed at 4     | * | Wed Dec 2 4:00 PM–5:00 PM (guess)  | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed 4-6      | * | Wed Dec 2 4:00 PM–6:00 PM (guess)  | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed at 12    | * | Wed Dec 2 12:00 PM–1:00 PM (guess) | *
+[move Study group · Tue Dec 1 8:00 PM–9:00 PM] wed at 9       | * | Wed Dec 2 9:00 PM–10:00 PM (guess) | *
+[move Study group · Tue Dec 1 5:00 PM–6:00 PM] wed 8          | * | Wed Dec 2 8:00 PM–9:00 PM (guess)  | *
+[move Study group · Tue Dec 1 8:00 PM–9:00 PM] wed at 3       | * | Wed Dec 2 3:00 PM–4:00 PM (guess)  | *
+[move Review · Tue Dec 1 4:00 PM–5:00 PM] wed 9               | * | Wed Dec 2 9:00 AM–10:00 AM (guess) | *
+[move Dinner with bibbi · Tue Dec 1 7:00 PM–8:00 PM] wed at 12 | * | Wed Dec 2 12:00 PM–1:00 PM (guess) | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed morning 5 | * | Wed Dec 2 5:00 AM–6:00 AM (sure) | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed 2am      | * | Wed Dec 2 2:00 AM–3:00 AM (sure)  | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed afternoon 3 | * | Wed Dec 2 3:00 PM–4:00 PM (sure) | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed evening 8 | * | Wed Dec 2 8:00 PM–9:00 PM (sure) | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed afternoon | * | Wed Dec 2 2:00 PM–3:00 PM (guess) | *
+
+# Part-of-day words (owner 2026-12-02): "morning 9" → 9 AM, "afternoon 3" → 3 PM, "evening 8" / "night 10" → PM; the words
+# leave the title. A word alone gives a default time as a guess: morning 9 AM, afternoon 2 PM, evening 6 PM.
+meeting wed afternoon 3                 | Meeting                | Wed Dec 2 3:00 PM–4:00 PM (sure) | -
+wed afternoon 3 meeting                 | Meeting                | Wed Dec 2 3:00 PM–4:00 PM (sure) | -
+gym wed morning 9                       | Gym                    | Wed Dec 2 9:00 AM–10:00 AM (sure) | -
+call wed 9 in the morning               | Call                   | Wed Dec 2 9:00 AM–10:00 AM (sure) | -
+party wed evening 8                     | Party                  | Wed Dec 2 8:00 PM–9:00 PM (sure) | -
+drive wed night 10                      | Drive                  | Wed Dec 2 10:00 PM–11:00 PM (sure) | -
+wed afternoon 3-5 meeting               | Meeting                | Wed Dec 2 3:00 PM–5:00 PM (sure) | -
+study wed afternoon                     | Study                  | Wed Dec 2 2:00 PM–3:00 PM (guess)    | -
+study wed morning                       | Study                  | Wed Dec 2 9:00 AM–10:00 AM (guess)   | -
+study wed evening                       | Study                  | Wed Dec 2 6:00 PM–7:00 PM (guess)    | -
+# "night" leaves the title only right after a day word or as "at night": "game night" stays a title.
+game night 8 wed                        | Game night             | Wed Dec 2 8:00 PM–9:00 PM (sure) | -
+call wed 10 at night                    | Call                   | Wed Dec 2 10:00 PM–11:00 PM (sure) | -
+# Review 2026-12-02: a range ending in am/pm after a part-of-day word reads as before; hours that don't fit the part of
+# the day ("night 2", "evening 2 of 3", "morning 12") and counts ("10 min", "5 people") aren't read as times by it.
+wed afternoon 3-5pm meeting             | Meeting                | Wed Dec 2 3:00 PM–5:00 PM            | -
+wed evening 7-9pm party                 | Party                  | Wed Dec 2 7:00 PM–9:00 PM            | -
+wed afternoon 3 to 5pm                  | *                      | Wed Dec 2 3:00 PM–5:00 PM            | *
+morning 9-10am wed                      | *                      | Wed Dec 2 9:00 AM–10:00 AM           | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] morning 9-11am thu | * | Thu Dec 3 9:00 AM–11:00 AM | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed afternoon 3-5pm | * | Wed Dec 2 3:00 PM–5:00 PM | *
+night 1 of the festival fri             | Night 1 of the festival | all-day Fri Dec 4                   | -
+Evening 2 of 3 wed                      | 2 of 3                 | Wed Dec 2 6:00 PM–7:00 PM (guess)    | -
+the morning 10 min standup wed          | The 10 min standup     | Wed Dec 2 9:00 AM–10:00 AM (guess)   | -
+morning 12 wed                          | *                      | Wed Dec 2 9:00 AM–10:00 AM (guess)   | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed 03:00    | * | Wed Dec 2 3:00 AM–4:00 AM (sure) | *
 
 # /move (review 2026-12-02): a time-of-day word typed with the hour wins over the event's half of the day.
 [move Dinner with bibbi · Tue Dec 1 7:00 PM–8:00 PM] wed morning 9 | * | Wed Dec 2 9:00 AM–10:00 AM | *
@@ -179,15 +225,5 @@ dentist on the 15th 3pm                 | Dentist                | Tue Dec 15 3:
 # Found by the final milestone 1 review (2026-11-30):
 meeting tmr 3 a lot of people
 show and tell tmr 9
-
-# /move, the "same half of the day" rule taken literally (owner to decide): a 2 PM meeting moved to "10", a 9 AM one to "4" or "4-6".
-[move Team sync · Tue Dec 1 2:00 PM–3:00 PM] wed at 10        | * | Wed Dec 2 10:00 PM–11:00 PM (guess) | *
-[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed at 4     | * | Wed Dec 2 4:00 AM–5:00 AM (guess)  | *
-[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed 4-6      | * | Wed Dec 2 4:00 PM–6:00 PM (guess)  | *
-# /move "12" (review 2026-12-02, owner to decide): same-half makes it midnight for a morning event; "dinner" makes it midnight too.
-[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed at 12    | * | Wed Dec 2 12:00 PM–1:00 PM | *
-[move Dinner with bibbi · Tue Dec 1 7:00 PM–8:00 PM] wed at 12 | * | Wed Dec 2 12:00 PM–1:00 PM | *
-# "afternoon 3", "evening 8": the date reader takes the word's own time (2 PM, 6 PM) and ignores the hour, in quick-add too
-# ("meeting wed afternoon 3" → "Meeting 3" at 2 PM). Older quick-add gap, not part of the /move fix; owner to decide.
-[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed afternoon 3 | * | Wed Dec 2 3:00 PM–4:00 PM | *
-[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed evening 8   | * | Wed Dec 2 8:00 PM–9:00 PM | *
+# /move "wed night 2" (review 2026-12-02): 2 doesn't fit "night", so it isn't read as a time and the event keeps its 9 AM. Owner to decide (2 AM? 2 PM?).
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed night 2  | * | Wed Dec 2 2:00 PM–3:00 PM (guess) | *

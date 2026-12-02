@@ -574,6 +574,20 @@ enum SelfCheck {
         quickAdd.pressKey(53, "\u{1B}")
         check(!quickAdd.isShown, "Commands: Esc closes the popup")
 
+        // A calendar that can't be read is named under the results (stand-in for Google refusing a shared one).
+        let gapped = model.makeSlashSession(now: { now })
+        model.testFetch = { _ in throw SearchGaps(events: events, unreadable: ["speedtest-share-test-MAKE CHANGES"]) }
+        quickAdd.slash = gapped
+        quickAdd.show()
+        quickAdd.typeInTopBox("/delete dinner")
+        settle()
+        print("      unreadable: \(quickAdd.shownCommandLines) / \(quickAdd.shownCommandMessage)")
+        check(quickAdd.shownCommandLines.first?.hasPrefix("Dinner with Sam") == true
+              && quickAdd.shownCommandMessage == "Can't search “speedtest-share-test-MAKE CHANGES”: Speedate's Google permission doesn't cover calendars shared to you.",
+              "Commands: a calendar Google won't read is named under the results; the rest still show")
+        quickAdd.pressKey(53, "\u{1B}")
+        model.testFetch = { _ in events }
+
         // Plain quick-add is unchanged.
         quickAdd.show()
         quickAdd.typeInTopBox("lunch tmr 12")

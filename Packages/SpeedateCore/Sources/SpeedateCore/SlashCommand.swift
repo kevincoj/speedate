@@ -167,16 +167,29 @@ public enum MovePlanner {
         let clock = calendar.dateComponents([.hour, .minute], from: hit.hasTime ? hit.start : event.start)
         var hour = clock.hour ?? 0
         var isGuess = hit.confidence == .guess
-        // A bare hour ("tmr at 9"): morning or evening comes from the event, not the usual default.
-        if hit.hasTime, !saysHalfOfDay(input), TimeContext.kind(in: input) == nil, DateFinder.vague.firstMatch(in: input) == nil {
+        // A bare hour ("tmr at 9", owner 2026-12-02): context words first (typed, then the event's title); then an
+        // evening event (5 PM or later) keeps a bare 8–11 in the evening; otherwise the usual 1–7 PM, 8–11 AM, 12 noon.
+        // Never between midnight and 6 AM unless am or a morning word was typed (those don't reach here).
+        if hit.hasTime, !saysHalfOfDay(input), DateFinder.vague.firstMatch(in: input) == nil,
+           input.range(of: #"(?i)\bnight\b"#, options: .regularExpression) == nil {
             let written = hour % 12 == 0 ? 12 : hour % 12
-            if TimeContext.kind(in: event.title) != nil {
+            if TimeContext.kind(in: input) != nil {
+                // the typed context word already decided
+            } else if TimeContext.kind(in: event.title) != nil {
                 hour = TimeContext.hour(forBare: written, in: event.title)
+            } else if calendar.component(.hour, from: event.start) >= 17, (8...11).contains(written) {
+                hour = written + 12
             } else {
-                let wasAfternoon = calendar.component(.hour, from: event.start) >= 12
-                hour = written % 12 + (wasAfternoon ? 12 : 0)
+                hour = TimeContext.hour(forBare: written, in: "")
             }
+            if hour == 24 || hour == 0 { hour = 12 } else if hour < 6 { hour += 12 }
             isGuess = true
+        }
+        // A typed 24-hour time with a leading zero or past 12 ("03:00", "21:30") means exactly that hour.
+        if let m = Self.twentyFourHour.firstMatch(in: input, range: NSRange(input.startIndex..., in: input)),
+           let r = Range(m.range(at: 1), in: input), let h = Int(input[r]) {
+            hour = h
+            isGuess = false  // an exact time is sure
         }
         guard let midnight = Optional(day),
               let start = calendar.date(byAdding: .minute, value: hour * 60 + (clock.minute ?? 0), to: midnight) else { return nil }
@@ -192,6 +205,7 @@ public enum MovePlanner {
     private static let halfOfDay = try! NSRegularExpression(
         pattern: #"\d\s*(?:a\.?\s?m\.?|p\.?\s?m\.?|[ap])(?![a-z])|\bnoon\b|\bmidnight\b|\b(?:0\d?|1[3-9]|2[0-3]):\d\d"#,
         options: [.caseInsensitive])
+    private static let twentyFourHour = try! NSRegularExpression(pattern: #"\b(0\d|1[3-9]|2[0-3]):\d\d\b"#)
     private static func saysHalfOfDay(_ text: String) -> Bool {
         halfOfDay.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
     }

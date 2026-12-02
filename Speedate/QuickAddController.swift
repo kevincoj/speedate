@@ -522,7 +522,7 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         let isProblem: Bool
         switch slash.state {
         case .move(_, _, _, _?), .delete(_, _, _?): isProblem = true
-        default: isProblem = note.hasPrefix("Couldn't") || note.hasPrefix("No command")
+        default: isProblem = note.hasPrefix("Couldn't") || note.hasPrefix("No command") || note.contains("Can't search")
         }
         commandMessage.textColor = isProblem ? .systemRed : .secondaryLabelColor
         fitKeepingTop()
@@ -612,7 +612,7 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         }
         commandMessage.font = .systemFont(ofSize: NSFont.systemFontSize)
         commandMessage.lineBreakMode = .byWordWrapping
-        commandMessage.maximumNumberOfLines = 2
+        commandMessage.maximumNumberOfLines = 4
         commandStack.addArrangedSubview(commandMessage)
         commandMessage.widthAnchor.constraint(equalTo: commandStack.widthAnchor).isActive = true
         commandStack.isHidden = true
