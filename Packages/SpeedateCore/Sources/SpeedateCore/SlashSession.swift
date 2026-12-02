@@ -134,7 +134,7 @@ public final class SlashSession {
         moved.start = plan.start
         moved.end = plan.end
         moved.isAllDay = plan.isAllDay
-        return "\(event.whenText(now: now(), calendar: calendar))  →  \(moved.whenText(now: now(), calendar: calendar))"
+        return "\(event.whenText(now: now(), calendar: calendar))  →  \(moved.whenText(now: now(), calendar: calendar))" + (plan.isGuess ? " (guess)" : "")
     }
 
     /// "Delete “Dinner with Sam” · Wed Oct 7?   ⏎ to confirm"

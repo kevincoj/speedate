@@ -122,7 +122,7 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         ("morning", 9, true), ("afternoon", 14, true), ("evening", 18, true),
         ("breakfast", 9, false), ("brunch", 11, false), ("lunch", 12, false), ("dinner", 19, false), ("supper", 19, false),
     ]
-    private static let vague = Patterns.regex(#"\b(morning|afternoon|evening|breakfast|brunch|lunch|dinner|supper)\b"#)
+    static let vague = Patterns.regex(#"\b(morning|afternoon|evening|breakfast|brunch|lunch|dinner|supper)\b"#)
 
     // MARK: Finding
 

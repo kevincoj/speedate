@@ -29,6 +29,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             SelfCheck.run()
             return
         }
+        if let i = CommandLine.arguments.firstIndex(of: "--calendar-report") {  // one-off: which Google calendars /move searches
+            let out = URL(fileURLWithPath: CommandLine.arguments.indices.contains(i + 1) ? CommandLine.arguments[i + 1] : "calendar-report.txt")
+            let model = AppModel(automaticRetry: false)
+            Task { @MainActor in
+                var text: String
+                do { text = try await model.google.calendarReport().joined(separator: "\n") } catch { text = "Couldn't read your calendars: \(error.localizedDescription)" }
+                try? (text + "\n").write(to: out, atomically: true, encoding: .utf8)
+                exit(0)
+            }
+            return
+        }
         if AppleCheck.isRequested {  // scripts/apple-check.sh; never in normal use
             AppleCheck.run()
             return

@@ -34,6 +34,8 @@ public enum CaseTable {
         public var location: String?
         /// A row-specific "now", written "[now Tue Dec 1 2026 12:45 AM] phrase".
         public var now: Date?
+        /// "[move Title · Tue Dec 1 7:00 PM–8:00 PM] tmr at 9": the event being moved; the phrase is what's typed after "to".
+        public var moving: CalendarEvent?
         /// The phrase as written in the table (with any [now …] prefix), for the report.
         public var label: String
     }
@@ -80,20 +82,58 @@ public enum CaseTable {
                 rowNow = date
                 phrase = phrase[phrase.index(after: close)...].trimmingCharacters(in: .whitespaces)
             }
+            var moving: CalendarEvent?
+            if phrase.hasPrefix("[move "), let close = phrase.firstIndex(of: "]") {
+                let inside = String(phrase[phrase.index(phrase.startIndex, offsetBy: 6)..<close])
+                let bits = inside.components(separatedBy: " · ")
+                guard bits.count == 2, let event = movingEvent(title: bits[0], when: bits[1]) else {
+                    throw NSError(domain: "CaseTable", code: 1, userInfo: [NSLocalizedDescriptionKey: "Line \(i + 1): can't read [move \(inside)] (write [move Title · Tue Dec 1 7:00 PM–8:00 PM])"])
+                }
+                moving = event
+                phrase = phrase[phrase.index(after: close)...].trimmingCharacters(in: .whitespaces)
+            }
             if phrase == "\"\"" { phrase = "" }
             cases.append(Case(line: i + 1, phrase: phrase, strict: strict,
                               title: parts.count > 1 ? parts[1] : nil,
                               when: parts.count > 2 ? parts[2] : nil,
                               location: parts.count > 3 ? parts[3] : nil,
-                              now: rowNow, label: label))
+                              now: rowNow, moving: moving, label: label))
         }
         return cases
+    }
+
+    /// "Tue Dec 1 7:00 PM–8:00 PM" (same day) as a timed event in this year.
+    static func movingEvent(title: String, when: String) -> CalendarEvent? {
+        let halves = when.components(separatedBy: "–")
+        guard halves.count == 2 else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = timeZone
+        f.dateFormat = "EEE MMM d yyyy h:mm a"
+        let year = calendar.component(.year, from: now)
+        guard let start = f.date(from: "\(halves[0].trimmingCharacters(in: .whitespaces).components(separatedBy: " ").prefix(3).joined(separator: " ")) \(year) \(halves[0].trimmingCharacters(in: .whitespaces).components(separatedBy: " ").dropFirst(3).joined(separator: " "))") else { return nil }
+        let day = halves[0].trimmingCharacters(in: .whitespaces).components(separatedBy: " ").prefix(3).joined(separator: " ")
+        guard let end = f.date(from: "\(day) \(year) \(halves[1].trimmingCharacters(in: .whitespaces))") else { return nil }
+        let place = Destination(provider: .google, calendarID: "table", calendarName: "Table")
+        return CalendarEvent(id: "table", destination: place, title: title, start: start, end: end)
+    }
+
+    /// A /move row as a draft, so it's described and compared like any other.
+    static func moveDraft(_ event: CalendarEvent, typed: String, now: Date) -> EventDraft {
+        var d = EventDraft()
+        d.title = event.title
+        guard let plan = MovePlanner.plan(event, typed: typed, now: now, calendar: calendar) else { return d }
+        d.start = plan.start
+        d.end = plan.end
+        d.isAllDay = plan.isAllDay
+        d.dateConfidence = plan.isGuess ? .guess : .confident
+        return d
     }
 
     public static func run(_ cases: [Case]) -> [Result] {
         let parser = QuickAddParser()
         return cases.map { c in
-            let d = parser.parse(c.phrase, now: c.now ?? now, calendar: calendar)
+            let d = c.moving.map { moveDraft($0, typed: c.phrase, now: c.now ?? now) } ?? parser.parse(c.phrase, now: c.now ?? now, calendar: calendar)
             let when = describe(d)
             var mismatches: [String] = []
             if let t = c.title, t != "*" {
@@ -106,7 +146,7 @@ public enum CaseTable {
                 if place == "-" ? !d.location.isEmpty : d.location != place { mismatches.append("location") }
                 else if wantGuess && d.locationConfidence != .guess { mismatches.append("location should be a guess") }
             }
-            if d.canSave != (d.start != nil) { mismatches.append("save") }
+            if c.moving == nil, d.canSave != (d.start != nil) { mismatches.append("save") }
             let place = d.locationConfidence == .guess && !d.location.isEmpty ? d.location + " (guess)" : d.location
             return Result(testCase: c, gotTitle: d.title, gotWhen: when, gotLocation: place, mismatches: c.strict ? mismatches : [])
         }

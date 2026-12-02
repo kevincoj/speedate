@@ -121,7 +121,8 @@ public enum EventSearch {
             let titleWords = e.title.lowercased().split { !$0.isLetter && !$0.isNumber }
             return query.words.allSatisfy { w in titleWords.contains { $0.hasPrefix(w) } }
         }
-        return Array(found.sorted { ($0.start, $0.title) < ($1.start, $1.title) }.prefix(limit))
+        // Events already under way (e.g. a two-week enrollment period) come after those that haven't started.
+        return Array(found.sorted { ($0.start <= now ? 1 : 0, $0.start, $0.title) < ($1.start <= now ? 1 : 0, $1.start, $1.title) }.prefix(limit))
     }
 
     /// The days to fetch when the popup opens: today and the next 60 days.
@@ -137,6 +138,8 @@ public struct MovePlan: Equatable, Sendable {
     public var end: Date
     public var isAllDay: Bool
     public var notes: [String]
+    /// The new time is a guess (e.g. a bare hour with no am/pm).
+    public var isGuess = false
 }
 
 public enum MovePlanner {
@@ -155,15 +158,42 @@ public enum MovePlanner {
             var notes: [String] = []
             if hit.hasTime { notes.append("All-day event: only the day changes.") }
             if start < calendar.startOfDay(for: now) { notes.append("⚠ This time has passed") }
-            return MovePlan(start: start, end: end, isAllDay: true, notes: notes)
+            var plan = MovePlan(start: start, end: end, isAllDay: true, notes: notes)
+            plan.isGuess = hit.confidence == .guess
+            return plan
         }
 
         let day = calendar.startOfDay(for: hit.hasDay ? hit.start : event.start)
         let clock = calendar.dateComponents([.hour, .minute], from: hit.hasTime ? hit.start : event.start)
-        guard let start = calendar.date(bySettingHour: clock.hour ?? 0, minute: clock.minute ?? 0, second: 0, of: day) else { return nil }
+        var hour = clock.hour ?? 0
+        var isGuess = hit.confidence == .guess
+        // A bare hour ("tmr at 9"): morning or evening comes from the event, not the usual default.
+        if hit.hasTime, !saysHalfOfDay(input), TimeContext.kind(in: input) == nil, DateFinder.vague.firstMatch(in: input) == nil {
+            let written = hour % 12 == 0 ? 12 : hour % 12
+            if TimeContext.kind(in: event.title) != nil {
+                hour = TimeContext.hour(forBare: written, in: event.title)
+            } else {
+                let wasAfternoon = calendar.component(.hour, from: event.start) >= 12
+                hour = written % 12 + (wasAfternoon ? 12 : 0)
+            }
+            isGuess = true
+        }
+        guard let midnight = Optional(day),
+              let start = calendar.date(byAdding: .minute, value: hour * 60 + (clock.minute ?? 0), to: midnight) else { return nil }
         let length = hit.hasTime && hit.duration > 0 ? hit.duration : event.end.timeIntervalSince(event.start)
-        return MovePlan(start: start, end: start.addingTimeInterval(length), isAllDay: false,
-                        notes: start < now ? ["⚠ This time has passed"] : [])
+        var plan = MovePlan(start: start, end: start.addingTimeInterval(length), isAllDay: false,
+                            notes: start < now ? ["⚠ This time has passed"] : [])
+        plan.isGuess = isGuess
+        return plan
+    }
+
+    /// The typed text already says which half of the day: am/pm, noon, midnight, or a 24-hour time ("21:00", "0:30").
+    /// (Time-of-day words like "morning" or "dinner" are checked separately, with the date reader's own list.)
+    private static let halfOfDay = try! NSRegularExpression(
+        pattern: #"\d\s*(?:a\.?\s?m\.?|p\.?\s?m\.?|[ap])(?![a-z])|\bnoon\b|\bmidnight\b|\b(?:0\d?|1[3-9]|2[0-3]):\d\d"#,
+        options: [.caseInsensitive])
+    private static func saysHalfOfDay(_ text: String) -> Bool {
+        halfOfDay.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
     }
 }
 
@@ -177,6 +207,9 @@ public enum CommandChecks {
 
     public static func notes(for event: CalendarEvent, command: SlashCommand) -> [String] {
         var notes: [String] = []
+        if event.notYours {
+            notes.append("⚠ This is on “\(event.destination.calendarName)” — it changes their calendar too.")
+        }
         if event.guestCount > 0 && blocked(event) == nil {
             notes.append("Has \(event.guestCount) guest\(event.guestCount == 1 ? "" : "s"): they won't be notified.")
         }

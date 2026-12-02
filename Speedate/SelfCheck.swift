@@ -179,6 +179,7 @@ enum SelfCheck {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("speedate-selfcheck-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         let model = AppModel(automaticRetry: false, outboxURL: dir.appendingPathComponent("outbox.json"), historyURL: nil)
+        model.openLinks = false  // bubble clicks are recorded, not opened
         let quickAdd = QuickAddController(parser: QuickAddParser(), calendarName: "Self-check") { _, _ in }
         let checklist = ChecklistController(model: model, quickAdd: quickAdd)
         let capture = CaptureController(quickAdd: quickAdd, bubble: model.bubble)
@@ -400,6 +401,10 @@ enum SelfCheck {
         check(!checklist.isShown && model.bubble.shownTitle == "Added 2 of 3 · 1 waiting",
               "Checklist: ⌘Enter adds all; partial failure says “Added 2 of 3 · 1 waiting”")
         check(model.outbox.items.map(\.draft.title) == ["Final exam"], "Checklist: the one that wasn't added is kept, waiting")
+        model.bubble.clickBody()
+        let soonest = RecentlyAdded.link(eventID: "selfcheck-Midterm 1", destination: model.outbox.items[0].destination)
+        check(model.lastOpened != nil && model.lastOpened == soonest,
+              "Bubble: clicking “Added 2 of 3” opens the soonest-dated event added (Midterm 1, not Midterm 2 saved after it)")
         let menu = NSMenu()
         StatusMenu.fill(menu, model: model, .init())
         let recent = recentLines(menu)
@@ -457,10 +462,13 @@ enum SelfCheck {
             CalendarEvent(id: "m2", destination: classes, title: "Midterm 2", start: at(11, 6, 9), end: at(11, 6, 9, 50), guestCount: 3, isRecurring: true),
             CalendarEvent(id: "d1", destination: home, title: "Dinner with Sam", start: at(10, 7, 19), end: at(10, 7, 20)),
             CalendarEvent(id: "r1", destination: home, title: "Review", start: at(10, 8, 10), end: at(10, 8, 11), guestCount: 2),
+            CalendarEvent(id: "s1", destination: Destination(provider: .google, calendarID: "c_shared", calendarName: "speedtest changes"),
+                          title: "Shared studio", start: at(10, 9, 13), end: at(10, 9, 14), notYours: true),
         ]
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("speedate-selfcheck-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         let model = AppModel(automaticRetry: false, outboxURL: dir.appendingPathComponent("outbox.json"), historyURL: nil)
+        model.openLinks = false  // bubble clicks are recorded, not opened
         var fetches = 0
         model.testFetch = { _ in fetches += 1; return events }
         let standIn = StandInCalendar()
@@ -484,8 +492,8 @@ enum SelfCheck {
         quickAdd.typeInTopBox("/move mid")
         settle()
         print("      /move mid: \(quickAdd.shownCommandLines)")
-        check(quickAdd.shownCommandLines.count == 2 && quickAdd.shownCommandLines[0].hasPrefix("Midterm 1    Fri Oct 9, 9:00–9:50 AM")
-              && quickAdd.shownCommandLines[1].hasPrefix("Midterm 2"), "Commands: “/move mid” lists the matches, soonest first")
+        check(quickAdd.shownCommandLines.count == 2 && quickAdd.shownCommandLines[0] == "Midterm 1    Fri Oct 9, 9:00–9:50 AM    Classes"
+              && quickAdd.shownCommandLines[1].hasPrefix("Midterm 2"), "Commands: “/move mid” lists the matches, soonest first, each with its calendar's name")
         check(fetches == 1, "Commands: your calendar is read once when “/” is typed, then filtered as you type (\(fetches) reads)")
         quickAdd.pressKey(125, String(Character(UnicodeScalar(NSDownArrowFunctionKey)!)))
         quickAdd.pressKey(36, "\r")
@@ -504,10 +512,13 @@ enum SelfCheck {
         check(!quickAdd.isShown && model.lastCommandBubble == "Moved “Midterm 2”" && standIn.log == ["move Midterm 2"],
               "Commands: Enter moves it and the bubble says “Moved “Midterm 2””")
         check(model.recent.items.first?.title == "Midterm 2", "Commands: the moved event goes to the top of Recently added")
+        check(model.bubble.opensOnClick, "Bubble: “Moved” opens the event when clicked")
         model.bubble.press("Undo")
         waitFor { model.lastCommandBubble != "Moved “Midterm 2”" }
         check(standIn.log == ["move Midterm 2", "move Midterm 2"] && model.lastCommandBubble == "Moved back “Midterm 2”" && model.recent.items.isEmpty,
               "Commands: Undo moves it back")
+        model.bubble.clickBody()
+        check(model.lastOpened == RecentlyAdded.link(eventID: "m2", destination: classes), "Bubble: clicking “Moved back” opens the event")
 
         // Delete, then the menu's "Undo delete" for 10 minutes.
         quickAdd.show()
@@ -521,6 +532,9 @@ enum SelfCheck {
         quickAdd.pressKey(36, "\r")
         waitFor { model.lastCommandBubble == "Deleted “Dinner with Sam”" }
         check(standIn.log.last == "delete Dinner with Sam", "Commands: the second Enter deletes it")
+        model.bubble.clickBody()
+        check(model.lastOpened == NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal"),
+              "Bubble: clicking “Deleted” (Apple) opens Calendar (Apple has no link for a day)")
         let menu = NSMenu()
         StatusMenu.fill(menu, model: model, .init())
         check(menu.items.first?.title == "Undo delete “Dinner with Sam”", "Menu: “Undo delete “Dinner with Sam”” is at the top after a delete")
@@ -546,6 +560,17 @@ enum SelfCheck {
         quickAdd.pressKey(36, "\r")
         quickAdd.typeInTopBox(quickAdd.shownQuery + "today 9am")
         check(quickAdd.shownCommandLines.contains("⚠ This time has passed"), "Commands: a new time that has passed says “⚠ This time has passed”")
+        quickAdd.typeInTopBox("/move Dinner with Sam to tmr at 9")
+        print("      bare hour: \(quickAdd.shownCommandLines.dropFirst().first ?? "")")
+        check(quickAdd.shownCommandLines.dropFirst().first == "Wed Oct 7, 7:00–8:00 PM  →  Wed Oct 7, 9:00–10:00 PM (guess)",
+              "Commands: “tmr at 9” for a 7 PM dinner is 9 PM, marked as a guess")
+        quickAdd.typeInTopBox("/delete shared")
+        settle()
+        quickAdd.pressKey(36, "\r")
+        settle()
+        print("      shared: \(quickAdd.shownCommandLines)")
+        check(quickAdd.shownCommandLines.contains("⚠ This is on “speedtest changes” — it changes their calendar too."),
+              "Commands: an event on a calendar that isn't yours warns before confirming")
         quickAdd.pressKey(53, "\u{1B}")
         check(!quickAdd.isShown, "Commands: Esc closes the popup")
 

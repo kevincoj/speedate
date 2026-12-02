@@ -101,7 +101,8 @@ final class AppleCalendarProvider: CalendarEditing {
     }
     private var deleted: [String: Kept] = [:]
 
-    /// Upcoming events in the calendars you can change (not subscriptions or birthdays).
+    /// Upcoming events in the calendars you can change (not subscriptions or birthdays). Apple doesn't say who owns a
+    /// calendar, so only events Calendar marks as organized by someone else get the "not yours" warning.
     func upcoming(_ range: DateInterval) async throws -> [CalendarEvent] {
         try await ensureAccess()
         let calendars = store.calendars(for: .event).filter {
@@ -132,7 +133,8 @@ final class AppleCalendarProvider: CalendarEditing {
         return CalendarEvent(id: e.eventIdentifier ?? "", destination: Destination(provider: .apple, calendarID: name, calendarName: name),
                              title: e.title ?? "(No title)", location: e.location ?? "", notes: e.notes ?? "",
                              start: e.isAllDay ? cal.startOfDay(for: e.startDate) : e.startDate, end: end, isAllDay: e.isAllDay,
-                             guestCount: guests, isRecurring: e.hasRecurrenceRules || e.isDetached, organizedByOther: byOther, handle: handle)
+                             guestCount: guests, isRecurring: e.hasRecurrenceRules || e.isDetached, organizedByOther: byOther,
+                             notYours: e.organizer.map { !$0.isCurrentUser } ?? false, handle: handle)
     }
 
     /// The picked event, found again by its ID (and, for a repeating event, which occurrence), since search

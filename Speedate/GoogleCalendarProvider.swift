@@ -72,22 +72,48 @@ final class GoogleCalendarClient {
 
     // MARK: /move and /delete (every change: sendUpdates=none, one occurrence only)
 
-    /// Upcoming events in every calendar you own, occurrences one by one.
+    /// Upcoming events in every calendar you can edit, occurrences one by one.
     func upcoming(_ range: DateInterval) async throws -> [CalendarEvent] {
-        let calendars = try await listCalendars().calendars
+        // Every calendar you can edit; ones that aren't yours are marked, so the popup warns before changing them.
+        let (listData, listStatus) = try await request("GET", url(GoogleEventRequests.calendarList))
+        try Self.check(listStatus, listData, doing: "list your calendars")
+        let calendars = try GoogleEventRequests.editableCalendars(listData)
         var events: [CalendarEvent] = []
         for c in calendars {
             let destination = Destination(provider: .google, calendarID: c.id, calendarName: c.name)
             var token: String?
             repeat {
                 let (data, status) = try await request("GET", url(GoogleEventRequests.list(calendarID: c.id, range: range, pageToken: token)))
+                // Speedate's Google permission covers "calendars you own": if Google won't let it read one shared
+                // with you, that calendar is left out rather than failing the whole search. Your own still fail loudly.
+                if !c.isMine && (status == 403 || status == 404) {
+                    log.info("/move search left out a shared calendar Google wouldn't read (HTTP \(status))")
+                    break
+                }
                 try Self.check(status, data, doing: "search “\(c.name)”")
-                let page = try GoogleEventRequests.parse(data, destination: destination)
+                let page = try GoogleEventRequests.parse(data, destination: destination, notYours: !c.isMine)
                 events += page.events
                 token = page.nextPageToken
             } while token != nil
         }
         return events
+    }
+
+    /// `--calendar-report`: every calendar in the list, by name only: searched or not, and whether it's yours.
+    func calendarReport() async throws -> [String] {
+        let (data, status) = try await request("GET", url("users/me/calendarList?maxResults=250"))
+        try Self.check(status, data, doing: "list your calendars")
+        let editable = try GoogleEventRequests.editableCalendars(data)
+        let items = ((try JSONSerialization.jsonObject(with: data)) as? [String: Any])?["items"] as? [[String: Any]] ?? []
+        return items.map { item in
+            let id = item["id"] as? String ?? ""
+            let role = item["accessRole"] as? String ?? "?"
+            if let c = editable.first(where: { $0.id == id }) {
+                return "searched   \(c.isMine ? "yours        " : "NOT yours (warns)") \(role.padding(toLength: 6, withPad: " ", startingAt: 0))  \(c.name)"
+            }
+            let name = (item["summaryOverride"] as? String) ?? (item["summary"] as? String) ?? "?"
+            return "left out   (\(role), can't edit)              \(name.contains("@") ? String(name.prefix { $0 != "@" }) : name)"
+        }
     }
 
     func move(_ event: CalendarEvent, start: Date, end: Date, isAllDay: Bool) async throws -> CalendarEvent {

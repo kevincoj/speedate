@@ -15,11 +15,11 @@ final class SlashCommandTests: XCTestCase {
     let mac = Destination(provider: .apple, calendarID: "Home", calendarName: "Home")
 
     func event(_ title: String, _ start: Date, minutes: Int = 60, id: String? = nil, in dest: Destination? = nil,
-               allDay: Bool = false, guests: Int = 0, recurring: Bool = false, byOther: Bool = false) -> CalendarEvent {
+               allDay: Bool = false, guests: Int = 0, recurring: Bool = false, byOther: Bool = false, notYours: Bool = false) -> CalendarEvent {
         let end = allDay ? cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: start))! : start.addingTimeInterval(Double(minutes) * 60)
         return CalendarEvent(id: id ?? "\(title)-\(Int(start.timeIntervalSince1970))", destination: dest ?? classes, title: title,
                              start: allDay ? cal.startOfDay(for: start) : start, end: end, isAllDay: allDay,
-                             guestCount: guests, isRecurring: recurring, organizedByOther: byOther)
+                             guestCount: guests, isRecurring: recurring, organizedByOther: byOther, notYours: notYours)
     }
 
     // MARK: Commands and aliases
@@ -66,7 +66,9 @@ final class SlashCommandTests: XCTestCase {
         events.append(event("Lab now", date(10, 6, 17, 30)))                 // still going: counts
         events.append(event("Lab far", date(10, 6, 18).addingTimeInterval(70 * 86_400)))  // past 60 days
         let found = EventSearch.matches(events, query: "lab", now: now, calendar: cal)
-        XCTAssertEqual(found.map(\.title), ["Lab now", "Lab 1", "Lab 2", "Lab 3", "Lab 4"])
+        // Still going counts, but after the ones that haven't started (owner, 2026-12-02), so the top 5 are all upcoming.
+        XCTAssertEqual(found.map(\.title), ["Lab 1", "Lab 2", "Lab 3", "Lab 4", "Lab 5"])
+        XCTAssertEqual(EventSearch.matches(events, query: "lab now", now: now, calendar: cal).map(\.title), ["Lab now"])
         XCTAssertFalse(EventSearch.matches(events, query: "lab far", now: now, calendar: cal).contains { $0.title == "Lab far" })
     }
 
@@ -208,6 +210,70 @@ final class SlashCommandTests: XCTestCase {
         XCTAssertEqual(CommandChecks.notes(for: event("Review", date(10, 8, 10), guests: 1), command: .delete), ["Has 1 guest: they won't be notified."])
         XCTAssertEqual(CommandChecks.notes(for: event("Review", date(10, 8, 10)), command: .move), [])
         XCTAssertNil(CommandChecks.blocked(event("Review", date(10, 8, 10), guests: 3)))
+    }
+
+    // MARK: Calendars that aren't yours (owner, 2026-12-02: a shared "valerie" calendar showed up)
+
+    func testOthersCalendarWarnsBeforeConfirming() {
+        let shared = Destination(provider: .google, calendarID: "x@group.calendar.google.com", calendarName: "valerie")
+        let e = event("ARCH 202a", date(10, 8, 10), in: shared, recurring: true, notYours: true)
+        XCTAssertEqual(CommandChecks.notes(for: e, command: .delete),
+                       ["⚠ This is on “valerie” — it changes their calendar too.", "Repeating event: only this one is deleted."])
+        XCTAssertEqual(CommandChecks.notes(for: e, command: .move).first, "⚠ This is on “valerie” — it changes their calendar too.")
+        XCTAssertEqual(CommandChecks.notes(for: event("Mine", date(10, 8, 10)), command: .move), [])
+    }
+
+    /// Google calls anyone a calendar is shared with under "manage sharing" an "owner"; only the data owner is you.
+    func testGoogleCalendarListEditableOnlyWithOwnership() throws {
+        let json = """
+        {"items": [
+          {"id": "me@example.com", "summary": "me@example.com", "accessRole": "owner", "primary": true},
+          {"id": "c_own@group.calendar.google.com", "summary": "Speedate", "accessRole": "owner", "dataOwner": "me@example.com"},
+          {"id": "c_manage@group.calendar.google.com", "summary": "speedtest manage", "accessRole": "owner", "dataOwner": "friend@example.com"},
+          {"id": "c_changes@group.calendar.google.com", "summary": "speedtest changes", "accessRole": "writer", "dataOwner": "friend@example.com"},
+          {"id": "c_view@group.calendar.google.com", "summary": "speedtest view only", "accessRole": "reader", "dataOwner": "friend@example.com"},
+          {"id": "c_busy@group.calendar.google.com", "summary": "busy", "accessRole": "freeBusyReader"},
+          {"id": "valerie@example.com", "summary": "valerie@example.com", "accessRole": "writer"},
+          {"id": "c_renamed@group.calendar.google.com", "summary": "ugly name", "summaryOverride": "Work", "accessRole": "owner", "dataOwner": "me@example.com"}
+        ]}
+        """
+        let list = try GoogleEventRequests.editableCalendars(Data(json.utf8))
+        XCTAssertEqual(list.map(\.name), ["Main calendar", "Speedate", "speedtest manage", "speedtest changes", "valerie", "Work"])
+        XCTAssertEqual(list.map(\.isMine), [true, true, false, false, false, true])
+        XCTAssertFalse(list.contains { $0.name.contains("view only") || $0.name == "busy" })
+        XCTAssertTrue(GoogleEventRequests.calendarList.contains("minAccessRole=writer"))
+    }
+
+    func testGoogleEventsOnOthersCalendarsAreMarked() throws {
+        let json = #"{"items": [{"id": "a1", "status": "confirmed", "summary": "Auto CAD 245", "start": {"dateTime": "2026-10-08T10:00:00-07:00"}, "end": {"dateTime": "2026-10-08T11:00:00-07:00"}, "organizer": {"email": "c_x@group.calendar.google.com", "self": true}}]}"#
+        let shared = Destination(provider: .google, calendarID: "c_x@group.calendar.google.com", calendarName: "valerie")
+        XCTAssertTrue(try GoogleEventRequests.parse(Data(json.utf8), destination: shared, notYours: true).events[0].notYours)
+        XCTAssertFalse(try GoogleEventRequests.parse(Data(json.utf8), destination: classes).events[0].notYours)
+    }
+
+    // MARK: Order: events that already started come after those that haven't
+
+    func testStartedEventsComeAfterUpcomingOnes() {
+        let enrollment = event("Winter 2027 enrollment", date(10, 1, 9), minutes: 60 * 24 * 20)  // Oct 1–21, under way
+        let party = event("Winter party", date(10, 10, 19))
+        let fair = event("Winter fair", date(10, 7, 12))
+        XCTAssertEqual(EventSearch.matches([enrollment, party, fair], query: "winter", now: now, calendar: cal).map(\.title),
+                       ["Winter fair", "Winter party", "Winter 2027 enrollment"])
+    }
+
+    // MARK: A bare hour in /move is read from the event (owner, 2026-12-02: "tmr at 9" moved a 7 PM dinner to 9 AM)
+
+    @MainActor
+    func testMoveBareHourFollowsTheEventAndIsMarkedAsAGuess() async {
+        let dinner = event("Dinner with bibbi", date(10, 7, 19))
+        let session = SlashSession(now: { self.now }, calendar: cal) { _ in [dinner] }
+        session.textChanged("/move din")
+        await session.waitForFetches()
+        XCTAssertEqual(session.enter(), .setText("/move Dinner with bibbi to "))
+        session.textChanged("/move Dinner with bibbi to tmr at 9")
+        XCTAssertEqual(session.oldToNew, "Wed Oct 7, 7:00–8:00 PM  →  Wed Oct 7, 9:00–10:00 PM (guess)")
+        session.textChanged("/move Dinner with bibbi to tmr at 9pm")
+        XCTAssertEqual(session.oldToNew, "Wed Oct 7, 7:00–8:00 PM  →  Wed Oct 7, 9:00–10:00 PM")
     }
 
     func testAppleEventsWithGuestsAreRefused() {
