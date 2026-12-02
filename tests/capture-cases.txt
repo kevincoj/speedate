@@ -152,6 +152,8 @@ events: 2
 best: Quiz | all-day Fri Dec 4 | -
 event 2: Quiz | all-day Thu Dec 3 | -
 reference: Mon 3:12 PM
+event 2 notes: quiz friday
+event 2 notes: nvm quiz is thursday
 
 === No timestamp: relative dates are guesses
 now: Tue Dec 1 2026 10:00 AM
@@ -325,6 +327,13 @@ past: 2
 best: Final exam | Mon Dec 7 11:30 AM–2:30 PM | -
 event 1: Midterm 1 | Fri Oct 23 11:00 AM–11:50 AM | -
 event 2: Midterm 2 | Fri Nov 20 11:00 AM–11:50 AM | -
+notes: Exact times and rules of exams
+notes: Final exam:
+notes not: Midterm 1
+notes not: reference sheet
+notes not: Binary trees
+event 1 notes: Exact times and rules of exams
+event 1 notes: Midterm 1:
 
 # --- Which event is "best" ---
 
@@ -496,3 +505,120 @@ PARTY FRI 9P
 expect:
 events: 1
 best: * | Fri Dec 4 9:00 PM–10:00 PM | *
+
+=== Email with two dates in separate paragraphs: weak titles ("The first") use the subject; notes keep the whole email (owner 2026-12-01)
+now: Tue Dec 1 2026 10:00 AM
+text:
+From: CS 35L TA
+Sent: Monday, November 30, 2026 3:02 PM
+Subject: Review sessions
+
+The first is Thursday at 5 in MS 6229.
+
+The second is Friday at 3 in Boelter 3400.
+expect:
+events: 2
+best: Review session* | Thu Dec 3 5:00 PM–6:00 PM | MS 6229
+event 2: Review session* | Fri Dec 4 3:00 PM–4:00 PM | Boelter 3400
+notes: From: CS 35L TA
+notes: The second is Friday
+event 2 notes: Subject: Review sessions
+event 2 notes: The first is Thursday
+
+=== Weak titles ("It", "This") use the nearest heading (owner 2026-12-01)
+now: Tue Dec 1 2026 10:00 AM
+text:
+[24] Winter Formal
+
+It is Friday Dec 11 at 8pm.
+
+This ends Saturday Dec 12 at 1am.
+expect:
+events: 2
+best: Winter Formal | Fri Dec 11 8:00 PM–9:00 PM | -
+event 2: Winter Formal | Sat Dec 12 1:00 AM–2:00 AM | -
+
+=== List under an email subject: each item's notes start with the subject, then its own lines (owner 2026-12-01)
+now: Tue Dec 1 2026 10:00 AM
+text:
+From: Course staff
+Sent: Monday, November 30, 2026 9:00 AM
+Subject: Upcoming deadlines
+
+Problem Set 8
+Due: Dec 4 at 11:59pm
+Project Draft
+Due: Dec 9 at 5pm
+expect:
+events: 2
+best: Problem Set 8 | deadline Fri Dec 4 ending 11:59 PM | -
+event 2: Project Draft | deadline Wed Dec 9 ending 5:00 PM | -
+notes: Upcoming deadlines
+notes: Problem Set 8
+notes not: Project Draft
+notes not: Course staff
+event 2 notes: Upcoming deadlines
+event 2 notes: Project Draft
+event 2 notes not: Problem Set 8
+
+=== Email with short dated paragraphs isn't a list: the whole email stays in the notes (review 2026-12-01)
+now: Tue Dec 1 2026 10:00 AM
+text:
+Subject: Lab meeting
+
+Hi all,
+
+Reminder that we meet
+Monday Dec 7 at 10am in Boelter 4532.
+
+Also, the journal club
+Monday Dec 14 at 10am, Sara presents.
+
+Thanks,
+Dana
+expect:
+events: 2
+notes: Subject: Lab meeting
+notes: journal club
+event 2 notes: Reminder that we meet
+event 2 notes: Dana
+
+=== A list in an email starts each item's notes with the subject, not the greeting (review 2026-12-01)
+now: Tue Dec 1 2026 10:00 AM
+text:
+Subject: Reminders
+Hi everyone
+Quiz 3 on Thursday Dec 3 at 9am
+Quiz 4 on Thursday Dec 10 at 9am
+expect:
+events: 2
+best: Quiz 3 | Thu Dec 3 9:00 AM–10:00 AM | -
+notes: Reminders
+notes not: Hi everyone
+notes not: Quiz 4
+event 2 notes: Reminders
+
+=== Chat lines that each have a date but are sentences keep the whole chat (review 2026-12-01)
+now: Tue Dec 1 2026 10:00 AM
+text:
+can we do Friday at 6?
+or Saturday at 6 works too
+expect:
+events: 2
+notes: or Saturday at 6 works too
+event 2 notes: can we do Friday at 6?
+
+=== "It's Leo's piano recital" keeps its own title; a reply subject loses "Re:" (review 2026-12-01)
+now: Tue Dec 1 2026 10:00 AM
+text:
+Subject: Family stuff
+
+It's Leo's piano recital Saturday at 2pm.
+
+Subject: Re: Acme demo
+
+That one is Thursday at 11am.
+expect:
+events: 2
+best: It's Leo's piano recital | Sat Dec 5 2:00 PM–3:00 PM | -
+event 2: Acme demo | Thu Dec 3 11:00 AM–12:00 PM | -
