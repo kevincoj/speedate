@@ -22,10 +22,17 @@ public struct DateHit: Equatable, Sendable {
 /// "now". The detector is kept only as a fallback for unusual absolute date formats, which don't depend on "now".
 public final class DateFinder: @unchecked Sendable {  // only constants after init: safe to share between threads
     private let detector: NSDataDetector
+    /// Text read from the screen (captures): a lone "a"/"p" ("1A", "9p") needs time context to be am/pm, since
+    /// pages are full of codes. Typed text (quick-add, row edits) reads "dinner 7p" as 7 PM.
+    public let screenText: Bool
 
-    public init() {
+    public init(screenText: Bool) {
         detector = try! NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue)
+        self.screenText = screenText
     }
+
+    /// For typed text.
+    public convenience init() { self.init(screenText: false) }
 
     // MARK: Pieces found in the text
 
@@ -119,7 +126,7 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
 
     public func find(in text: String, now: Date = Date(), calendar: Calendar = .current) -> [DateHit] {
         let days = Self.findDays(in: text)
-        let (times, vagueTimes) = Self.findTimes(in: text, days: days)
+        let (times, vagueTimes) = Self.findTimes(in: text, days: days, screenText: screenText)
 
         var hits = pair(days: days, times: times, vague: vagueTimes, now: now, calendar: calendar)
         if hits.isEmpty {
@@ -212,7 +219,7 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         return days.count >= 2 ? days : nil
     }
 
-    static func findTimes(in text: String, days: [DayMatch]) -> (explicit: [TimeMatch], vague: [TimeMatch]) {
+    static func findTimes(in text: String, days: [DayMatch], screenText: Bool = false) -> (explicit: [TimeMatch], vague: [TimeMatch]) {
         let taken = days.map(\.range)
         var found: [TimeMatch] = []
         var used = taken
@@ -229,11 +236,12 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         func isLetterMeridiem(_ m: NSTextCheckingResult, _ i: Int) -> Bool {
             m.range(at: i).location != NSNotFound && !text.substring(m.range(at: i)).lowercased().contains("m")
         }
-        /// "DIS 1A", "LEC 1A": a section word right before the number makes it a code.
-        /// ("M73A", "33A" are codes anyway: glued to letters, or not an hour, or with no time context.)
+        /// "DIS 1A", "LEC 1A": a section word in capitals right before the number makes it a code ("lab 2p" is a time).
+        /// ("M73A" is never read: the number is glued to a letter.)
         func sectionCode(before location: Int) -> Bool {
             let before = ns.substring(to: location)
-            guard let m = before.range(of: #"([A-Za-z]+)\s+$"#, options: .regularExpression) else { return false }
+            guard let m = before.range(of: #"([A-Z]+)\s+$"#, options: .regularExpression),
+                  before.range(of: #"[a-z][A-Z]+\s+$"#, options: .regularExpression) == nil else { return false }
             return Self.sectionWords.contains(before[m].trimmingCharacters(in: .whitespaces).lowercased())
         }
         func hasTimeContext(_ r: NSRange) -> Bool {
@@ -277,8 +285,8 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
             guard let h = int(m, 1), (1...12).contains(h), let pm = mer(m, 3) else { continue }
             if isLetterMeridiem(m, 3) {
                 if sectionCode(before: m.range.location) { continue }
-                // "11:30p" is clearly a time; "1A" needs context.
-                if m.range(at: 2).location == NSNotFound && !hasTimeContext(m.range) { continue }
+                // On screen, "1A" needs context ("11:30p" is clearly a time); typed, "dinner 7p" is 7 PM.
+                if screenText && m.range(at: 2).location == NSNotFound && !hasTimeContext(m.range) { continue }
             }
             add(TimeMatch(range: m.range, hour: to24(h, pm: pm), minute: int(m, 2) ?? 0, end: nil, confidence: .confident, vague: false, removeFromTitle: true))
         }

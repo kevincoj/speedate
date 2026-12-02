@@ -467,3 +467,21 @@ expect:
 events: 2
 best: HW 5 | deadline Fri Dec 4 ending 11:59 PM | -
 event 2: HW 6 | deadline Wed Dec 2 ending 11:59 PM | -
+
+=== Captured "DIS 1A" is a code; a lone a/p with no context isn't a time on screen (owner 2026-12-01)
+now: Tue Dec 1 2026 10:00 AM
+text:
+MATH 33A DIS 1A quiz Fri Dec 4
+
+review 7p
+expect:
+events: 1
+best: * | all-day Fri Dec 4 | -
+
+=== Captured capitals with a day: "PARTY FRI 9P" is Fri 9 PM (owner 2026-12-01)
+now: Tue Dec 1 2026 10:00 AM
+text:
+PARTY FRI 9P
+expect:
+events: 1
+best: * | Fri Dec 4 9:00 PM–10:00 PM | *

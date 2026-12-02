@@ -92,16 +92,20 @@ lunch at 11p                            | Lunch                  | Mon Nov 30 11
 gym 9a tmr                              | Gym                    | Tue Dec 1 9:00 AM–10:00 AM (sure)    | -
 call 11:30p                             | Call                   | Mon Nov 30 11:30 PM–Tue Dec 1 12:30 AM | -
 standup 9:15a fri                       | Standup                | Fri Dec 4 9:15 AM–10:15 AM           | -
-meeting 10A                             | Meeting 10A            | none                                 | -
+meeting 10A                             | Meeting                | Tue Dec 1 10:00 AM–11:00 AM (sure)   | -
 party 9 P.M.                            | Party                  | * 9:00 PM–10:00 PM (sure)            | -
 dinner fri 7p-9p                        | Dinner                 | Fri Dec 4 7:00 PM–9:00 PM            | -
 class 10a-11:50a                        | Class                  | Tue Dec 1 10:00 AM–11:50 AM          | -
 lunch at 1 a friend's place             | *                      | Tue Dec 1 1:00 PM–2:00 PM (guess)    | *
 hw 3 by 11p                             | Hw 3                   | deadline Mon Nov 30 ending 11:00 PM  | -
 
-# Bug 2026-12-01 (course page): section and course codes aren't times. A lone a/p needs time context:
-# after at/@/by/from, in a range, or right next to a date or day word; never after DIS/LEC/SEM/LAB/SEC or in an all-caps code.
-math 33a dis 1a                         | *                      | none                                 | *
+# Bug 2026-12-01 (course page): section and course codes aren't times. Typed: an attached a/p is a time ("7p"), except
+# right after a code word in capitals (DIS/LEC/SEM/SEC/LAB) or glued to letters ("M73A"). (Captures are stricter: capture-cases.)
+MATH 33A DIS 1A                         | *                      | none                                 | *
+dinner 7p                               | Dinner                 | Tue Dec 1 7:00 PM–8:00 PM (sure)     | -
+lab 2p tmr                              | Lab                    | Tue Dec 1 2:00 PM–3:00 PM (sure)     | -
+meeting 10a                             | Meeting                | Tue Dec 1 10:00 AM–11:00 AM (sure)   | -
+gym 9a                                  | Gym                    | Tue Dec 1 9:00 AM–10:00 AM (sure)    | -
 OCEAN SCI M73A DIS 1A                     | *                      | none                                 | *
 MATH 61 LEC 1                           | *                      | none                                 | *
 OCEAN SCI M73A DIS 1A dec 5 8am           | *                      | Sat Dec 5 8:00 AM–9:00 AM            | *
