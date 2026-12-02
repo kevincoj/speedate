@@ -93,8 +93,15 @@ final class BubbleController {
     /// ⌘Z only on a bubble that fades by itself ("Added ✓", 4 s): one that stays (e.g. "Added 2 of 3 · 1 waiting")
     /// would otherwise hold ⌘Z in every app until it's closed.
     private var fades = false
+    /// A bubble that stays (failed) holds its keys only this long; then they're released and only clicks work.
+    static let failureKeyLifetime: TimeInterval = 10
+    var keyLifetime = failureKeyLifetime
+    private var keysExpired = false
+    private var keyExpiry: DispatchWorkItem?
+    private var buttons: [NSButton] = []
     private var keysForActions: [(action: String, label: String, keyCode: Int)] {
-        Self.keys.filter { k in (k.action != "Undo" || fades) && actions.contains { $0.title == k.action } }
+        guard !keysExpired else { return [] }
+        return Self.keys.filter { k in (k.action != "Undo" || fades) && actions.contains { $0.title == k.action } }
     }
 
     private func buttonTitle(_ action: String) -> String {
@@ -105,6 +112,8 @@ final class BubbleController {
         hideWork?.cancel()
         self.actions = actions
         fades = autoHide != nil
+        keysExpired = false
+        keyExpiry?.cancel()
         shownTitle = title
         shownDetail = detail ?? ""
 
@@ -144,6 +153,7 @@ final class BubbleController {
             b.setContentCompressionResistancePriority(.required, for: .horizontal)
             return b
         }
+        self.buttons = buttons
         var trailing: [NSView] = buttons.count == 1 ? buttons : []  // one action (Undo) sits on the title's line
         if style == .failure {
             let close = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close")!, target: self, action: #selector(closeTapped))
@@ -203,6 +213,16 @@ final class BubbleController {
         watchKeyWindows()
         refreshKeys()
 
+        if autoHide == nil {
+            let expiry = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.keysExpired = true
+                self.refreshKeys()
+                for b in self.buttons { b.title = self.actions.indices.contains(b.tag) ? self.actions[b.tag].title : b.title }
+            }
+            keyExpiry = expiry
+            DispatchQueue.main.asyncAfter(deadline: .now() + keyLifetime, execute: expiry)
+        }
         if let autoHide {
             let work = DispatchWorkItem { [weak self] in self?.hide() }
             hideWork = work
@@ -212,6 +232,7 @@ final class BubbleController {
 
     func hide() {
         hideWork?.cancel()
+        keyExpiry?.cancel()
         panel.orderOut(nil)
         refreshKeys()
     }
