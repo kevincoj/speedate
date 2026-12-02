@@ -4,7 +4,7 @@ import XCTest
 final class KeyComboTests: XCTestCase {
     func testDefaults() {
         XCTAssertEqual(KeyCombo.quickAddDefault.display, "⇧⌘D")
-        XCTAssertEqual(KeyCombo.captureDefault.display, "⌃⌥⌘E")
+        XCTAssertEqual(KeyCombo.captureDefault.display, "⇧⌘E")
         XCTAssertFalse(KeyCombo.quickAddDefault.sameKeys(as: .captureDefault))
     }
 

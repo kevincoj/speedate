@@ -49,7 +49,7 @@ public struct KeyCombo: Codable, Hashable, Sendable {
 
     // Defaults
     public static let quickAddDefault = KeyCombo(keyCode: 2, modifiers: [.command, .shift], keyLabel: "D")       // ⇧⌘D
-    public static let captureDefault = KeyCombo(keyCode: 14, modifiers: [.control, .option, .command], keyLabel: "E")  // ⌃⌥⌘E
+    public static let captureDefault = KeyCombo(keyCode: 14, modifiers: [.command, .shift], keyLabel: "E")       // ⇧⌘E
 }
 
 /// Why a shortcut can't be used, checked before trying to register it.
