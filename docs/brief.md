@@ -122,6 +122,7 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 - Commit email (owner, 2026-12-02): this repo commits with the GitHub no-reply address (set for this project only). The whole history was rewritten to it; the old history is kept locally in the branch backup/before-email-rewrite until the force-push is confirmed.
 
 ## Known limits
+- "Reading…": after Esc on it, ⇧⌘E does nothing until the cancelled read has finished (usually well under a second). ⇧⌘D while it reads switches to quick-add and the capture is dropped. Whether keys typed while it says "Reading…" are ignored, and the real Esc key, are checked by hand only (the self-check closes it directly).
 - Speed: a large, dense capture (a whole course page) still takes ~465 ms on the first read after a pause, and ~285 ms even when warm: over the 300 ms target. A very quick drag (under ~0.3 s) gives the warm-up less time. Smaller captures are ~110–240 ms.
 - Checklist: a title starting with the start of a date word ("M…", "Th…") shows its first letters ~150 ms late while you type.
 - Bubble keys: a bubble that stays on screen (any "Couldn't add…", "needs sign-in", "Couldn't keep", or a partly-failed list like "Added 2 of 3 · 1 waiting") holds ⌘R and/or ⌘E in every app for its first 10 seconds (e.g. ⌘R won't reload a browser page then); after that its keys are released and only clicks work. ⌘Z is only ever held by "Added ✓", for its 4 seconds. While Speedate's own popup, list or Settings is in front, the bubble's keys pause.
