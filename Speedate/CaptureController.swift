@@ -18,6 +18,7 @@ final class CaptureController {
     init(quickAdd: QuickAddController, bubble: BubbleController) {
         self.quickAdd = quickAdd
         self.bubble = bubble
+        quickAdd.onReadingCancelled = { [weak self] in self?.readingCancelled = true }
         warmUp()
     }
 
@@ -44,6 +45,34 @@ final class CaptureController {
             return true
         }
         return image.cgImage(forProposedRect: nil, context: nil, hints: [.ctm: NSAffineTransform(transform: .init(scale: 2))])
+    }
+
+    // MARK: "Reading…" when the read is slow
+
+    /// A read slower than this shows the popup with "Reading…" at once; it fills in when the text is read.
+    static let readingDelay: TimeInterval = 0.25
+    private var readingWork: DispatchWorkItem?
+    private var readingCancelled = false
+
+    /// Starts the 250 ms wait after the drag ends.
+    func startReading(near point: NSPoint) {
+        readingWork?.cancel()
+        readingCancelled = false
+        let work = DispatchWorkItem { [weak self] in self?.quickAdd.showReading(near: point) }
+        readingWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.readingDelay, execute: work)
+    }
+
+    /// The read is done: shows the result, unless "Reading…" was cancelled with Esc or a click elsewhere.
+    func finishReading(_ show: () -> Void) {
+        readingWork?.cancel()
+        readingWork = nil
+        if readingCancelled {
+            readingCancelled = false
+            return
+        }
+        show()
+        quickAdd.dismissReading()  // still "Reading…" (a list or a bubble was shown instead): it goes
     }
 
     func start() {
@@ -94,6 +123,7 @@ final class CaptureController {
         }
         let now = Date()
         let debugFolder = Self.debugFolder
+        startReading(near: point)
         // (The controller lives as long as the app, so holding it here is fine.)
         Task.detached(priority: .userInitiated) { [extractor, self] in
             if let debugFolder { Self.keepForDebugging(file, in: debugFolder) }
@@ -108,13 +138,15 @@ final class CaptureController {
             let size = image.map { "\($0.width)×\($0.height) px = \(Int(Double($0.width) / scale))×\(Int(Double($0.height) / scale)) pt at \(scale)×, \($0.bitsPerComponent)-bit" } ?? "unreadable"
             await MainActor.run {
                 log.info("Capture: permission \(permitted ? "yes" : "NO", privacy: .public) · image \(size, privacy: .public) · drag ended at \(Int(point.x)),\(Int(point.y)) pt\(readError.map { " · read failed: \($0)" } ?? "", privacy: .public)")
-                if !permitted {
-                    self.showPermissionBubble()
-                } else if image == nil || readError != nil {
-                    self.bubble.show(.failure, "Couldn't read the capture",
-                                     detail: readError ?? "The captured image couldn't be opened. Try again.", actions: [])
-                } else {
-                    self.present(result, near: point)
+                self.finishReading {
+                    if !permitted {
+                        self.showPermissionBubble()
+                    } else if image == nil || readError != nil {
+                        self.bubble.show(.failure, "Couldn't read the capture",
+                                         detail: readError ?? "The captured image couldn't be opened. Try again.", actions: [])
+                    } else {
+                        self.present(result, near: point)
+                    }
                 }
                 let total = Int((CFAbsoluteTimeGetCurrent() - released) * 1000)
                 self.lastTiming = (Int(readTime * 1000), total)
