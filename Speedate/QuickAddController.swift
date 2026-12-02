@@ -51,6 +51,10 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     }
 
     func show(prefill: String? = nil, draft restored: EventDraft? = nil) {
+        if let done = editDone {  // reopened for something else: the checklist row edit is dropped with the list
+            editDone = nil
+            done(nil, true)
+        }
         shownAt = CFAbsoluteTimeGetCurrent()
         query.stringValue = prefill ?? ""
         edited = []
@@ -84,6 +88,16 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     /// Called when the popup closes without saving (Esc, or clicking elsewhere).
     var onCancel: (() -> Void)?
     private var submitting = false
+    /// Set while a checklist row is open here (⌘E): Enter hands the edited event back (nil = Esc), nothing is saved.
+    private var editDone: ((EventDraft?, _ clickedAway: Bool) -> Void)?
+    private var clickedAway = false
+
+    /// Opens a checklist row for editing. Enter returns the edited event to the list; Esc returns nil.
+    func showForEditing(_ row: EventDraft, summary: String, near point: NSPoint, done: @escaping (EventDraft?, _ clickedAway: Bool) -> Void) {
+        showCaptured(row, summary: summary, info: "Editing one event from the list · ⏎ back to the list · Esc to discard changes", near: point)
+        editDone = done
+        panel.makeFirstResponder(titleField)
+    }
 
     /// A captured event: the fields filled from the screenshot, placed next to `point` (screen coordinates),
     /// with the cursor in the first field that needs checking (a guess or an empty one).
@@ -140,12 +154,21 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     private func hide() {
         let wasVisible = panel.isVisible
         panel.orderOut(nil)
-        if wasVisible && !submitting { onCancel?() }
+        if wasVisible && !submitting {
+            if let done = editDone {
+                editDone = nil
+                done(nil, clickedAway)
+            } else {
+                onCancel?()
+            }
+        }
     }
 
     func windowDidResignKey(_ notification: Notification) {
         // Clicking elsewhere cancels, like Spotlight. Nothing is added.
+        clickedAway = true
         hide()
+        clickedAway = false
     }
 
     // MARK: Parsing and display
@@ -245,6 +268,11 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         submitting = true
         hide()
         submitting = false
+        if let done = editDone {
+            editDone = nil
+            done(draft, false)  // back to the checklist; nothing is saved yet
+            return
+        }
         onSubmit(draft, text)  // saving happens in the background; the box is already gone
     }
 

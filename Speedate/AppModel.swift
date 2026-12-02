@@ -42,9 +42,26 @@ final class AppModel: ObservableObject, EventSending {
     /// The queued event being edited: held back from sending, replaced only when the edit is confirmed.
     private var editing: UUID?
 
+    /// Fingerprints of events already added, so a second capture of the same syllabus doesn't add them again.
+    let history: AddedHistory
+    /// Events added together from the checklist: one bubble for all of them once each has had its first try.
+    private struct Batch {
+        var ids: [UUID]
+        /// Titles that couldn't even be written to disk (so they're not in the batch).
+        var notKept: [String] = []
+        var results: [UUID: (OutboxItem, SendResult)] = [:]
+    }
+    private var batches: [UUID: Batch] = [:]
+    private var batchOf: [UUID: UUID] = [:]
+
+    /// Self-check only: stands in for Google/Apple so nothing real is sent or deleted.
+    var testSend: ((OutboxItem) async -> SendResult)?
+    var testDelete: ((OutboxItem, String) async throws -> Void)?
+
     /// `automaticRetry: false` is for the self-check, which must never send anything.
-    init(automaticRetry: Bool = true, outboxURL: URL = Outbox.defaultFileURL) {
+    init(automaticRetry: Bool = true, outboxURL: URL = Outbox.defaultFileURL, historyURL: URL? = AddedHistory.defaultFileURL) {
         outbox = Outbox(fileURL: outboxURL)
+        history = AddedHistory(fileURL: historyURL)
         provider = Destination.Provider(rawValue: defaults.string(forKey: "provider") ?? "") ?? .apple
         googleCalendarID = defaults.string(forKey: "googleCalendarID") ?? ""
         googleCalendarName = defaults.string(forKey: "googleCalendarName") ?? "Speedate"
@@ -83,6 +100,93 @@ final class AppModel: ObservableObject, EventSending {
 
     // MARK: Saving
 
+    /// Already added to the current calendar (or waiting in the outbox to be added there).
+    func isAlreadyAdded(_ draft: EventDraft) -> Bool {
+        let dest = destination
+        return history.contains(draft, in: dest)
+            || outbox.items.contains { $0.destination == dest && AddedHistory.sameEvent($0.draft, draft) }
+    }
+
+    /// The checklist's Enter: every event is written to disk first, then sent one after another.
+    /// One bubble reports them all ("Added 2 of 3 · 1 waiting"); Undo removes only the ones that were added.
+    func submitBatch(_ drafts: [EventDraft], sourceText: String) {
+        guard !drafts.isEmpty else { return }
+        let batchID = UUID()
+        var ids: [UUID] = []
+        var notKept: [EventDraft] = []
+        var keepError = ""
+        for draft in drafts {
+            let item = OutboxItem(draft: draft, sourceText: sourceText, destination: destination)
+            do {
+                try outbox.add(item)
+                ids.append(item.id)
+                batchOf[item.id] = batchID
+            } catch {
+                notKept.append(draft)
+                keepError = error.localizedDescription
+            }
+        }
+        if !notKept.isEmpty {
+            // Shown now, and again in the batch bubble, so it can't be missed. Edit reopens the first one.
+            bubble.show(.failure, "Couldn't keep \(notKept.count) of \(drafts.count)", detail: keepError,
+                        actions: [.init("Edit") { [weak self] in self?.onEdit?(sourceText, notKept[0]) }])
+        }
+        guard !ids.isEmpty else { return }
+        batches[batchID] = Batch(ids: ids, notKept: notKept.map(\.title))
+        waitingCount = outbox.waitingCount
+        changed()
+        Task {
+            for id in ids { await outbox.send(id, using: self) }
+        }
+    }
+
+    private func reportBatch(_ batchID: UUID) {
+        guard let batch = batches[batchID], batch.results.count == batch.ids.count else { return }
+        batches[batchID] = nil
+        let done = batch.ids.compactMap { batch.results[$0] }
+        let summary = BatchSummary(results: done.map(\.1))
+        let added: [(OutboxItem, String)] = done.compactMap { item, result in
+            if case .sent(let eventID) = result { return (item, eventID) } else { return nil }
+        }
+        if !added.isEmpty { onSaved?() }
+
+        var actions: [BubbleController.Action] = []
+        if !added.isEmpty {
+            actions.append(.init("Undo") { [weak self] in self?.undo(added) })
+        }
+        if done.contains(where: { if case .needsSignIn = $0.1 { return true } else { return false } }) {
+            actions.append(.init("Sign in") { [weak self] in self?.signIn() })
+        }
+        let rejected = done.filter { if case .failed = $0.1 { return true } else { return false } }.map(\.0)
+        if !rejected.isEmpty {
+            actions.append(.init("Retry") { [weak self] in rejected.forEach { self?.retry($0.id) } })
+            actions.append(.init("Edit") { [weak self] in self?.edit(rejected[0]) })
+        }
+        let notAdded = done.filter { if case .sent = $0.1 { return false } else { return true } }
+        var detail = added.map { $0.0.draft.title }.joined(separator: ", ")
+        if let reason = notAdded.compactMap({ Self.message($0.1) }).first {
+            detail = (detail.isEmpty ? "" : detail + "\n") + "Waiting: " + notAdded.map { $0.0.draft.title }.joined(separator: ", ") + ". " + reason
+        }
+        if !batch.notKept.isEmpty {
+            detail += (detail.isEmpty ? "" : "\n") + "Couldn't keep: " + batch.notKept.joined(separator: ", ") + " (not added; add again)."
+        }
+        let clean = summary.allAdded && batch.notKept.isEmpty
+        bubble.show(clean ? .success : .failure, summary.title, detail: detail, actions: actions, autoHide: clean ? 4 : nil)
+        lastBatchSummary = summary.title
+        lastBatchUndo = added.map(\.1)
+    }
+
+    /// Self-check: the last batch bubble's title and the event IDs its Undo would remove.
+    private(set) var lastBatchSummary: String?
+    private(set) var lastBatchUndo: [String] = []
+
+    private static func message(_ result: SendResult) -> String? {
+        switch result {
+        case .sent: return nil
+        case .offline(let m), .needsSignIn(let m), .failed(let m): return m
+        }
+    }
+
     /// Called after Enter. The event is written to disk first, then sent in the background.
     func submit(_ draft: EventDraft, sourceText: String) {
         let item = OutboxItem(draft: draft, sourceText: sourceText, destination: destination)
@@ -106,6 +210,7 @@ final class AppModel: ObservableObject, EventSending {
 
     func send(_ item: OutboxItem) async -> SendResult {
         if item.id == editing { return .offline("Being edited.") }  // keep it; don't send the old version
+        if let testSend { return await testSend(item) }
         switch item.destination.provider {
         case .google:
             // No connection: keep it and say so at once, instead of waiting for the request to time out.
@@ -124,6 +229,13 @@ final class AppModel: ObservableObject, EventSending {
         waitingCount = outbox.waitingCount
         googleSignedIn = auth.isSignedIn
         changed()
+        if case .sent = result { history.record(item.draft, in: item.destination) }
+        // Part of a checklist batch: its first try is reported together with the others.
+        if let batchID = batchOf.removeValue(forKey: item.id), batches[batchID] != nil {
+            batches[batchID]?.results[item.id] = (item, result)
+            reportBatch(batchID)
+            return
+        }
         let userStarted = reportAll.remove(item.id) != nil
         let title = item.draft.title.isEmpty ? "event" : item.draft.title
         let when = Self.shortWhen(item.draft)
@@ -187,15 +299,47 @@ final class AppModel: ObservableObject, EventSending {
         changed()
     }
 
+    private func delete(_ item: OutboxItem, eventID: String) async throws {
+        if let testDelete { return try await testDelete(item, eventID) }
+        switch item.destination.provider {
+        case .google: try await google.delete(eventID: eventID, calendarID: item.destination.calendarID)
+        case .apple: try apple.delete(eventID: eventID)
+        }
+    }
+
+    /// Undo for a checklist batch: removes only the events that were added (the waiting ones stay queued).
+    private func undo(_ added: [(OutboxItem, String)]) {
+        Task { [weak self] in
+            guard let self else { return }
+            var failed: [(OutboxItem, String)] = []
+            var lastError = ""
+            for (item, eventID) in added {
+                do {
+                    try await self.delete(item, eventID: eventID)
+                    self.history.remove(item.draft, in: item.destination)
+                } catch {
+                    failed.append((item, eventID))
+                    lastError = error.localizedDescription
+                }
+            }
+            if failed.isEmpty {
+                self.bubble.show(.success, added.count == 1 ? "Removed “\(added[0].0.draft.title)”" : "Removed \(added.count) events",
+                                 detail: nil, actions: [], autoHide: 2)
+            } else {
+                self.bubble.show(.failure, "Couldn't undo \(failed.count) of \(added.count)", detail: lastError, actions: [
+                    .init("Try again") { [weak self] in self?.undo(failed) },
+                ])
+            }
+        }
+    }
+
     private func undo(_ item: OutboxItem, eventID: String) {
         Task { [weak self] in
             guard let self else { return }
-            let bubble = self.bubble, google = self.google, apple = self.apple
+            let bubble = self.bubble
             do {
-                switch item.destination.provider {
-                case .google: try await google.delete(eventID: eventID, calendarID: item.destination.calendarID)
-                case .apple: try apple.delete(eventID: eventID)
-                }
+                try await self.delete(item, eventID: eventID)
+                self.history.remove(item.draft, in: item.destination)
                 bubble.show(.success, "Removed “\(item.draft.title)”", detail: nil, actions: [], autoHide: 2)
             } catch {
                 bubble.show(.failure, "Couldn't undo “\(item.draft.title)”", detail: error.localizedDescription, actions: [

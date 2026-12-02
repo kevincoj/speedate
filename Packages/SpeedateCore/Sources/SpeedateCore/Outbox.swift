@@ -108,7 +108,12 @@ public final class Outbox {
     @discardableResult
     public func add(_ item: OutboxItem) throws -> OutboxItem {
         items.append(item)
-        try persist()
+        do {
+            try persist()
+        } catch {
+            items.removeAll { $0.id == item.id }  // not kept: don't send it later behind your back
+            throw error
+        }
         return item
     }
 

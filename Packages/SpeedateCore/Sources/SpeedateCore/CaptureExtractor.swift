@@ -441,6 +441,9 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         guard let m = Self.eventWords.firstMatch(in: text) else { return nil }
         let tagger = NLTagger(tagSchemes: [.lexicalClass])
         tagger.string = text
+        // English, said up front: guessing the language of a short line ("Midterm 1:") can load another language's
+        // model on first use (50–100 ms) and tag the words wrongly.
+        tagger.setLanguage(.english, range: text.startIndex..<text.endIndex)
         var tokens: [(range: Range<String.Index>, tag: NLTag?)] = []
         tagger.enumerateTags(in: text.startIndex..<text.endIndex, unit: .word, scheme: .lexicalClass,
                              options: [.omitWhitespace, .omitPunctuation]) { tag, range in

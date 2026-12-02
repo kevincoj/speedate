@@ -34,9 +34,17 @@ final class BubbleController {
         panel.isReleasedWhenClosed = false
     }
 
+    /// Self-check: what the bubble says, and pressing one of its buttons.
+    private(set) var shownTitle = ""
+    private(set) var shownDetail = ""
+    var actionTitles: [String] { actions.map(\.title) }
+    func press(_ title: String) { actions.first { $0.title == title }?.handler() }
+
     func show(_ style: Style, _ title: String, detail: String?, actions: [Action], autoHide: TimeInterval? = nil) {
         hideWork?.cancel()
         self.actions = actions
+        shownTitle = title
+        shownDetail = detail ?? ""
 
         let background = NSVisualEffectView()
         background.material = .popover

@@ -1,0 +1,468 @@
+import AppKit
+import SpeedateCore
+
+/// A panel that handles the checklist's keys itself when no title is being edited.
+final class ChecklistPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+    var onKey: ((NSEvent) -> Bool)?
+    override func keyDown(with event: NSEvent) {
+        if onKey?(event) != true { super.keyDown(with: event) }
+    }
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // ⌘Enter and ⌘E, also while a title is being edited.
+        if event.modifierFlags.contains(.command), [36, 76, 14].contains(event.keyCode), onKey?(event) == true { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
+/// The checklist for a capture with 2 or more events. Logic (ticks, keys, editing) is `Checklist` in SpeedateCore;
+/// this draws it and connects it to saving.
+@MainActor
+final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
+    private let model: AppModel
+    private let quickAdd: QuickAddController
+    private let panel: ChecklistPanel
+
+    private var list = Checklist(events: [])
+    private var sourceText = ""
+    private var point = NSPoint.zero
+    private var capturedAt = Date()
+    /// Hidden on purpose (⌘E opened the full popup): don't treat it as a cancel.
+    private var handingOff = false
+
+    private let header = NSTextField(labelWithString: "")
+    private let info = NSTextField(labelWithString: "")
+    private let rowsStack = FlippedStack()
+    private let scroll = NSScrollView()
+    private var scrollHeight: NSLayoutConstraint!
+    private let calendarLabel = NSTextField(labelWithString: "")
+    private let hint = NSTextField(labelWithString: "")
+    private let message = NSTextField(labelWithString: "")
+    private var rowViews: [RowView] = []
+
+    static let rowHeight: CGFloat = 32
+    static let visibleRows = 8
+
+    init(model: AppModel, quickAdd: QuickAddController) {
+        self.model = model
+        self.quickAdd = quickAdd
+        panel = ChecklistPanel(contentRect: NSRect(x: 0, y: 0, width: 640, height: 10),
+                               styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView], backing: .buffered, defer: false)
+        super.init()
+        buildPanel()
+        panel.onKey = { [weak self] event in self?.key(event) ?? false }
+    }
+
+    // MARK: Showing
+
+    func show(_ result: CaptureResult, summary: String, info infoText: String, near point: NSPoint, now: Date = Date()) {
+        list = Checklist(events: result.events, start: result.bestIndex) { [model] in model.isAlreadyAdded($0) }
+        sourceText = summary
+        capturedAt = now
+        self.point = point
+        header.stringValue = "\(result.events.count) events found"
+        info.stringValue = infoText
+        message.stringValue = ""
+        calendarLabel.stringValue = "Calendar: \(model.destinationName)"
+        rebuildRows()
+        render()
+        place(near: point)
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(nil)  // keys come to the panel until a title is edited
+    }
+
+    private func place(near point: NSPoint) {
+        panel.layoutIfNeeded()
+        let screen = NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) } ?? NSScreen.main
+        guard let visible = screen?.visibleFrame else { return }
+        let size = panel.frame.size
+        var origin = NSPoint(x: point.x + 16, y: point.y - size.height - 16)
+        if origin.y < visible.minY + 8 { origin.y = point.y + 16 }
+        origin.x = min(max(origin.x, visible.minX + 8), visible.maxX - size.width - 8)
+        origin.y = min(max(origin.y, visible.minY + 8), visible.maxY - size.height - 8)
+        panel.setFrameOrigin(origin)
+    }
+
+    private func hide() {
+        panel.orderOut(nil)
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        // Clicking elsewhere cancels, like the popup. Nothing is added.
+        if !handingOff { hide() }
+    }
+
+    // MARK: Keys
+
+    private func key(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .control, .option])
+        let key: Checklist.Key
+        switch event.keyCode {
+        case 126: key = .up
+        case 125: key = .down
+        case 49 where flags.isEmpty: key = .space
+        case 36, 76: key = flags.contains(.command) ? .commandEnter : .enter
+        case 48: key = .tab
+        case 53: key = .escape
+        case 14 where flags == .command: key = .commandE
+        default:
+            // ←/→, Home/End, Page Up/Down, F-keys, fn-Delete aren't typing (they'd replace the title).
+            guard flags.isEmpty, ![123, 124].contains(event.keyCode), let c = event.characters, Checklist.isTyping(c)
+            else { return false }
+            key = .character(c)
+        }
+        press(key)
+        return true
+    }
+
+    /// Runs one key through the checklist and acts on the outcome (also used by the self-check).
+    func press(_ key: Checklist.Key) {
+        let wasEditing = list.editing
+        let outcome = list.handle(key)
+        if wasEditing != nil && list.editing == nil { titleEditFinished() }
+        message.stringValue = ""
+        switch outcome {
+        case .none:
+            if key == .enter && wasEditing == nil {
+                message.stringValue = "Nothing is ticked. Space ticks a row; ⌘⏎ adds all."
+            } else if key == .commandEnter && wasEditing == nil {
+                message.stringValue = "All of these were already added. Space ticks one to add it again."
+            }
+        case .add(let drafts):
+            hide()
+            model.submitBatch(drafts, sourceText: sourceText)
+            return
+        case .cancel:
+            hide()
+            return
+        case .edit(let row):
+            openInPopup(row)
+            return
+        }
+        render()
+        if list.editing != nil && wasEditing == nil { startEditingField() }
+    }
+
+    /// A click elsewhere in the list while a title is being edited: keep the new title, give the keys back to the list.
+    private func finishEditingIfNeeded() {
+        guard list.editing != nil else { return }
+        list.finishEditing()
+        titleEditFinished()
+    }
+
+    private func titleEditFinished() {
+        list.refreshAlreadyAdded { [model] in model.isAlreadyAdded($0) }
+        panel.makeFirstResponder(nil)
+    }
+
+    // MARK: Title editing in the row
+
+    private func startEditingField() {
+        guard let row = list.editing, rowViews.indices.contains(row) else { return }
+        let field = rowViews[row].title
+        panel.makeFirstResponder(field)
+        if let editor = field.currentEditor() {
+            editor.selectedRange = NSRange(location: (field.stringValue as NSString).length, length: 0)  // after the typed letter
+        }
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        guard let field = obj.object as? NSTextField, let row = list.editing, rowViews[row].title === field else { return }
+        list.setEditingTitle(field.stringValue)
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        let key: Checklist.Key
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)): key = .enter
+        case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:)): key = .tab
+        case #selector(NSResponder.cancelOperation(_:)): key = .escape
+        case #selector(NSResponder.moveUp(_:)): key = .up
+        case #selector(NSResponder.moveDown(_:)): key = .down
+        default: return false
+        }
+        press(key)
+        return true
+    }
+
+    // MARK: ⌘E: the full popup for one row
+
+    private func openInPopup(_ row: Int) {
+        guard list.rows.indices.contains(row) else { return }
+        handingOff = true
+        hide()
+        handingOff = false
+        quickAdd.showForEditing(list.rows[row].draft, summary: sourceText, near: point) { [weak self] edited, clickedAway in
+            guard let self else { return }
+            if clickedAway { return }  // clicked into another app: the list is cancelled too, like clicking away from it
+            if let edited {
+                self.list.replace(row, with: edited, isPast: Self.isPast(edited, now: Date()),
+                                  alreadyAdded: self.model.isAlreadyAdded(edited))
+            }
+            self.rebuildRows()
+            self.render()
+            self.panel.makeKeyAndOrderFront(nil)
+            self.panel.makeFirstResponder(nil)
+        }
+    }
+
+    static func isPast(_ d: EventDraft, now: Date, calendar: Calendar = .current) -> Bool {
+        guard let end = d.end ?? d.start else { return false }
+        return d.isAllDay ? end < calendar.startOfDay(for: now) : end < now
+    }
+
+    // MARK: Drawing
+
+    private func rebuildRows() {
+        rowsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        rowViews = list.rows.indices.map { i in
+            let v = RowView()
+            v.title.delegate = self
+            v.onToggle = { [weak self] in
+                guard let self else { return }
+                self.finishEditingIfNeeded()
+                self.list.setTicked(i, !self.list.rows[i].ticked)
+                self.render()
+            }
+            v.onClick = { [weak self] in
+                guard let self else { return }
+                if self.list.editing == i { return }  // a click inside the title being edited
+                self.finishEditingIfNeeded()
+                self.list.moveCursor(to: i)
+                self.render()
+            }
+            v.onDoubleClickTitle = { [weak self] in
+                guard let self else { return }
+                if self.list.editing == i { return }
+                self.finishEditingIfNeeded()
+                self.list.beginEditing(at: i)
+                self.render()
+                self.startEditingField()
+            }
+            rowsStack.addArrangedSubview(v)
+            v.widthAnchor.constraint(equalTo: rowsStack.widthAnchor).isActive = true
+            return v
+        }
+        scrollHeight.constant = CGFloat(min(list.rows.count, Self.visibleRows)) * Self.rowHeight
+    }
+
+    private func render() {
+        for (i, row) in list.rows.enumerated() where rowViews.indices.contains(i) {
+            rowViews[i].show(row, isCursor: i == list.cursor, isEditing: i == list.editing)
+        }
+        if rowViews.indices.contains(list.cursor) {
+            rowViews[list.cursor].scrollToVisible(rowViews[list.cursor].bounds)
+        }
+        if list.editing != nil {
+            hint.stringValue = "Editing title · ⏎ or Tab done · Esc undo"
+        } else {
+            let all = list.addAllRows.count
+            hint.stringValue = "⏎ Add \(list.tickedCount) ticked · ⌘⏎ Add all \(all) · ⌘E Edit · Esc Cancel"
+        }
+    }
+
+    // MARK: Self-check
+
+    var isShown: Bool { panel.isVisible }
+    var hintText: String { hint.stringValue }
+    var messageText: String { message.stringValue }
+    var rows: [Checklist.Row] { list.rows }
+    var cursor: Int { list.cursor }
+    /// What each row shows on screen: "☑ Mon Dec 7, 11:30 AM–2:30 PM · Final exam · <tag>".
+    var shownRows: [String] { rowViews.map(\.summary) }
+    /// The editing row is drawn differently (a text box with a frame, an "editing" tag, the cursor in it).
+    var editingRowLooksEdited: Bool {
+        guard let row = list.editing, rowViews.indices.contains(row) else { return false }
+        let v = rowViews[row]
+        let field = (panel.firstResponder as? NSText)?.delegate as? NSTextField
+        return v.title.isEditable && v.title.isBezeled && v.tagLabel.stringValue == "editing" && field === v.title
+    }
+    var panelSize: NSSize { panel.frame.size }
+    /// Keys go to the list (not to a title box): no text editor has the keyboard.
+    var keysGoToList: Bool { !(panel.firstResponder is NSText) }
+    /// As if the row was clicked.
+    func click(row: Int) { if rowViews.indices.contains(row) { rowViews[row].onClick?() } }
+    func close() { hide() }
+
+    // MARK: Layout
+
+    private func buildPanel() {
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.isMovableByWindowBackground = true
+        panel.level = .floating
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.delegate = self
+        for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            panel.standardWindowButton(button)?.isHidden = true
+        }
+        let background = NSVisualEffectView()
+        background.material = .popover
+        background.state = .active
+        background.blendingMode = .behindWindow
+        panel.contentView = background
+
+        header.font = .boldSystemFont(ofSize: NSFont.systemFontSize + 2)
+        info.textColor = .secondaryLabelColor
+        info.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        info.lineBreakMode = .byTruncatingTail
+        let top = NSStackView(views: [header, info])
+        top.orientation = .horizontal
+        top.alignment = .firstBaseline
+        top.spacing = 10
+
+        rowsStack.orientation = .vertical
+        rowsStack.spacing = 0
+        rowsStack.alignment = .leading
+        rowsStack.translatesAutoresizingMaskIntoConstraints = false
+        scroll.documentView = rowsStack
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scrollHeight = scroll.heightAnchor.constraint(equalToConstant: Self.rowHeight * 3)
+        NSLayoutConstraint.activate([
+            scrollHeight,
+            rowsStack.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
+            rowsStack.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor),
+            rowsStack.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
+        ])
+
+        let d1 = NSBox(); d1.boxType = .separator
+        let d2 = NSBox(); d2.boxType = .separator
+
+        calendarLabel.textColor = .secondaryLabelColor
+        message.textColor = .systemRed
+        message.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        hint.textColor = .tertiaryLabelColor
+        hint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        let footer = NSStackView(views: [calendarLabel, message, NSView(), hint])
+        footer.orientation = .horizontal
+
+        let stack = NSStackView(views: [top, d1, scroll, d2, footer])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 10
+        stack.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 12, right: 16)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        background.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: background.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: background.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: background.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: background.bottomAnchor),
+            background.widthAnchor.constraint(equalToConstant: 640),
+            top.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -32),
+            d1.widthAnchor.constraint(equalTo: top.widthAnchor),
+            scroll.widthAnchor.constraint(equalTo: top.widthAnchor),
+            rowsStack.widthAnchor.constraint(equalTo: scroll.widthAnchor),
+            d2.widthAnchor.constraint(equalTo: top.widthAnchor),
+            footer.widthAnchor.constraint(equalTo: top.widthAnchor),
+        ])
+    }
+}
+
+/// Rows read top to bottom inside the scroll view.
+final class FlippedStack: NSStackView {
+    override var isFlipped: Bool { true }
+}
+
+/// One checklist row: tick box · date and time · title · tag ("past", "already added", "editing").
+final class RowView: NSView {
+    let box = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    let when = NSTextField(labelWithString: "")
+    let title = NSTextField(string: "")
+    let tagLabel = NSTextField(labelWithString: "")
+    var onToggle: (() -> Void)?
+    var onClick: (() -> Void)?
+    var onDoubleClickTitle: (() -> Void)?
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 6
+        box.target = self
+        box.action = #selector(toggled)
+        box.refusesFirstResponder = true
+        when.lineBreakMode = .byTruncatingTail
+        title.isEditable = false
+        title.isSelectable = false
+        title.isBordered = false
+        title.drawsBackground = false
+        title.focusRingType = .none
+        title.cell?.isScrollable = true
+        title.cell?.wraps = false
+        tagLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        tagLabel.alignment = .right
+        let row = NSStackView(views: [box, when, title, tagLabel])
+        row.orientation = .horizontal
+        row.spacing = 10
+        row.edgeInsets = NSEdgeInsets(top: 0, left: 6, bottom: 0, right: 8)
+        row.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(row)
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: ChecklistController.rowHeight),
+            row.leadingAnchor.constraint(equalTo: leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor),
+            row.centerYAnchor.constraint(equalTo: centerYAnchor),
+            when.widthAnchor.constraint(equalToConstant: 220),
+            tagLabel.widthAnchor.constraint(equalToConstant: 96),
+        ])
+        title.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let click = NSClickGestureRecognizer(target: self, action: #selector(clicked))
+        let double = NSClickGestureRecognizer(target: self, action: #selector(doubleClicked(_:)))
+        double.numberOfClicksRequired = 2
+        addGestureRecognizer(click)
+        addGestureRecognizer(double)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func toggled() { onToggle?() }
+    @objc private func clicked() { onClick?() }
+    @objc private func doubleClicked(_ g: NSClickGestureRecognizer) {
+        if title.frame.contains(convert(g.location(in: self), to: title.superview)) { onDoubleClickTitle?() } else { onClick?() }
+    }
+
+    private(set) var summary = ""
+
+    func show(_ row: Checklist.Row, isCursor: Bool, isEditing: Bool) {
+        let d = row.draft
+        let size = NSFont.systemFontSize + 1
+        let italic = NSFontManager.shared.convert(.systemFont(ofSize: size), toHaveTrait: .italicFontMask)
+        box.state = row.ticked ? .on : .off
+        when.stringValue = WhenFormatter.string(for: d.when)
+        when.font = d.dateConfidence == .guess ? italic : .systemFont(ofSize: size)
+        if title.currentEditor() == nil || !isEditing { title.stringValue = d.title }
+        title.placeholderString = "No title"
+        title.font = d.titleConfidence == .guess && !isEditing ? italic : .systemFont(ofSize: size)
+
+        // Editing: a framed text box and an "editing" tag; otherwise plain text.
+        title.isEditable = isEditing
+        title.isSelectable = isEditing
+        title.isBezeled = isEditing
+        title.drawsBackground = isEditing
+        title.focusRingType = isEditing ? .default : .none
+
+        let dim = (row.isPast || row.alreadyAdded) && !isEditing
+        when.textColor = dim ? .tertiaryLabelColor : .labelColor
+        title.textColor = dim ? .secondaryLabelColor : .labelColor
+        if isEditing {
+            tagLabel.stringValue = "editing"
+            tagLabel.textColor = .controlAccentColor
+        } else if row.alreadyAdded {
+            tagLabel.stringValue = "already added"
+            tagLabel.textColor = .secondaryLabelColor
+        } else if row.isPast {
+            tagLabel.stringValue = "past"
+            tagLabel.textColor = .secondaryLabelColor
+        } else {
+            tagLabel.stringValue = ""
+        }
+        layer?.backgroundColor = isCursor ? NSColor.selectedContentBackgroundColor.withAlphaComponent(0.22).cgColor : nil
+        summary = "\(row.ticked ? "☑" : "☐") \(when.stringValue) · \(d.title)\(tagLabel.stringValue.isEmpty ? "" : " · " + tagLabel.stringValue)"
+    }
+}

@@ -45,6 +45,7 @@ enum SelfCheck {
         checkOffline(check)
         checkEditKeepsEvent(check)
         checkCapture(check)
+        checkChecklist(check)
         finish(failures)
     }
 
@@ -125,6 +126,102 @@ enum SelfCheck {
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         let titles = model.outbox.items.map(\.draft.title)
         check(titles == ["Self-check edited (never sent)"], "Edit then Enter: the edited version replaces the original")
+        model.bubble.hide()
+    }
+
+    /// The checklist (step 2): a drawn 3-exam picture → real text recognition → the real checklist window, keys pressed
+    /// through the same handling as the keyboard. Saving uses a stand-in calendar: nothing real is sent or deleted.
+    private static func checkChecklist(_ check: @escaping (Bool, String) -> Void) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("speedate-selfcheck-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let model = AppModel(automaticRetry: false, outboxURL: dir.appendingPathComponent("outbox.json"), historyURL: nil)
+        let quickAdd = QuickAddController(parser: QuickAddParser(), calendarName: "Self-check") { _, _ in }
+        let checklist = ChecklistController(model: model, quickAdd: quickAdd)
+        let capture = CaptureController(quickAdd: quickAdd, bubble: model.bubble)
+        capture.checklist = checklist
+        let point = NSPoint(x: 400, y: 700)
+
+        // The owner's Math 61 exam times, as if captured on Tue Dec 1 2026 at 9 AM.
+        guard let picture = CaptureController.picture(["Midterm 1: 11:00 am - 11:50 am Friday, October 23",
+                                                       "Midterm 2: 11:00 am - 11:50 am Friday, November 20",
+                                                       "Final exam: 11:30 am - 2:30 pm Monday, December 7"])
+        else { check(false, "Checklist: draw the test picture"); return }
+        let now = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 9))!
+        let extractor = CaptureExtractor()
+        let t0 = CFAbsoluteTimeGetCurrent()
+        let lines = (try? TextReader.read(picture)) ?? []
+        let t1 = CFAbsoluteTimeGetCurrent()
+        let result = extractor.extract(lines, now: now)
+        let t2 = CFAbsoluteTimeGetCurrent()
+        capture.present(result, near: point)
+        let ms = Int((CFAbsoluteTimeGetCurrent() - t0) * 1000)
+        print("      Checklist timing: read \(Int((t1 - t0) * 1000)) ms · events \(Int((t2 - t1) * 1000)) ms · window \(Int((CFAbsoluteTimeGetCurrent() - t2) * 1000)) ms")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        print("      Checklist: \(result.events.count) events in \(ms) ms · \(Int(checklist.panelSize.width)) × \(Int(checklist.panelSize.height)) pt")
+        for row in checklist.shownRows { print("        \(row)") }
+        check(checklist.isShown && !quickAdd.isShown, "Checklist: 2 or more events open the checklist, not the single popup")
+        check(ms <= 300, "Checklist: reading + checklist within 300 ms (\(ms) ms)")
+        check(checklist.rows.map(\.ticked) == [false, false, true] && checklist.cursor == 2,
+              "Checklist: past rows unticked, upcoming ticked, cursor on the first upcoming")
+        check(checklist.shownRows.first?.hasSuffix("past") == true, "Checklist: past rows say “past”")
+        check(checklist.hintText.contains("Add 1 ticked") && checklist.hintText.contains("Add all 3"), "Checklist: the footer counts what Enter and ⌘Enter add")
+
+        // Editing mode.
+        checklist.press(.character("M"))
+        check(checklist.editingRowLooksEdited, "Checklist: typing a letter starts editing, shown with a framed title, an “editing” tag and the cursor in it")
+        check(checklist.hintText.hasPrefix("Editing title"), "Checklist: the footer says a title is being edited")
+        checklist.press(.space)
+        check(checklist.rows[2].draft.title == "M " && checklist.rows[2].ticked, "Checklist: Space types a space while editing (doesn't untick)")
+        checklist.press(.enter)
+        check(checklist.isShown && model.outbox.items.isEmpty && model.lastBatchSummary == nil,
+              "Checklist: Enter finishes the title and adds nothing")
+        checklist.press(.character("Z"))
+        checklist.press(.escape)
+        check(checklist.isShown && checklist.rows[2].draft.title == "M ", "Checklist: Esc while editing undoes that title change (and keeps the list open)")
+        checklist.press(.character("F"))
+        checklist.press(.tab)
+        check(!checklist.editingRowLooksEdited && checklist.rows[2].draft.title == "F", "Checklist: Tab finishes the title")
+        checklist.press(.character("G"))
+        checklist.click(row: 0)
+        check(!checklist.editingRowLooksEdited && checklist.keysGoToList && checklist.cursor == 0 && checklist.rows[2].draft.title == "G",
+              "Checklist: clicking another row while editing keeps the new title and gives the keys back to the list")
+        checklist.close()
+
+        // Partial failure: a stand-in calendar adds the first two and is offline for the third.
+        capture.present(result, near: point)
+        var sent = 0
+        model.testSend = { item in
+            sent += 1
+            return sent <= 2 ? .sent(eventID: "selfcheck-\(item.draft.title)") : .offline("No internet connection. Will send when you're back online.")
+        }
+        var deleted: [String] = []
+        model.testDelete = { _, id in deleted.append(id) }
+        checklist.press(.commandEnter)
+        let deadline = Date().addingTimeInterval(3)
+        while model.lastBatchSummary == nil && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        print("      Checklist: bubble “\(model.bubble.shownTitle)” · \(model.bubble.shownDetail.replacingOccurrences(of: "\n", with: " / "))")
+        check(!checklist.isShown && model.bubble.shownTitle == "Added 2 of 3 · 1 waiting",
+              "Checklist: ⌘Enter adds all; partial failure says “Added 2 of 3 · 1 waiting”")
+        check(model.outbox.items.map(\.draft.title) == ["Final exam"], "Checklist: the one that wasn't added is kept, waiting")
+
+        // Already added: capturing the same exams again.
+        capture.present(result, near: point)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        check(checklist.rows.allSatisfy { $0.alreadyAdded && !$0.ticked } && checklist.shownRows.allSatisfy { $0.hasSuffix("already added") },
+              "Checklist: capturing the same events again shows them unticked, “already added” (also the one still waiting)")
+        check(checklist.hintText.contains("Add 0 ticked") && checklist.hintText.contains("Add all 0"), "Checklist: already-added rows aren't in ⌘Enter")
+        checklist.close()
+
+        // Undo removes only the two that were added.
+        model.bubble.press("Undo")
+        let undoDeadline = Date().addingTimeInterval(2)
+        while deleted.count < 2 && Date() < undoDeadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        check(deleted.sorted() == ["selfcheck-Midterm 1", "selfcheck-Midterm 2"], "Checklist: Undo removes only the events that were added")
+        capture.present(result, near: point)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        check(checklist.rows.map(\.alreadyAdded) == [false, false, true], "Checklist: after Undo, those events are no longer “already added”")
+        checklist.close()
         model.bubble.hide()
     }
 

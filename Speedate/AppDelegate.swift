@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var model: AppModel!
     private var settings: SettingsWindowController!
     private var capture: CaptureController!
+    private var checklist: ChecklistController!
 
     static func main() {
         let app = NSApplication.shared
@@ -46,6 +47,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         capture = CaptureController(quickAdd: quickAdd, bubble: model.bubble)
+        checklist = ChecklistController(model: model, quickAdd: quickAdd)
+        capture.checklist = checklist
         shortcuts.activate([
             .quickAdd: { [weak self] in self?.openQuickAdd() },
             .capture: { [weak self] in self?.startCapture() },

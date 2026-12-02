@@ -7,6 +7,8 @@ import SpeedateCore
 final class CaptureController {
     private let quickAdd: QuickAddController
     private let bubble: BubbleController
+    /// For captures with 2 or more events (nil: always the single popup).
+    var checklist: ChecklistController?
     private let extractor = CaptureExtractor()
     private var capturing = false
 
@@ -146,7 +148,10 @@ final class CaptureController {
             bubble.show(.failure, "No text found", detail: "Drag over text that has a date in it.", actions: [], autoHide: 3)
             return
         }
-        if let best = result.best {
+        if let best = result.best, result.events.count >= 2, let checklist {
+            let read = best.reference.map { "Read as of \(Self.stamp($0.date, withTime: $0.hasTime))" } ?? ""
+            checklist.show(result, summary: Self.summary(best.draft), info: read, near: point)
+        } else if let best = result.best {
             var notes: [String] = []
             if let ref = best.reference { notes.append("Read as of \(Self.stamp(ref.date, withTime: ref.hasTime))") }
             let more = result.events.count - 1
