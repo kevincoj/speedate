@@ -89,6 +89,25 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         }
     }
 
+    /// "Now" for reading typed dates (the demo fixes it; otherwise the real clock).
+    var clock: () -> Date = Date.init
+
+    /// Demo and self-check: types one character into the top box, through its text editor, as a key press would.
+    func typeInTopBoxKey(_ character: String) {
+        panel.makeFirstResponder(query)
+        guard let editor = query.currentEditor() else { return }
+        editor.selectedRange = NSRange(location: (query.stringValue as NSString).length, length: 0)
+        editor.insertText(character)
+    }
+    /// Demo: a real Enter key press sent through the popup's window.
+    func pressEnter() {
+        if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                    windowNumber: panel.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+                                    isARepeat: false, keyCode: 36) {
+            panel.sendEvent(e)
+        }
+    }
+
     /// Called when the popup closes without saving (Esc, or clicking elsewhere).
     var onCancel: (() -> Void)?
 
@@ -237,7 +256,7 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     // MARK: Parsing and display
 
     private func reparse() {
-        let parsed = parser.parse(query.stringValue)
+        let parsed = parser.parse(query.stringValue, now: clock())
         if !edited.contains(.title) {
             draft.title = parsed.title
             draft.titleConfidence = parsed.titleConfidence
@@ -286,7 +305,7 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
             draft.titleConfidence = draft.title.isEmpty ? .unknown : .confident
         case whenField:
             edited.insert(.when)
-            draft.apply(parser.parseWhen(whenField.stringValue))
+            draft.apply(parser.parseWhen(whenField.stringValue, now: clock()))
         case locationField:
             edited.insert(.location)
             draft.location = locationField.stringValue

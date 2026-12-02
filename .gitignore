@@ -25,3 +25,6 @@ site/
 
 # Owner's real screenshots for the capture checks: never committed (may contain names, messages)
 tests/private-fixtures/
+
+# Demo recordings (scripts/record-demo.sh); only approved files are copied out
+demo/

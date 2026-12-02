@@ -29,6 +29,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             SelfCheck.run()
             return
         }
+        if Demo.isRequested {  // records the README demo (scripts/record-demo.sh); never in normal use
+            Demo.run()
+            return
+        }
         let parser = QuickAddParser()
         _ = parser.parse("warm up tomorrow 3pm at Room 101")  // first parse loads the detectors; do it now, not on first hotkey
 

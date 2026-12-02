@@ -85,13 +85,18 @@ final class AppModel: ObservableObject, EventSending {
     // MARK: Where events go
 
     var destinationName: String {
+        if let o = destinationOverride { return "Apple Calendar · \(o.calendarName)" }
         switch provider {
         case .google: return "Google · \(googleCalendarName)"
         case .apple: return "Apple Calendar · \(appleCalendarName)"
         }
     }
 
+    /// The demo saves to its own throwaway calendar without changing your settings.
+    var destinationOverride: Destination?
+
     private var destination: Destination {
+        if let destinationOverride { return destinationOverride }
         switch provider {
         case .google: return Destination(provider: .google, calendarID: googleCalendarID, calendarName: googleCalendarName)
         case .apple: return Destination(provider: .apple, calendarID: appleCalendarName, calendarName: appleCalendarName)
