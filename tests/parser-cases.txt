@@ -229,7 +229,33 @@ the evening show fri                    | The evening show       | Fri Dec 4 6:0
 # /move: numbers that aren't hours don't block; an hour the part-of-day word can't use isn't dropped silently (none).
 [move Office hours · Tue Dec 1 9:00 AM–10:00 AM] fri week 2   | * | Fri Dec 4 9:00 AM–10:00 AM | *
 [move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed evening 2 | * | none | *
-[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] tmr dinner 9 | * | none | *
+# Owner 2026-12-02: meal and context words set am/pm for a bare hour in any word order (a guess); the meal stays in the title.
+fri dinner 8                            | Dinner                 | Fri Dec 4 8:00 PM–9:00 PM (guess)    | -
+tmr dinner 9                            | Dinner                 | Tue Dec 1 9:00 PM–10:00 PM (guess)   | -
+fri 8 dinner                            | Dinner                 | Fri Dec 4 8:00 PM–9:00 PM (guess)    | -
+tmr breakfast 8                         | Breakfast              | Tue Dec 1 8:00 AM–9:00 AM (guess)    | -
+wed lunch 1                             | Lunch                  | Wed Dec 2 1:00 PM–2:00 PM (guess)    | -
+wed lunch 11                            | Lunch                  | Wed Dec 2 11:00 AM–12:00 PM (guess)  | -
+wed lunch 12                            | Lunch                  | Wed Dec 2 12:00 PM–1:00 PM (guess)   | -
+fri dinner with sam 8                   | Dinner with sam        | Fri Dec 4 8:00 PM–9:00 PM (guess)    | -
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] tmr dinner 9 | * | Tue Dec 1 9:00 PM–10:00 PM (guess) | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] fri dinner 8 | * | Fri Dec 4 8:00 PM–9:00 PM (guess) | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] fri 8 dinner | * | Fri Dec 4 8:00 PM–9:00 PM (guess) | *
+[move Dinner with bibbi · Tue Dec 1 7:00 PM–8:00 PM] tmr breakfast 8 | * | Tue Dec 1 8:00 AM–9:00 AM (guess) | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed lunch 1 | * | Wed Dec 2 1:00 PM–2:00 PM (guess) | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed lunch 11 | * | Wed Dec 2 11:00 AM–12:00 PM (guess) | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed lunch 12 | * | Wed Dec 2 12:00 PM–1:00 PM (guess) | *
+# Review 2026-12-02: a number that belongs to the word before it isn't the hour; dinner 12 is the end of that day.
+room 7 dinner fri                       | Dinner                 | Fri Dec 4 7:00 PM–8:00 PM (guess)    | Room 7
+table 5 dinner fri                      | Table 5 dinner         | Fri Dec 4 7:00 PM–8:00 PM (guess)    | -
+top 5 movie picks fri                   | Top 5 movie picks      | all-day Fri Dec 4                    | -
+5 dinner ideas fri                      | 5 dinner ideas         | Fri Dec 4 7:00 PM–8:00 PM (guess)    | -
+8 dinner fri                            | Dinner                 | Fri Dec 4 8:00 PM–9:00 PM (guess)    | -
+fri dinner 12                           | Dinner                 | Sat Dec 5 12:00 AM–1:00 AM (guess)   | -
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed 5 dinner | * | Wed Dec 2 5:00 PM–6:00 PM (guess) | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed dinner 12 | * | none | *
+# No meal/context word and no rule: still said.
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed morning 3 | * | none | *
 [move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed brunch 11 | * | Wed Dec 2 11:00 AM–12:00 PM | *
 [move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed at 3 room 2 | * | Wed Dec 2 3:00 PM–4:00 PM | *
 [move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed 1:30 2   | * | Wed Dec 2 1:30 PM–2:30 PM | *
