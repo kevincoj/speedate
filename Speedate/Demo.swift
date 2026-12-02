@@ -45,7 +45,15 @@ final class Demo {
         let demo = Demo(out: folder)
         // Safety stop: a stuck run ends instead of hanging the script (its calendar is removed at the next run).
         DispatchQueue.global().asyncAfter(deadline: .now() + 180) {
-            let line = "STOP the demo didn't finish within 3 minutes; run scripts/record-demo.sh again (it removes the leftover calendar)\n"
+            // Its own calendar store, as the app's main thread may be the thing that's stuck.
+            var line = "STOP the demo didn't finish within 3 minutes"
+            let store = EKEventStore()
+            if let id = try? String(contentsOf: folder.appendingPathComponent(".demo-calendar-id"), encoding: .utf8),
+               let calendar = store.calendar(withIdentifier: id), calendar.title == Demo.calendarName {
+                line += (try? store.removeCalendar(calendar, commit: true)) != nil
+                    ? "; “\(Demo.calendarName)” removed" : "; couldn't remove “\(Demo.calendarName)” (the next run removes it, or delete it in Calendar)"
+            }
+            line += ". Run scripts/record-demo.sh again.\n"
             try? line.write(to: folder.appendingPathComponent("report.txt"), atomically: true, encoding: .utf8)
             print(line)
             exit(2)
@@ -82,7 +90,10 @@ final class Demo {
             note("STOP \(error.localizedDescription)")
             return false
         }
-        defer { removeCalendar() }
+        defer {
+            removeCalendar()
+            try? FileManager.default.removeItem(at: tempFolder)
+        }
 
         guard setUp() else { return false }
         CaptureController.warmUpNow()
@@ -160,11 +171,16 @@ final class Demo {
     }
 
     /// Remembers which calendar the demo made, so an interrupted run's calendar can be recognised and removed.
+    /// The demo's own outbox lives here and is deleted at the end.
+    private let tempFolder = FileManager.default.temporaryDirectory.appendingPathComponent("speedate-demo-\(UUID().uuidString)")
     private var calendarIDFile: URL { out.appendingPathComponent(".demo-calendar-id") }
     static let demoTitles: Set<String> = ["Midterm 1", "Midterm 2", "Project", "Final exam", "Dinner with sam"]
 
     /// The calendar the last run made (by its ID), or one holding nothing but the demo's own events.
     private func isDemoLeftover(_ calendar: EKCalendar) -> Bool {
+        // Only places the demo itself could have made it: On My Mac or iCloud (never Google or another account).
+        let source = calendar.source
+        guard source?.sourceType == .local || (source?.sourceType == .calDAV && source?.title == "iCloud") else { return false }
         if let id = try? String(contentsOf: calendarIDFile, encoding: .utf8), id == calendar.calendarIdentifier { return true }
         let range = store.predicateForEvents(withStart: Self.now.addingTimeInterval(-86_400 * 365),
                                              end: Self.now.addingTimeInterval(86_400 * 365), calendars: [calendar])
@@ -222,7 +238,7 @@ final class Demo {
         over.order(.above, relativeTo: stage.windowNumber)
         overlay = over
 
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("speedate-demo-\(UUID().uuidString)")
+        let dir = tempFolder
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         model = AppModel(automaticRetry: false, outboxURL: dir.appendingPathComponent("outbox.json"), historyURL: nil)
         model.destinationOverride = Destination(provider: .apple, calendarID: Self.calendarName, calendarName: Self.calendarName)
