@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import CoreImage
 import EventKit
 import ImageIO
 import ScreenCaptureKit
@@ -8,16 +9,18 @@ import UniformTypeIdentifiers
 
 /// Records the README demo: `Speedate.app --demo <output folder>` (scripts/record-demo.sh). Never active otherwise.
 ///
-/// It's the real app with scripted input: the same popup, checklist, parser, text reader and Apple Calendar saving,
-/// with "now" fixed at Tue Oct 6 2026, 6 PM. It draws its own 1280×800 stage (your wallpaper and screen are left
-/// alone) and records only Speedate's windows. Events go to a throwaway "Speedate Demo" calendar On My Mac, which is
+/// It's the real app with scripted input: the same popup, checklist, menu, parser, text reader and Apple Calendar saving,
+/// with "now" fixed at Tue Oct 6 2026, 6 PM. It draws its own 800×500 stage (your wallpaper and screen are left
+/// alone; everything shows 1.6× bigger than at 1280×800, so it reads at half size), records only Speedate's windows
+/// at the screen's 2× sharpness and shrinks that to 1280×800 with a high-quality (Lanczos) filter. Events go to a throwaway "Speedate Demo" calendar On My Mac, which is
 /// deleted afterwards; your settings, waiting events and Google calendars are never touched. Every scene is checked
 /// against what it should show, and report.txt says plainly if something came out differently.
 @MainActor
 final class Demo {
     static var isRequested: Bool { CommandLine.arguments.contains("--demo") }
     static let calendarName = "Speedate Demo"
-    static let size = NSSize(width: 1280, height: 800)
+    static let size = NSSize(width: 800, height: 500)
+    static let videoSize = NSSize(width: 1280, height: 800)
     static let now = Calendar.current.date(from: DateComponents(year: 2026, month: 10, day: 6, hour: 18))!
 
     private let out: URL
@@ -27,7 +30,8 @@ final class Demo {
 
     private var stage: NSWindow!
     private let stageView = StageView(frame: NSRect(origin: .zero, size: Demo.size))
-    private var dragBox: NSWindow?
+    private var overlay: NSWindow?
+    private let overlayView = OverlayView(frame: NSRect(origin: .zero, size: Demo.size))
     private var model: AppModel!
     private var quickAdd: QuickAddController!
     private var checklist: ChecklistController!
@@ -39,6 +43,13 @@ final class Demo {
         let folder = CommandLine.arguments.drop { $0 != "--demo" }.dropFirst().first.map { URL(fileURLWithPath: $0) }
             ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("demo")
         let demo = Demo(out: folder)
+        // Safety stop: a stuck run ends instead of hanging the script (its calendar is removed at the next run).
+        DispatchQueue.global().asyncAfter(deadline: .now() + 180) {
+            let line = "STOP the demo didn't finish within 3 minutes; run scripts/record-demo.sh again (it removes the leftover calendar)\n"
+            try? line.write(to: folder.appendingPathComponent("report.txt"), atomically: true, encoding: .utf8)
+            print(line)
+            exit(2)
+        }
         Task { @MainActor in
             let ok = await demo.record()
             exit(ok ? 0 : 1)
@@ -118,11 +129,18 @@ final class Demo {
         guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else {
             throw Stop("Speedate needs full Calendar access for the demo (System Settings › Privacy & Security › Calendars).")
         }
-        let same = store.calendars(for: .event).filter { $0.title == Self.calendarName }
-        if same.contains(where: { $0.source.sourceType != .local }) {
-            throw Stop("A calendar named “\(Self.calendarName)” already exists (maybe from an interrupted demo run); the demo won't use or change it. Delete or rename it in Calendar, then record again.")
+        // A "Speedate Demo" left by an interrupted run is removed; any other calendar by that name is never touched.
+        for calendar in store.calendars(for: .event) where calendar.title == Self.calendarName {
+            guard isDemoLeftover(calendar) else {
+                throw Stop("A calendar named “\(Self.calendarName)” already exists and has events the demo didn't make; the demo won't use or change it. Delete or rename it in Calendar, then record again.")
+            }
+            do {
+                try store.removeCalendar(calendar, commit: true)
+                note("Removed “\(Self.calendarName)” left by an interrupted demo run")
+            } catch {
+                throw Stop("Couldn't remove “\(Self.calendarName)” left by an interrupted demo run: \(error.localizedDescription). Delete it in Calendar, then record again.")
+            }
         }
-        for leftover in same { try? store.removeCalendar(leftover, commit: true) }  // a local one from an earlier, interrupted run
         // On My Mac if there is one; otherwise iCloud (owner's OK, 2026-12-02). Never Google or any other account.
         let local = store.sources.first { $0.sourceType == .local }
         let iCloud = store.sources.first { $0.sourceType == .calDAV && $0.title == "iCloud" }
@@ -137,7 +155,21 @@ final class Demo {
             throw Stop("Couldn't create “\(Self.calendarName)” \(place): \(error.localizedDescription). Nothing was created elsewhere.")
         }
         demoCalendar = calendar
+        try? calendar.calendarIdentifier.write(to: calendarIDFile, atomically: true, encoding: .utf8)
         note("Calendar “\(Self.calendarName)” created \(place) (deleted at the end)")
+    }
+
+    /// Remembers which calendar the demo made, so an interrupted run's calendar can be recognised and removed.
+    private var calendarIDFile: URL { out.appendingPathComponent(".demo-calendar-id") }
+    static let demoTitles: Set<String> = ["Midterm 1", "Midterm 2", "Project", "Final exam", "Dinner with sam"]
+
+    /// The calendar the last run made (by its ID), or one holding nothing but the demo's own events.
+    private func isDemoLeftover(_ calendar: EKCalendar) -> Bool {
+        if let id = try? String(contentsOf: calendarIDFile, encoding: .utf8), id == calendar.calendarIdentifier { return true }
+        let range = store.predicateForEvents(withStart: Self.now.addingTimeInterval(-86_400 * 365),
+                                             end: Self.now.addingTimeInterval(86_400 * 365), calendars: [calendar])
+        let events = store.events(matching: range)
+        return events.count <= Self.demoTitles.count && events.allSatisfy { Self.demoTitles.contains($0.title ?? "") }
     }
 
     private func removeCalendar() {
@@ -151,6 +183,7 @@ final class Demo {
         do {
             try store.removeCalendar(calendar, commit: true)
             note("Calendar “\(Self.calendarName)” and its \(events.count) demo events removed")
+            try? FileManager.default.removeItem(at: calendarIDFile)
         } catch {
             note("WARN couldn't remove “\(Self.calendarName)”: \(error.localizedDescription) (delete it in Calendar)")
         }
@@ -162,8 +195,8 @@ final class Demo {
     private func setUp() -> Bool {
         let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main!
         let visible = screen.visibleFrame
-        guard visible.width >= Self.size.width, visible.height >= Self.size.height else {
-            note("STOP the screen's free area is \(Int(visible.width))×\(Int(visible.height)) pt; the demo needs 1280×800")
+        guard visible.width >= Self.size.width, visible.height >= Self.size.height, screen.backingScaleFactor >= 2 else {
+            note("STOP the demo needs a 2× (Retina) screen with at least 800×500 pt free; this one is \(Int(visible.width))×\(Int(visible.height)) at \(screen.backingScaleFactor)×")
             return false
         }
         let frame = NSRect(x: visible.midX - Self.size.width / 2, y: visible.midY - Self.size.height / 2,
@@ -176,6 +209,18 @@ final class Demo {
         stage.isReleasedWhenClosed = false
         NSApp.activate(ignoringOtherApps: true)
         stage.orderFrontRegardless()
+
+        // The drag box and pointer, above the stage but under Speedate's popups and menu.
+        let over = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        over.isOpaque = false
+        over.backgroundColor = .clear
+        over.hasShadow = false
+        over.level = stage.level
+        over.ignoresMouseEvents = true
+        over.contentView = overlayView
+        over.isReleasedWhenClosed = false
+        over.order(.above, relativeTo: stage.windowNumber)
+        overlay = over
 
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("speedate-demo-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -190,11 +235,18 @@ final class Demo {
         capture = CaptureController(quickAdd: quickAdd, bubble: model.bubble)
         capture.checklist = checklist
         capture.clock = { Demo.now }
-        // The bubble shows near the stage's top right corner (as under the menu bar icon) so it's in the video.
-        model.bubble.panel.hasShadow = false  // its shadow edge records as stray lines at 1280×800
-        model.bubble.anchor = { [stage] in
-            guard let f = stage?.frame else { return nil }
-            return NSRect(x: f.maxX - 190, y: f.maxY - 14, width: 0, height: 0)
+        // The stage stands in for the screen: popups place themselves in it by their usual rules,
+        // and the bubble shows under the stage's menu bar icon, as it does under the real one.
+        var usable = frame  // like the screen's visible area: not over the menu bar
+        usable.size.height -= StageView.menuBarHeight
+        quickAdd.placementBounds = usable
+        checklist.placementBounds = usable
+        model.bubble.panel.hasShadow = false  // its shadow edge records as stray lines
+        model.bubble.anchor = { [weak self] in
+            guard let self else { return nil }
+            let icon = StageView.menuIcon
+            let top = self.screenPoint(NSPoint(x: icon.minX, y: icon.maxY))
+            return NSRect(x: top.x, y: top.y, width: icon.width, height: 0)
         }
         return true
     }
@@ -211,16 +263,17 @@ final class Demo {
     private func sceneSyllabus() async {
         stageView.scene = .syllabus
         await stageView.titleCard("Syllabus → calendar in 3 seconds", hold: 1.5)
-        await wait(0.6)
+        await wait(0.5)
 
         stageView.caption("⇧⌘E")
         mark("scene1", "⇧⌘E")
         let box = StageView.dragArea
         await animateDrag(box)
-        dragBox?.orderOut(nil)
+        overlayView.box = .zero
         capture.captureRegion(captureRect(box), dragEnd: screenPoint(NSPoint(x: box.maxX, y: box.maxY)))
         let shown = await waitUntil(4) { self.checklist.isShown }
         stageView.caption(nil)
+        await wait(0.15)
         mark("scene1", "checklist")
         expect(shown, "Scene 1: the checklist appears after the drag")
         let rows = checklist.rows
@@ -236,27 +289,73 @@ final class Demo {
             expect(row.draft.title == w.0 && Self.when(row.draft) == w.1 && row.draft.location == w.2 && row.draft.isDeadline == w.3 && row.ticked,
                    "Scene 1: \(w.0) · \(w.1)\(w.2.isEmpty ? "" : " · " + w.2)\(w.3 ? " · deadline" : "") · ticked")
         }
-        await wait(1.7)
+        expect(stage.frame.contains(checklist.panelFrame), "Scene 1: the checklist is fully inside the recording")
+        expect(checklist.panelFrame.maxY <= screenPoint(NSPoint(x: 0, y: box.maxY)).y, "Scene 1: the checklist opens below the table, leaving it visible")
+        await wait(1.6)
 
         stageView.caption("Enter")
         mark("scene1", "Enter")
         checklist.pressKey(36, "\r")
         let added = await waitUntil(5) { self.model.lastBatchSummary != nil }
+        await wait(0.15)
         mark("scene1", "bubble")
         expect(added && model.lastBatchSummary == "Added 4 events", "Scene 1: bubble “Added 4 events” (got “\(model.lastBatchSummary ?? "none")”)")
         await wait(0.6)
         stageView.caption(nil)
-        await wait(0.9)
+        await wait(0.7)
 
-        // The events read back from the "Speedate Demo" calendar, shown as a month view.
-        model.bubble.hide()
         let saved = readBack()
         note("Scene 1 read back from “\(Self.calendarName)”: " + saved.map { "\($0.title ?? "") · \(Self.when($0))" }.joined(separator: " | "))
         expect(saved.count == 4, "Scene 1: 4 events saved in “\(Self.calendarName)” (found \(saved.count))")
-        stageView.monthEvents = saved.map { StageView.MonthEvent(title: $0.title ?? "", start: $0.startDate, end: $0.endDate, allDay: $0.isAllDay) }
-        stageView.scene = .months
-        mark("scene1", "calendar")
-        await wait(2.4)
+
+        // Ending: the real menu, opened from the stage's menu bar icon, lists the 4 new events.
+        model.bubble.hide()
+        let icon = StageView.menuIcon
+        await movePointer(to: NSPoint(x: icon.midX + 2, y: icon.midY + 3), from: NSPoint(x: 470, y: 300))
+        let menu = NSMenu()
+        StatusMenu.fill(menu, model: model, menuActions())
+        let lines = Self.recentLines(menu)
+        note("Scene 1 menu, Recently added: " + lines.joined(separator: " | ").replacingOccurrences(of: "\t", with: " · "))
+        expect(lines == ["Final exam\tMon Dec 14, 3:00 PM", "Project\tdue Fri Dec 4, 11:59 PM",
+                         "Midterm 2\tFri Nov 6, 9:00 AM", "Midterm 1\tFri Oct 9, 9:00 AM"],
+               "Scene 1: the menu's Recently added lists the 4 new events, newest first")
+        stageView.menuOpen = true
+        let width = menu.size.width
+        let at = screenPoint(NSPoint(x: min(icon.minX - 6, Self.size.width - width - 6), y: StageView.menuBarHeight + 1))
+        // Opened from the run loop rather than the main queue, so the script keeps going while it's open;
+        // timers that also run while a menu is open look at it and close it.
+        var menuFrame: NSRect?
+        var closed = false
+        RunLoop.main.perform(inModes: [.default]) {
+            menu.popUp(positioning: nil, at: at, in: nil)  // returns when the menu closes
+            closed = true
+        }
+        let look = Timer(timeInterval: 0.4, repeats: false) { _ in
+            menuFrame = NSApp.windows.first { $0.isVisible && $0.className.contains("Menu") }?.frame
+        }
+        let close = Timer(timeInterval: 3.0, repeats: false) { _ in menu.cancelTracking() }
+        RunLoop.main.add(look, forMode: .common)
+        RunLoop.main.add(close, forMode: .common)
+        mark("scene1", "menu", offset: 0.5)
+        _ = await waitUntil(6) { closed }
+        expect(menuFrame != nil, "Scene 1: the menu opens")
+        if let menuFrame { expect(stage.frame.contains(menuFrame), "Scene 1: the menu is fully inside the recording") }
+        stageView.menuOpen = false
+        overlayView.pointer = nil
+        await wait(0.1)
+    }
+
+    private func menuActions() -> StatusMenu.Actions {
+        var a = StatusMenu.Actions()
+        let keys = Shortcuts()  // reads your shortcut settings; registers nothing
+        a.quickAddKey = keys.combo(.quickAdd)?.display
+        a.captureKey = keys.combo(.capture)?.display
+        return a
+    }
+
+    static func recentLines(_ menu: NSMenu) -> [String] {
+        guard let header = menu.items.firstIndex(where: { $0.title == "Recently added" }) else { return [] }
+        return menu.items[(header + 1)...].prefix { !$0.isSeparatorItem }.map { $0.attributedTitle?.string ?? $0.title }
     }
 
     private func readBack() -> [EKEvent] {
@@ -268,24 +367,25 @@ final class Demo {
     }
 
     private func animateDrag(_ box: NSRect) async {
-        let window = NSWindow(contentRect: stage.frame, styleMask: .borderless, backing: .buffered, defer: false)
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.level = .floating
-        window.ignoresMouseEvents = true
-        let view = DragBoxView(frame: NSRect(origin: .zero, size: Demo.size))
-        window.contentView = view
-        window.orderFrontRegardless()
-        dragBox = window
-        let start = NSPoint(x: box.minX, y: box.minY)
         let steps = 24
         for i in 0...steps {
             let t = Double(i) / Double(steps)
             let e = t < 0.5 ? 2 * t * t : 1 - pow(-2 * t + 2, 2) / 2  // ease in-out
-            view.box = NSRect(x: start.x, y: start.y, width: box.width * e, height: box.height * e)
+            overlayView.box = NSRect(x: box.minX, y: box.minY, width: box.width * e, height: box.height * e)
             await wait(0.75 / Double(steps))
         }
         await wait(0.2)
+    }
+
+    private func movePointer(to end: NSPoint, from start: NSPoint) async {
+        let steps = 18
+        for i in 0...steps {
+            let t = Double(i) / Double(steps)
+            let e = 1 - pow(1 - t, 3)  // ease out
+            overlayView.pointer = NSPoint(x: start.x + (end.x - start.x) * e, y: start.y + (end.y - start.y) * e)
+            await wait(0.55 / Double(steps))
+        }
+        await wait(0.15)
     }
 
     // MARK: Scene 2: quick-add
@@ -308,11 +408,13 @@ final class Demo {
         note("Scene 2 popup: “\(quickAdd.shownTitle)” · “\(quickAdd.shownWhen)”")
         expect(quickAdd.shownTitle == "Dinner with sam" && quickAdd.shownWhen == "Wed Oct 7, 7:00–8:00 PM",
                "Scene 2: fields fill in as Dinner with sam · Wed Oct 7, 7:00–8:00 PM")
+        expect(stage.frame.contains(quickAdd.panelFrame), "Scene 2: the popup is fully inside the recording")
         await wait(0.6)
         stageView.caption("Enter")
         mark("scene2", "Enter")
         quickAdd.pressEnter()
         let added = await waitUntil(4) { self.model.bubble.panel.isVisible && self.model.bubble.shownTitle.hasPrefix("Added") }
+        await wait(0.15)
         mark("scene2", "bubble")
         expect(added && model.bubble.shownTitle == "Added “Dinner with sam”", "Scene 2: bubble “Added “Dinner with sam”” (got “\(model.bubble.shownTitle)”)")
         await wait(0.6)
@@ -324,7 +426,9 @@ final class Demo {
     // MARK: Helpers
 
     private var sceneStart = Date()
-    private func mark(_ scene: String, _ what: String) { marks[scene, default: []].append((what, Date().timeIntervalSince(sceneStart))) }
+    private func mark(_ scene: String, _ what: String, offset: Double = 0) {
+        marks[scene, default: []].append((what, Date().timeIntervalSince(sceneStart) + offset))
+    }
 
     private func wait(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
     private func waitUntil(_ timeout: Double, _ condition: () -> Bool) async -> Bool {
@@ -352,17 +456,17 @@ final class Demo {
         return "\(day.string(from: start)), \(sameHalf ? String(a.dropLast(3)) : a)–\(b)"
     }
 
-    // MARK: Recording (ScreenCaptureKit → H.264), joining, GIF, stills
+    // MARK: Recording (ScreenCaptureKit at 2× → Lanczos to 1280×800 → H.264), joining, GIF, stills
 
     private func recordScene(to url: URL, name: String, _ body: () async -> Void) async throws {
         try? FileManager.default.removeItem(at: url)
-        let recorder = try await Recorder(window: stage, size: Self.size, url: url)
+        let recorder = try await Recorder(window: stage, output: Self.videoSize, url: url)
         try await recorder.start()
         sceneStart = Date()
         await wait(0.15)
         await body()
         try await recorder.stop()
-        note("Recorded \(url.lastPathComponent)")
+        note("Recorded \(url.lastPathComponent) (\(recorder.sourceSize) px → \(Int(Self.videoSize.width))×\(Int(Self.videoSize.height)), \(recorder.frames) frames)")
     }
 
     static func join(_ parts: [URL], into url: URL) async throws {
@@ -381,21 +485,31 @@ final class Demo {
         try await export.export(to: url, as: .mp4)
     }
 
-    /// An animated GIF that loops, ~10 frames a second at 640×400; unchanged frames are merged.
+    private static let ci = CIContext(options: [.workingColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!])
+
+    /// Shrinks with a Lanczos filter (sharp text, no jagged edges).
+    static func scaled(_ image: CGImage, width: CGFloat) -> CGImage? {
+        let input = CIImage(cgImage: image)
+        let s = width / input.extent.width
+        let out = input.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: s, kCIInputAspectRatioKey: 1])
+        return ci.createCGImage(out, from: CGRect(x: 0, y: 0, width: (input.extent.width * s).rounded(), height: (input.extent.height * s).rounded()))
+    }
+
+    /// An animated GIF that loops, 640×400 (the README's width); unchanged frames are merged.
     static func makeGIF(from video: URL, to url: URL) async throws {
         try? FileManager.default.removeItem(at: url)
-        for (fps, width) in [(10.0, 640.0), (8.0, 560.0), (6.0, 480.0)] {
+        for (fps, width) in [(10.0, 640.0), (8.0, 640.0), (6.0, 640.0), (6.0, 560.0)] {
             let asset = AVURLAsset(url: video)
             let duration = try await asset.load(.duration).seconds
             let generator = AVAssetImageGenerator(asset: asset)
             generator.requestedTimeToleranceBefore = .zero
             generator.requestedTimeToleranceAfter = .zero
-            generator.maximumSize = CGSize(width: width, height: width * 10 / 16)
             var frames: [(CGImage, Double)] = []
             var lastData: Data?
             var t = 0.0
             while t < duration - 0.01 {
-                let image = try await generator.image(at: CMTime(seconds: t, preferredTimescale: 600)).image
+                let full = try await generator.image(at: CMTime(seconds: t, preferredTimescale: 600)).image
+                guard let image = scaled(full, width: width) else { break }
                 let data = image.dataProvider?.data as Data?
                 if let data, data == lastData, !frames.isEmpty { frames[frames.count - 1].1 += 1 / fps } else { frames.append((image, 1 / fps)) }
                 lastData = data
@@ -413,33 +527,47 @@ final class Demo {
         }
     }
 
+    /// Full-size (1280×800) stills at each step, plus half-size ones to check the text still reads.
     private func saveStills(_ video: URL, name: String) async throws {
         let folder = out.appendingPathComponent("frames")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: video))
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = .zero
-        let times = [("title", 0.8)] + (marks[name] ?? []).map { ($0.0, $0.1 + 0.5) }
+        let times = [("title", 0.8)] + (marks[name] ?? []).map { ($0.0, $0.1 + 0.4) }
         for (i, (what, t)) in times.enumerated() {
-            guard let image = try? await generator.image(at: CMTime(seconds: t, preferredTimescale: 600)).image,
-                  let dest = CGImageDestinationCreateWithURL(folder.appendingPathComponent("\(name)-\(i + 1)-\(what.filter(\.isLetter).lowercased()).png") as CFURL,
-                                                             UTType.png.identifier as CFString, 1, nil) else { continue }
-            CGImageDestinationAddImage(dest, image, nil)
-            CGImageDestinationFinalize(dest)
+            guard let image = try? await generator.image(at: CMTime(seconds: t, preferredTimescale: 600)).image else { continue }
+            let base = "\(name)-\(i + 1)-\(what.filter(\.isLetter).lowercased())"
+            Self.writePNG(image, folder.appendingPathComponent(base + ".png"))
+            if let half = Self.scaled(image, width: image.width == 0 ? 640 : CGFloat(image.width) / 2) {
+                Self.writePNG(half, folder.appendingPathComponent("half-" + base + ".png"))
+            }
         }
+    }
+
+    private static func writePNG(_ image: CGImage, _ url: URL) {
+        guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else { return }
+        CGImageDestinationAddImage(dest, image, nil)
+        CGImageDestinationFinalize(dest)
     }
 }
 
-/// Records the stage's area of the screen, showing only Speedate's own windows (no other apps, no pointer).
+/// Records the stage's area at the screen's full (2×) resolution, showing only Speedate's own windows (no other apps,
+/// no pointer), and shrinks each frame to the video size with a Lanczos filter before encoding.
 private final class Recorder: NSObject, SCStreamOutput, @unchecked Sendable {
     private let stream: SCStream
     private let writer: AVAssetWriter
     private let input: AVAssetWriterInput
+    private let adaptor: AVAssetWriterInputPixelBufferAdaptor
     private let queue = DispatchQueue(label: "speedate.demo.recorder")
+    private let ci = CIContext(options: [.workingColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!])
+    private let output: CGSize
     private var started = false
+    private(set) var frames = 0
+    let sourceSize: String
 
     @MainActor
-    init(window: NSWindow, size: NSSize, url: URL) async throws {
+    init(window: NSWindow, output: NSSize, url: URL) async throws {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         let screen = window.screen ?? NSScreen.main!
         let displayID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? CGMainDisplayID()
@@ -450,27 +578,43 @@ private final class Recorder: NSObject, SCStreamOutput, @unchecked Sendable {
         let filter = SCContentFilter(display: display, including: [me], exceptingWindows: [])
         let config = SCStreamConfiguration()
         let f = window.frame, s = screen.frame
+        let scale = screen.backingScaleFactor
         config.sourceRect = CGRect(x: f.minX - s.minX, y: s.maxY - f.maxY, width: f.width, height: f.height)
-        config.width = Int(size.width)
-        config.height = Int(size.height)
+        config.width = Int(f.width * scale)  // every screen pixel: 1600×1000 for the 800×500 stage
+        config.height = Int(f.height * scale)
         config.showsCursor = false
         config.minimumFrameInterval = CMTime(value: 1, timescale: 30)
         config.pixelFormat = kCVPixelFormatType_32BGRA
+        config.colorSpaceName = CGColorSpace.sRGB
         config.queueDepth = 6
         config.backgroundColor = .black
+        sourceSize = "\(config.width)×\(config.height)"
+        self.output = output
         stream = SCStream(filter: filter, configuration: config, delegate: nil)
         writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264,
-            AVVideoWidthKey: Int(size.width),
-            AVVideoHeightKey: Int(size.height),
+            AVVideoWidthKey: Int(output.width),
+            AVVideoHeightKey: Int(output.height),
+            AVVideoColorPropertiesKey: [
+                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
+            ],
             AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: 1_100_000,
+                AVVideoAverageBitRateKey: 2_400_000,
                 AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
-                AVVideoMaxKeyFrameIntervalKey: 60,
+                AVVideoMaxKeyFrameIntervalKey: 90,
+                AVVideoExpectedSourceFrameRateKey: 30,
             ],
         ])
         input.expectsMediaDataInRealTime = true
+        adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: Int(output.width),
+            kCVPixelBufferHeightKey as String: Int(output.height),
+            kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any],
+        ])
         writer.add(input)
         super.init()
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
@@ -484,12 +628,22 @@ private final class Recorder: NSObject, SCStreamOutput, @unchecked Sendable {
     func stream(_ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen, buffer.isValid,
               let info = (CMSampleBufferGetSampleAttachmentsArray(buffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first,
-              let raw = info[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete else { return }
+              let raw = info[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete,
+              let source = CMSampleBufferGetImageBuffer(buffer), let pool = adaptor.pixelBufferPool else { return }
+        let time = buffer.presentationTimeStamp
         if !started {
-            writer.startSession(atSourceTime: buffer.presentationTimeStamp)
+            writer.startSession(atSourceTime: time)
             started = true
         }
-        if input.isReadyForMoreMediaData { input.append(buffer) }
+        guard input.isReadyForMoreMediaData else { return }
+        var target: CVPixelBuffer?
+        CVPixelBufferPoolCreatePixelBuffer(nil, pool, &target)
+        guard let target else { return }
+        let image = CIImage(cvPixelBuffer: source)
+        let s = output.width / image.extent.width
+        let small = image.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: s, kCIInputAspectRatioKey: 1])
+        ci.render(small, to: target, bounds: CGRect(origin: .zero, size: output), colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+        if adaptor.append(target, withPresentationTime: time) { frames += 1 }
     }
 
     func stop() async throws {
@@ -506,50 +660,59 @@ private final class Recorder: NSObject, SCStreamOutput, @unchecked Sendable {
     }
 }
 
-/// The animated selection rectangle, like the system's drag-to-capture.
-private final class DragBoxView: NSView {
+/// The animated selection rectangle (like the system's drag-to-capture) and a pointer for the menu bar click.
+private final class OverlayView: NSView {
     override var isFlipped: Bool { true }
     var box: NSRect = .zero { didSet { needsDisplay = true } }
+    var pointer: NSPoint? { didSet { needsDisplay = true } }
     override func draw(_ dirtyRect: NSRect) {
-        guard box.width > 1 else { return }
-        NSColor(white: 0, alpha: 0.18).setFill()
-        let outside = NSBezierPath(rect: bounds)
-        outside.append(NSBezierPath(rect: box).reversed)
-        outside.fill()
-        NSColor(calibratedRed: 0.2, green: 0.5, blue: 1, alpha: 0.10).setFill()
-        box.fill()
-        NSColor.white.setStroke()
-        let border = NSBezierPath(rect: box.insetBy(dx: 0.5, dy: 0.5))
-        border.lineWidth = 1
-        border.setLineDash([5, 3], count: 2, phase: 0)
-        border.stroke()
-        // crosshair at the drag point
-        let p = NSPoint(x: box.maxX, y: box.maxY)
-        NSColor.black.setStroke()
-        for (a, b) in [(NSPoint(x: p.x - 9, y: p.y), NSPoint(x: p.x + 9, y: p.y)), (NSPoint(x: p.x, y: p.y - 9), NSPoint(x: p.x, y: p.y + 9))] {
-            let l = NSBezierPath(); l.move(to: a); l.line(to: b); l.lineWidth = 1.5; l.stroke()
+        if box.width > 1 {
+            NSColor(white: 0, alpha: 0.18).setFill()
+            let outside = NSBezierPath(rect: bounds)
+            outside.append(NSBezierPath(rect: box).reversed)
+            outside.fill()
+            NSColor(calibratedRed: 0.2, green: 0.5, blue: 1, alpha: 0.10).setFill()
+            box.fill()
+            NSColor.white.setStroke()
+            let border = NSBezierPath(rect: box.insetBy(dx: 0.5, dy: 0.5))
+            border.lineWidth = 1
+            border.setLineDash([5, 3], count: 2, phase: 0)
+            border.stroke()
+            // crosshair at the drag point
+            let p = NSPoint(x: box.maxX, y: box.maxY)
+            NSColor.black.setStroke()
+            for (a, b) in [(NSPoint(x: p.x - 9, y: p.y), NSPoint(x: p.x + 9, y: p.y)), (NSPoint(x: p.x, y: p.y - 9), NSPoint(x: p.x, y: p.y + 9))] {
+                let l = NSBezierPath(); l.move(to: a); l.line(to: b); l.lineWidth = 1.5; l.stroke()
+            }
+        }
+        if let pointer {
+            let arrow = NSCursor.arrow
+            let image = arrow.image
+            image.draw(in: NSRect(x: pointer.x - arrow.hotSpot.x, y: pointer.y - arrow.hotSpot.y, width: image.size.width, height: image.size.height),
+                       from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         }
     }
 }
 
-/// Everything drawn behind Speedate's own windows: a made-up syllabus PDF, a made-up chat, the month view,
-/// title cards and key captions.
+/// Everything drawn behind Speedate's own windows: a stand-in menu bar, a made-up syllabus PDF, a made-up chat,
+/// title cards and key captions. Sized for an 800×500 stage that becomes a 1280×800 video.
 @MainActor
 final class StageView: NSView {
-    enum Scene { case syllabus, chat, months }
-    struct MonthEvent { let title: String; let start: Date; let end: Date; let allDay: Bool }
+    enum Scene { case syllabus, chat }
 
     override var isFlipped: Bool { true }
     var scene: Scene = .syllabus { didSet { needsDisplay = true } }
-    var monthEvents: [MonthEvent] = [] { didSet { needsDisplay = true } }
+    var menuOpen = false { didSet { needsDisplay = true } }
     private let titleLabel = NSTextField(labelWithString: "")
     private let titleCardView = NSView()
     private let captionLabel = NSTextField(labelWithString: "")
     private let captionView = NSView()
 
-    /// The drag covers the "Exams and deadlines" heading and table (stage coordinates, top left).
-    static let page = NSRect(x: 70, y: 28, width: 620, height: 860)
-    static let dragArea = NSRect(x: 104, y: 252, width: 506, height: 186)
+    static let menuBarHeight: CGFloat = 24
+    /// Speedate's icon in the stand-in menu bar (stage coordinates, top left).
+    static let menuIcon = NSRect(x: 524, y: 0, width: 30, height: 24)
+    /// The drag covers the "Exams and deadlines" heading and table.
+    static let dragArea = NSRect(x: 96, y: 88, width: 500, height: 128)
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -558,18 +721,18 @@ final class StageView: NSView {
         titleCardView.layer?.backgroundColor = NSColor(calibratedWhite: 0.07, alpha: 0.97).cgColor
         titleCardView.frame = bounds
         titleCardView.alphaValue = 0
-        titleLabel.font = .systemFont(ofSize: 46, weight: .semibold)
+        titleLabel.font = .systemFont(ofSize: 34, weight: .semibold)
         titleLabel.textColor = .white
         titleLabel.alignment = .center
-        titleLabel.frame = NSRect(x: 0, y: bounds.midY - 36, width: bounds.width, height: 64)
+        titleLabel.frame = NSRect(x: 0, y: bounds.midY - 26, width: bounds.width, height: 48)
         titleCardView.addSubview(titleLabel)
         addSubview(titleCardView)
 
         captionView.wantsLayer = true
-        captionView.layer?.backgroundColor = NSColor(calibratedWhite: 0.1, alpha: 0.85).cgColor
-        captionView.layer?.cornerRadius = 12
+        captionView.layer?.backgroundColor = NSColor(calibratedWhite: 0.1, alpha: 0.88).cgColor
+        captionView.layer?.cornerRadius = 10
         captionView.alphaValue = 0
-        captionLabel.font = .systemFont(ofSize: 30, weight: .medium)
+        captionLabel.font = .systemFont(ofSize: 24, weight: .medium)
         captionLabel.textColor = .white
         captionLabel.alignment = .center
         captionView.addSubview(captionLabel)
@@ -585,6 +748,7 @@ final class StageView: NSView {
         try? await Task.sleep(nanoseconds: 350_000_000)
     }
 
+    /// Key captions sit at the bottom left, clear of the popups.
     func caption(_ text: String?) {
         guard let text else {
             NSAnimationContext.runAnimationGroup({ $0.duration = 0.2; self.captionView.animator().alphaValue = 0 }, completionHandler: nil)
@@ -592,8 +756,8 @@ final class StageView: NSView {
         }
         captionLabel.stringValue = text
         captionLabel.sizeToFit()
-        let w = max(110, captionLabel.frame.width + 44), h: CGFloat = 60
-        captionView.frame = NSRect(x: bounds.midX - w / 2, y: bounds.height - h - 28, width: w, height: h)
+        let w = max(92, captionLabel.frame.width + 36), h: CGFloat = 46
+        captionView.frame = NSRect(x: 18, y: bounds.height - h - 16, width: w, height: h)
         captionLabel.frame = NSRect(x: 0, y: (h - captionLabel.frame.height) / 2, width: w, height: captionLabel.frame.height)
         captionView.alphaValue = 1
     }
@@ -602,8 +766,8 @@ final class StageView: NSView {
         switch scene {
         case .syllabus: drawSyllabus()
         case .chat: drawChat()
-        case .months: drawMonths()
         }
+        drawMenuBar()
     }
 
     private func text(_ s: String, _ p: NSPoint, size: CGFloat, weight: NSFont.Weight = .regular, serif: Bool = false,
@@ -618,163 +782,134 @@ final class StageView: NSView {
         }
     }
 
-    // A PDF open in a viewer: grey surround, a white page with a shadow.
+    // A plain menu bar: Speedate's icon among a few status icons, and the demo's fixed date and time.
+    private func drawMenuBar() {
+        let bar = NSRect(x: 0, y: 0, width: bounds.width, height: Self.menuBarHeight)
+        NSColor(calibratedWhite: 0.94, alpha: 1).setFill()
+        bar.fill()
+        NSColor(calibratedWhite: 0.8, alpha: 1).setFill()
+        NSRect(x: 0, y: bar.maxY - 0.5, width: bounds.width, height: 0.5).fill()
+        if menuOpen {
+            NSColor(calibratedWhite: 0, alpha: 0.14).setFill()
+            NSBezierPath(roundedRect: Self.menuIcon.insetBy(dx: 0, dy: 3), xRadius: 5, yRadius: 5).fill()
+        }
+        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
+        func symbol(_ name: String, at x: CGFloat) {
+            guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config) else { return }
+            let tinted = NSImage(size: image.size, flipped: false) { r in
+                image.draw(in: r)
+                NSColor(calibratedWhite: 0.1, alpha: 1).set()
+                r.fill(using: .sourceAtop)
+                return true
+            }
+            tinted.draw(in: NSRect(x: x - image.size.width / 2, y: (Self.menuBarHeight - image.size.height) / 2,
+                                   width: image.size.width, height: image.size.height),
+                        from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+        symbol("calendar.badge.plus", at: Self.menuIcon.midX)
+        symbol("wifi", at: 580)
+        symbol("battery.75percent", at: 614)
+        let clock = "Tue Oct 6  6:00 PM"
+        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: NSColor(calibratedWhite: 0.1, alpha: 1)]
+        let w = (clock as NSString).size(withAttributes: attrs).width
+        (clock as NSString).draw(at: NSPoint(x: bounds.width - w - 14, y: 4), withAttributes: attrs)
+    }
+
+    // A PDF open in a viewer, zoomed in on the exams table.
     private func drawSyllabus() {
         NSColor(calibratedRed: 0.32, green: 0.34, blue: 0.35, alpha: 1).setFill()
         bounds.fill()
-        // toolbar strip of a PDF viewer
-        NSColor(calibratedWhite: 0.2, alpha: 1).setFill()
-        NSRect(x: 0, y: 0, width: bounds.width, height: 0).fill()
-        let page = Self.page
+        let page = NSRect(x: 62, y: 14, width: 676, height: 600)
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()
         shadow.shadowBlurRadius = 10
-        shadow.shadowOffset = NSSize(width: 0, height: -2)
         shadow.shadowColor = NSColor(white: 0, alpha: 0.45)
         shadow.set()
         NSColor.white.setFill()
         page.fill()
         NSGraphicsContext.restoreGraphicsState()
 
-        let x = page.minX + 50, w = page.width - 100
-        text("CS 101 · Intro to Programming · Fall 2026", NSPoint(x: x, y: 74), size: 21, weight: .bold, serif: true)
-        text("Instructor: Prof. A. Lee · Pine Hall 214 · Office hours posted on the course site", NSPoint(x: x, y: 106), size: 12.5, serif: true, color: .darkGray)
-        text("This course introduces programming in Python: variables, control flow, functions, data structures and testing. Lectures meet three times a week, and discussion sections meet weekly. There are two midterms, a final project and a final exam.",
-             NSPoint(x: x, y: 140), size: 13.5, serif: true, width: w)
+        let x: CGFloat = 108, w: CGFloat = 584
+        text("CS 101 · Intro to Programming · Fall 2026", NSPoint(x: x, y: 38), size: 21, weight: .bold, serif: true)
+        text("Python from the ground up: two midterms, a final project and a final exam.", NSPoint(x: x, y: 66), size: 14.5, serif: true, width: w)
 
-        text("Exams and deadlines", NSPoint(x: x, y: 266), size: 16, weight: .bold, serif: true)
+        text("Exams and deadlines", NSPoint(x: x, y: 96), size: 16.5, weight: .bold, serif: true)
         let rows: [[String]] = [
             ["Midterm 1", "Fri Oct 9", "9:00–9:50 AM", "Pine Hall 120"],
             ["Midterm 2", "Fri Nov 6", "9:00–9:50 AM", "Pine Hall 120"],
             ["Project", "Due Fri Dec 4, 11:59 PM", "", ""],
             ["Final exam", "Mon Dec 14", "3:00 PM–6:00 PM", "Pine Hall 120"],
         ]
-        let cols: [CGFloat] = [0, 100, 205, 345]
+        let cols: [CGFloat] = [0, 104, 214, 362]
         NSColor(white: 0.8, alpha: 1).setFill()
         for (i, row) in rows.enumerated() {
-            let y = 300 + CGFloat(i) * 32
-            NSRect(x: x, y: y - 7, width: 450, height: 0.7).fill()
+            let y = 125 + CGFloat(i) * 23
+            NSRect(x: x, y: y - 3, width: 470, height: 0.7).fill()
             for (c, cell) in row.enumerated() where !cell.isEmpty {
-                text(cell, NSPoint(x: x + cols[c], y: y), size: 13.5, serif: true)
+                text(cell, NSPoint(x: x + cols[c], y: y), size: 15, serif: true)
             }
         }
-        NSRect(x: x, y: 300 + 4 * 32 - 7, width: 450, height: 0.7).fill()
+        NSRect(x: x, y: 125 + 4 * 23 - 3, width: 470, height: 0.7).fill()
 
-        text("Exams are closed-book; bring your student ID. Late projects lose 10% per day. Grading: homework 30%, project 20%, midterms 30%, final exam 20%.",
-             NSPoint(x: x, y: 462), size: 13.5, serif: true, width: w)
-        text("Academic integrity", NSPoint(x: x, y: 520), size: 16, weight: .bold, serif: true)
-        text("You may discuss ideas with classmates, but all code you submit must be your own. Cite any outside sources in your comments. Questions about this policy are always welcome in office hours.",
-             NSPoint(x: x, y: 548), size: 13.5, serif: true, width: w)
-        text("Page 1 of 4", NSPoint(x: page.midX - 30, y: 760), size: 11, serif: true, color: .gray)
-
-        // the viewer's side panel with page thumbnails, for the look of a PDF app
-        NSColor(calibratedWhite: 0.25, alpha: 1).setFill()
-        NSRect(x: bounds.width - 300, y: 0, width: 300, height: bounds.height).fill()
-        for i in 0..<4 {
-            let r = NSRect(x: bounds.width - 210, y: 40 + CGFloat(i) * 175, width: 120, height: 155)
-            (i == 0 ? NSColor.white : NSColor(white: 0.92, alpha: 1)).setFill()
-            r.fill()
-            if i == 0 { NSColor.systemBlue.setStroke(); let b = NSBezierPath(rect: r.insetBy(dx: -3, dy: -3)); b.lineWidth = 2; b.stroke() }
-            NSColor(white: 0.75, alpha: 1).setFill()
-            for l in 0..<9 { NSRect(x: r.minX + 12, y: r.minY + 16 + CGFloat(l) * 14, width: l % 3 == 2 ? 60 : 96, height: 3).fill() }
-        }
+        text("Late projects lose 10% per day. Grading: homework 30%, project 20%, midterms 30%, final exam 20%.",
+             NSPoint(x: x, y: 232), size: 14.5, serif: true, width: w)
+        text("Academic integrity", NSPoint(x: x, y: 286), size: 16.5, weight: .bold, serif: true)
+        text("You may discuss ideas with classmates, but all code you submit must be your own. Cite any outside sources in your comments.",
+             NSPoint(x: x, y: 312), size: 14.5, serif: true, width: w)
     }
 
     // A made-up chat app.
     private func drawChat() {
         NSColor(calibratedRed: 0.86, green: 0.88, blue: 0.9, alpha: 1).setFill()
         bounds.fill()
-        let window = NSRect(x: 150, y: 70, width: 980, height: 660)
+        let window = NSRect(x: 40, y: 48, width: 720, height: 430)
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()
-        shadow.shadowBlurRadius = 18
+        shadow.shadowBlurRadius = 16
         shadow.shadowColor = NSColor(white: 0, alpha: 0.25)
         shadow.set()
         NSColor.white.setFill()
         NSBezierPath(roundedRect: window, xRadius: 12, yRadius: 12).fill()
         NSGraphicsContext.restoreGraphicsState()
         // sidebar
+        let side: CGFloat = 210
         NSColor(calibratedWhite: 0.96, alpha: 1).setFill()
-        NSBezierPath(roundedRect: NSRect(x: window.minX, y: window.minY, width: 280, height: window.height), xRadius: 12, yRadius: 12).fill()
-        NSRect(x: window.minX + 268, y: window.minY, width: 12, height: window.height).fill()
+        NSBezierPath(roundedRect: NSRect(x: window.minX, y: window.minY, width: side, height: window.height), xRadius: 12, yRadius: 12).fill()
+        NSRect(x: window.minX + side - 12, y: window.minY, width: 12, height: window.height).fill()
         for (i, c) in [NSColor.systemRed, .systemYellow, .systemGreen].enumerated() {
-            c.setFill(); NSBezierPath(ovalIn: NSRect(x: window.minX + 18 + CGFloat(i) * 20, y: window.minY + 16, width: 12, height: 12)).fill()
+            c.setFill(); NSBezierPath(ovalIn: NSRect(x: window.minX + 16 + CGFloat(i) * 19, y: window.minY + 14, width: 12, height: 12)).fill()
         }
-        let chats = [("Sam", "yes! what time?"), ("CS 101 study group", "Jordan: notes are up"), ("Alex", "see you at the gym"), ("Riley", "thanks!")]
+        let chats = [("Sam", "yes! what time?"), ("Study group", "notes are up"), ("Alex", "see you at the gym")]
         for (i, chat) in chats.enumerated() {
-            let y = window.minY + 56 + CGFloat(i) * 64
-            if i == 0 { NSColor(calibratedRed: 0.2, green: 0.5, blue: 1, alpha: 1).setFill(); NSBezierPath(roundedRect: NSRect(x: window.minX + 10, y: y - 6, width: 258, height: 56), xRadius: 8, yRadius: 8).fill() }
+            let y = window.minY + 46 + CGFloat(i) * 58
+            if i == 0 { NSColor(calibratedRed: 0.2, green: 0.5, blue: 1, alpha: 1).setFill(); NSBezierPath(roundedRect: NSRect(x: window.minX + 8, y: y - 6, width: side - 16, height: 52), xRadius: 8, yRadius: 8).fill() }
             let fg: NSColor = i == 0 ? .white : .black
             NSColor(calibratedWhite: i == 0 ? 1 : 0.8, alpha: i == 0 ? 0.3 : 1).setFill()
-            NSBezierPath(ovalIn: NSRect(x: window.minX + 20, y: y, width: 38, height: 38)).fill()
-            text(chat.0, NSPoint(x: window.minX + 70, y: y + 1), size: 14, weight: .semibold, color: fg)
-            text(chat.1, NSPoint(x: window.minX + 70, y: y + 20), size: 12.5, color: i == 0 ? .white : .gray)
+            NSBezierPath(ovalIn: NSRect(x: window.minX + 16, y: y, width: 36, height: 36)).fill()
+            text(chat.0, NSPoint(x: window.minX + 62, y: y), size: 15, weight: .semibold, color: fg)
+            text(chat.1, NSPoint(x: window.minX + 62, y: y + 19), size: 13.5, color: i == 0 ? .white : .gray)
         }
         // conversation
-        text("Sam", NSPoint(x: window.minX + 300, y: window.minY + 18), size: 15, weight: .semibold)
+        text("Sam", NSPoint(x: window.minX + side + 20, y: window.minY + 14), size: 16, weight: .semibold)
         NSColor(white: 0.9, alpha: 1).setFill()
-        NSRect(x: window.minX + 280, y: window.minY + 50, width: window.width - 280, height: 1).fill()
-        let messages: [(String, Bool)] = [("hey! are we still doing dinner this week?", false),
+        NSRect(x: window.minX + side, y: window.minY + 46, width: window.width - side, height: 1).fill()
+        let messages: [(String, Bool)] = [("are we still doing dinner this week?", false),
                                           ("yes!! tomorrow works for me", true),
                                           ("perfect. what time?", false),
                                           ("7? I'll add it to my calendar", true)]
-        var y = window.minY + 80
+        var y = window.minY + 66
         for (m, mine) in messages {
-            let font = NSFont.systemFont(ofSize: 14)
+            let font = NSFont.systemFont(ofSize: 15.5)
             let size = (m as NSString).size(withAttributes: [.font: font])
-            let bubble = NSRect(x: mine ? window.maxX - size.width - 52 : window.minX + 300, y: y, width: size.width + 28, height: 34)
+            let bubble = NSRect(x: mine ? window.maxX - size.width - 48 : window.minX + side + 18, y: y, width: size.width + 28, height: 36)
             (mine ? NSColor(calibratedRed: 0.2, green: 0.5, blue: 1, alpha: 1) : NSColor(calibratedWhite: 0.92, alpha: 1)).setFill()
-            NSBezierPath(roundedRect: bubble, xRadius: 17, yRadius: 17).fill()
-            text(m, NSPoint(x: bubble.minX + 14, y: bubble.minY + 8), size: 14, color: mine ? .white : .black)
+            NSBezierPath(roundedRect: bubble, xRadius: 18, yRadius: 18).fill()
+            text(m, NSPoint(x: bubble.minX + 14, y: bubble.minY + 8), size: 15.5, color: mine ? .white : .black)
             y += 48
         }
         NSColor(white: 0.85, alpha: 1).setStroke()
-        let field = NSBezierPath(roundedRect: NSRect(x: window.minX + 300, y: window.maxY - 56, width: window.width - 330, height: 36), xRadius: 18, yRadius: 18)
+        let field = NSBezierPath(roundedRect: NSRect(x: window.minX + side + 18, y: window.maxY - 52, width: window.width - side - 36, height: 36), xRadius: 18, yRadius: 18)
         field.stroke()
-        text("Message", NSPoint(x: window.minX + 318, y: window.maxY - 47), size: 14, color: .lightGray)
-    }
-
-    // The events read back from the "Speedate Demo" calendar, on October to December 2026.
-    private func drawMonths() {
-        NSColor(calibratedWhite: 0.97, alpha: 1).setFill()
-        bounds.fill()
-        text("Speedate Demo", NSPoint(x: 48, y: 30), size: 26, weight: .bold)
-        text("Calendar · events added from the syllabus", NSPoint(x: 48, y: 66), size: 14, color: .gray)
-        let cal = Calendar.current
-        let df = DateFormatter(); df.locale = Locale(identifier: "en_US_POSIX")
-        for (m, month) in [10, 11, 12].enumerated() {
-            let first = cal.date(from: DateComponents(year: 2026, month: month, day: 1))!
-            let origin = NSPoint(x: 40 + CGFloat(m) * 405, y: 110)
-            let cellW: CGFloat = 55, cellH: CGFloat = 92
-            df.dateFormat = "MMMM yyyy"
-            text(df.string(from: first), NSPoint(x: origin.x + 4, y: origin.y), size: 17, weight: .semibold)
-            for (i, d) in ["S", "M", "T", "W", "T", "F", "S"].enumerated() {
-                text(d, NSPoint(x: origin.x + CGFloat(i) * cellW + 4, y: origin.y + 30), size: 11, weight: .semibold, color: .gray)
-            }
-            let offset = cal.component(.weekday, from: first) - 1
-            let days = cal.range(of: .day, in: .month, for: first)!.count
-            for day in 1...days {
-                let index = offset + day - 1
-                let cell = NSRect(x: origin.x + CGFloat(index % 7) * cellW, y: origin.y + 50 + CGFloat(index / 7) * cellH, width: cellW, height: cellH)
-                NSColor(white: 0.88, alpha: 1).setStroke()
-                NSBezierPath(rect: cell).stroke()
-                let date = cal.date(from: DateComponents(year: 2026, month: month, day: day))!
-                text("\(day)", NSPoint(x: cell.minX + 4, y: cell.minY + 3), size: 11, color: .darkGray)
-                for (k, e) in monthEvents.filter({ cal.isDate($0.start, inSameDayAs: date) }).enumerated() {
-                    let chip = NSRect(x: cell.minX + 2, y: cell.minY + 20 + CGFloat(k) * 34, width: cellW - 4, height: 32)
-                    NSColor(calibratedRed: 0.2, green: 0.5, blue: 1, alpha: 0.18).setFill()
-                    NSBezierPath(roundedRect: chip, xRadius: 4, yRadius: 4).fill()
-                    df.dateFormat = "h:mm a"
-                    let style = NSMutableParagraphStyle()
-                    style.lineBreakMode = .byTruncatingTail
-                    (e.title as NSString).draw(in: NSRect(x: chip.minX + 3, y: chip.minY + 2, width: cellW - 8, height: 14), withAttributes: [
-                        .font: NSFont.systemFont(ofSize: 9.5, weight: .semibold), .paragraphStyle: style,
-                        .foregroundColor: NSColor(calibratedRed: 0.1, green: 0.3, blue: 0.7, alpha: 1)])
-                    // A deadline is saved as a short slot ending at the due time: show the due time.
-                    let isDeadline = e.end.timeIntervalSince(e.start) <= 15 * 60
-                    text(isDeadline ? "due \(df.string(from: e.end))" : df.string(from: e.start), NSPoint(x: chip.minX + 3, y: chip.minY + 17), size: 8.5, color: .darkGray)
-                }
-            }
-        }
+        text("Message", NSPoint(x: window.minX + side + 36, y: window.maxY - 43), size: 15, color: .lightGray)
     }
 }

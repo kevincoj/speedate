@@ -75,7 +75,7 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         }
 
         let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
-        if let visible = screen?.visibleFrame {
+        if let visible = placementBounds ?? screen?.visibleFrame {
             panel.layoutIfNeeded()
             let size = panel.frame.size
             panel.setFrameOrigin(NSPoint(x: visible.midX - size.width / 2, y: visible.minY + visible.height * 0.68 - size.height / 2))
@@ -91,6 +91,10 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
 
     /// "Now" for reading typed dates (the demo fixes it; otherwise the real clock).
     var clock: () -> Date = Date.init
+    /// The demo's stage stands in for the screen when placing the popup (nil: the screen, as always).
+    var placementBounds: NSRect?
+    /// Where it is on screen (the demo checks it's inside the recording).
+    var panelFrame: NSRect { panel.frame }
 
     /// Demo and self-check: types one character into the top box, through its text editor, as a key press would.
     func typeInTopBoxKey(_ character: String) {
