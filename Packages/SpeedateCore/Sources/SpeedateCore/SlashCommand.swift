@@ -159,10 +159,12 @@ public enum MovePlanner {
             if hit.hasTime { notes.append("All-day event: only the day changes.") }
             if start < calendar.startOfDay(for: now) { notes.append("⚠ This time has passed") }
             var plan = MovePlan(start: start, end: end, isAllDay: true, notes: notes)
-            plan.isGuess = hit.confidence == .guess
+            plan.isGuess = !hit.hasTime && hit.confidence == .guess  // only the day changes: a bare hour isn't a guess here
             return plan
         }
 
+        // An hour that couldn't be read isn't silently replaced (all-day events above only change the day).
+        if unreadableHour(in: typed, now: now, calendar: calendar) != nil { return nil }
         let day = calendar.startOfDay(for: hit.hasDay ? hit.start : event.start)
         let clock = calendar.dateComponents([.hour, .minute], from: hit.hasTime ? hit.start : event.start)
         var hour = clock.hour ?? 0
@@ -199,6 +201,34 @@ public enum MovePlanner {
         plan.isGuess = isGuess
         return plan
     }
+
+    /// An hour typed for the new time that couldn't be read ("wed night 2": 2 fits no reading of "night"), said rather
+    /// than ignored (owner, 2026-12-02).
+    public static func unreadableHour(in typed: String, now: Date, calendar: Calendar = .current) -> String? {
+        let input = Shorthand.expand(typed.trimmingCharacters(in: .whitespacesAndNewlines))
+        if saysHalfOfDay(input) { return nil }  // "wed 9 30 am": am/pm was typed
+        let hit = finder.find(in: input, now: now, calendar: calendar).first
+        let rest = hit.map { input.blanking($0.ranges) } ?? input
+        let ns = rest as NSString
+        for m in looseNumber.matches(in: rest, range: NSRange(location: 0, length: ns.length)) {
+            // "week 2", "in 3 hours", "next 2 weeks": counts, not hours.
+            if ns.substring(to: m.range.location).range(of: #"(?i)\b(?:week|wk|in|next|every|the)\s+$"#, options: .regularExpression) != nil { continue }
+            guard let h = Int(ns.substring(with: m.range(at: 1))), (1...12).contains(h) else { continue }
+            // A time was read: this number was dropped only if it sits right after a part-of-day or meal word that used
+            // its own time instead ("evening 2" → 6 PM). "wed at 3 room 2" or "brunch 11" (its own 11 AM) are fine.
+            if let hit, hit.hasTime {
+                let afterWord = (input as NSString).substring(to: m.range.location)  // blanking keeps positions
+                    .range(of: #"(?i)\b(?:morning|afternoon|evening|night|breakfast|brunch|lunch|dinner|supper)\s+(?:at\s+)?$"#, options: .regularExpression) != nil
+                if !afterWord || calendar.component(.hour, from: hit.start) % 12 == h % 12 { continue }
+            }
+            return "Couldn't read “\(h)”: type \(h)am or \(h)pm"
+        }
+        return nil
+    }
+
+    private static let looseNumber = try! NSRegularExpression(
+        pattern: #"(?<![\d:/.\-])\b(\d{1,2})\b(?![:/.\d])(?!\s*(?:weeks?|wks?|days?|hours?|hrs?|mins?|minutes?|months?|later|from|ago|st|nd|rd|th)\b)"#,
+        options: [.caseInsensitive])
 
     /// The typed text already says which half of the day: am/pm, noon, midnight, or a 24-hour time ("21:00", "0:30").
     /// (Time-of-day words like "morning" or "dinner" are checked separately, with the date reader's own list.)

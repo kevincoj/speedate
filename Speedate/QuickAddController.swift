@@ -522,7 +522,7 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         let isProblem: Bool
         switch slash.state {
         case .move(_, _, _, _?), .delete(_, _, _?): isProblem = true
-        default: isProblem = note.hasPrefix("Couldn't") || note.hasPrefix("No command") || note.contains("Can't search")
+        default: isProblem = note.hasPrefix("Couldn't") || note.hasPrefix("No command") || note.hasPrefix("Couldn't read")
         }
         commandMessage.textColor = isProblem ? .systemRed : .secondaryLabelColor
         fitKeepingTop()

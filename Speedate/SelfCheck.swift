@@ -462,7 +462,7 @@ enum SelfCheck {
             CalendarEvent(id: "m2", destination: classes, title: "Midterm 2", start: at(11, 6, 9), end: at(11, 6, 9, 50), guestCount: 3, isRecurring: true),
             CalendarEvent(id: "d1", destination: home, title: "Dinner with Sam", start: at(10, 7, 19), end: at(10, 7, 20)),
             CalendarEvent(id: "r1", destination: home, title: "Review", start: at(10, 8, 10), end: at(10, 8, 11), guestCount: 2),
-            CalendarEvent(id: "s1", destination: Destination(provider: .google, calendarID: "c_shared", calendarName: "speedtest changes"),
+            CalendarEvent(id: "s1", destination: Destination(provider: .apple, calendarID: "speedtest changes", calendarName: "speedtest changes"),
                           title: "Shared studio", start: at(10, 9, 13), end: at(10, 9, 14), notYours: true),
         ]
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("speedate-selfcheck-\(UUID().uuidString)")
@@ -574,19 +574,15 @@ enum SelfCheck {
         quickAdd.pressKey(53, "\u{1B}")
         check(!quickAdd.isShown, "Commands: Esc closes the popup")
 
-        // A calendar that can't be read is named under the results (stand-in for Google refusing a shared one).
-        let gapped = model.makeSlashSession(now: { now })
-        model.testFetch = { _ in throw SearchGaps(events: events, unreadable: ["speedtest-share-test-MAKE CHANGES"]) }
-        quickAdd.slash = gapped
+        // An hour that can't be read is said, not ignored.
         quickAdd.show()
-        quickAdd.typeInTopBox("/delete dinner")
+        quickAdd.typeInTopBox("/move din")
         settle()
-        print("      unreadable: \(quickAdd.shownCommandLines) / \(quickAdd.shownCommandMessage)")
-        check(quickAdd.shownCommandLines.first?.hasPrefix("Dinner with Sam") == true
-              && quickAdd.shownCommandMessage == "Can't search “speedtest-share-test-MAKE CHANGES”: Speedate's Google permission doesn't cover calendars shared to you.",
-              "Commands: a calendar Google won't read is named under the results; the rest still show")
+        quickAdd.pressKey(36, "\r")
+        quickAdd.typeInTopBox(quickAdd.shownQuery + "wed night 2")
+        print("      unreadable hour: \(quickAdd.shownCommandMessage)")
+        check(quickAdd.shownCommandMessage == "Couldn't read “2”: type 2am or 2pm", "Commands: an hour that can't be read says “Couldn't read “2”: type 2am or 2pm”")
         quickAdd.pressKey(53, "\u{1B}")
-        model.testFetch = { _ in events }
 
         // Plain quick-add is unchanged.
         quickAdd.show()

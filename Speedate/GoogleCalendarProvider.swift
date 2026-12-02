@@ -72,33 +72,24 @@ final class GoogleCalendarClient {
 
     // MARK: /move and /delete (every change: sendUpdates=none, one occurrence only)
 
-    /// Upcoming events in every calendar you can edit, occurrences one by one.
+    /// Upcoming events in every calendar you own, occurrences one by one.
     func upcoming(_ range: DateInterval) async throws -> [CalendarEvent] {
-        // Every calendar you can edit; ones that aren't yours are marked, so the popup warns before changing them.
+        // Only calendars you own: shared ones are never requested (owner, 2026-12-02).
         let (listData, listStatus) = try await request("GET", url(GoogleEventRequests.calendarList))
         try Self.check(listStatus, listData, doing: "list your calendars")
-        let calendars = try GoogleEventRequests.editableCalendars(listData)
+        let calendars = try GoogleEventRequests.ownedCalendars(listData)
         var events: [CalendarEvent] = []
-        var unreadable: [String] = []
         for c in calendars {
             let destination = Destination(provider: .google, calendarID: c.id, calendarName: c.name)
             var token: String?
             repeat {
                 let (data, status) = try await request("GET", url(GoogleEventRequests.list(calendarID: c.id, range: range, pageToken: token)))
-                // Speedate's Google permission covers "calendars you own": Google answers 403/404 for one shared with
-                // you. The rest of the search still works, and the popup names that calendar under the results.
-                if !c.isMine && (status == 403 || status == 404) {
-                    log.info("/move search couldn't read a shared calendar (HTTP \(status))")
-                    unreadable.append(c.name)
-                    break
-                }
                 try Self.check(status, data, doing: "search “\(c.name)”")
-                let page = try GoogleEventRequests.parse(data, destination: destination, notYours: !c.isMine)
+                let page = try GoogleEventRequests.parse(data, destination: destination)
                 events += page.events
                 token = page.nextPageToken
             } while token != nil
         }
-        if !unreadable.isEmpty { throw SearchGaps(events: events, unreadable: unreadable) }
         return events
     }
 
@@ -106,16 +97,14 @@ final class GoogleCalendarClient {
     func calendarReport() async throws -> [String] {
         let (data, status) = try await request("GET", url("users/me/calendarList?maxResults=250"))
         try Self.check(status, data, doing: "list your calendars")
-        let editable = try GoogleEventRequests.editableCalendars(data)
+        let owned = try GoogleEventRequests.ownedCalendars(data)
         let items = ((try JSONSerialization.jsonObject(with: data)) as? [String: Any])?["items"] as? [[String: Any]] ?? []
         return items.map { item in
             let id = item["id"] as? String ?? ""
             let role = item["accessRole"] as? String ?? "?"
-            if let c = editable.first(where: { $0.id == id }) {
-                return "searched   \(c.isMine ? "yours        " : "NOT yours (warns)") \(role.padding(toLength: 6, withPad: " ", startingAt: 0))  \(c.name)"
-            }
+            if let c = owned.first(where: { $0.id == id }) { return "searched   yours      \(role)  \(c.name)" }
             let name = (item["summaryOverride"] as? String) ?? (item["summary"] as? String) ?? "?"
-            return "left out   (\(role), can't edit)              \(name.contains("@") ? String(name.prefix { $0 != "@" }) : name)"
+            return "left out   not yours  \(role)  \(name.contains("@") ? String(name.prefix { $0 != "@" }) : name)"
         }
     }
 

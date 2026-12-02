@@ -188,6 +188,8 @@ final class SlashCommandTests: XCTestCase {
         XCTAssertEqual(withTime.start, date(10, 9, 0))
         XCTAssertEqual(withTime.notes, ["All-day event: only the day changes."])
         XCTAssertNil(MovePlanner.plan(trip, typed: "3pm", now: now, calendar: cal))  // needs a day
+        // Only the day changes, so a bare hour doesn't make it a guess (owner, 2026-12-02).
+        XCTAssertFalse(MovePlanner.plan(trip, typed: "fri at 9", now: now, calendar: cal)!.isGuess)
     }
 
     func testMoveIntoThePastIsFlagged() {
@@ -215,7 +217,8 @@ final class SlashCommandTests: XCTestCase {
     // MARK: Calendars that aren't yours (owner, 2026-12-02: a shared "valerie" calendar showed up)
 
     func testOthersCalendarWarnsBeforeConfirming() {
-        let shared = Destination(provider: .google, calendarID: "x@group.calendar.google.com", calendarName: "valerie")
+        // Apple only now: Google searches only calendars you own (owner, 2026-12-02).
+        let shared = Destination(provider: .apple, calendarID: "valerie", calendarName: "valerie")
         let e = event("ARCH 202a", date(10, 8, 10), in: shared, recurring: true, notYours: true)
         XCTAssertEqual(CommandChecks.notes(for: e, command: .delete),
                        ["⚠ This is on “valerie” — it changes their calendar too.", "Repeating event: only this one is deleted."])
@@ -223,48 +226,68 @@ final class SlashCommandTests: XCTestCase {
         XCTAssertEqual(CommandChecks.notes(for: event("Mine", date(10, 8, 10)), command: .move), [])
     }
 
-    /// Google calls anyone a calendar is shared with under "manage sharing" an "owner"; only the data owner is you.
-    func testGoogleCalendarListEditableOnlyWithOwnership() throws {
+    /// Only calendars you own (owner, 2026-12-02): your main calendar, or one Google records you as the data owner of.
+    /// Google's "owner" access level also goes to people a calendar is shared with under "manage sharing", so it doesn't
+    /// count; shared calendars are never requested, so no error or message can come from them.
+    func testGoogleSearchesOnlyCalendarsYouOwn() throws {
         let json = """
         {"items": [
           {"id": "me@example.com", "summary": "me@example.com", "accessRole": "owner", "primary": true},
           {"id": "c_own@group.calendar.google.com", "summary": "Speedate", "accessRole": "owner", "dataOwner": "me@example.com"},
           {"id": "c_manage@group.calendar.google.com", "summary": "speedtest manage", "accessRole": "owner", "dataOwner": "friend@example.com"},
-          {"id": "c_changes@group.calendar.google.com", "summary": "speedtest changes", "accessRole": "writer", "dataOwner": "friend@example.com"},
+          {"id": "c_changes@group.calendar.google.com", "summary": "speedtest-share-test-MAKE CHANGES", "accessRole": "writer", "dataOwner": "friend@example.com"},
           {"id": "c_view@group.calendar.google.com", "summary": "speedtest view only", "accessRole": "reader", "dataOwner": "friend@example.com"},
-          {"id": "c_busy@group.calendar.google.com", "summary": "busy", "accessRole": "freeBusyReader"},
           {"id": "valerie@example.com", "summary": "valerie@example.com", "accessRole": "writer"},
           {"id": "c_renamed@group.calendar.google.com", "summary": "ugly name", "summaryOverride": "Work", "accessRole": "owner", "dataOwner": "me@example.com"}
         ]}
         """
-        let list = try GoogleEventRequests.editableCalendars(Data(json.utf8))
-        XCTAssertEqual(list.map(\.name), ["Main calendar", "Speedate", "speedtest manage", "speedtest changes", "valerie", "Work"])
-        XCTAssertEqual(list.map(\.isMine), [true, true, false, false, false, true])
-        XCTAssertFalse(list.contains { $0.name.contains("view only") || $0.name == "busy" })
-        XCTAssertTrue(GoogleEventRequests.calendarList.contains("minAccessRole=writer"))
+        let list = try GoogleEventRequests.ownedCalendars(Data(json.utf8))
+        XCTAssertEqual(list.map(\.name), ["Main calendar", "Speedate", "Work"])
+        XCTAssertFalse(list.contains { $0.name.contains("speedtest") })
+        XCTAssertTrue(GoogleEventRequests.calendarList.contains("minAccessRole=owner"))
     }
 
-    func testGoogleEventsOnOthersCalendarsAreMarked() throws {
-        let json = #"{"items": [{"id": "a1", "status": "confirmed", "summary": "Auto CAD 245", "start": {"dateTime": "2026-10-08T10:00:00-07:00"}, "end": {"dateTime": "2026-10-08T11:00:00-07:00"}, "organizer": {"email": "c_x@group.calendar.google.com", "self": true}}]}"#
-        let shared = Destination(provider: .google, calendarID: "c_x@group.calendar.google.com", calendarName: "valerie")
-        XCTAssertTrue(try GoogleEventRequests.parse(Data(json.utf8), destination: shared, notYours: true).events[0].notYours)
-        XCTAssertFalse(try GoogleEventRequests.parse(Data(json.utf8), destination: classes).events[0].notYours)
-    }
 
-    /// A calendar Google won't let Speedate read is named under the results, never skipped silently (owner, 2026-12-02).
+    /// A shared calendar is never searched, so nothing is said about it (owner, 2026-12-02).
     @MainActor
-    func testUnreadableCalendarIsNamedUnderTheResults() async {
+    func testNoMessageAboutSharedCalendars() async {
         let mine = event("Studio review", date(10, 8, 10))
-        let session = SlashSession(now: { self.now }, calendar: cal) { _ in
-            throw SearchGaps(events: [mine], unreadable: ["speedtest-share-test-MAKE CHANGES"])
-        }
+        let session = SlashSession(now: { self.now }, calendar: cal) { _ in [mine] }
         session.textChanged("/delete studio")
         await session.waitForFetches()
-        guard case .results(.delete, let found, _, _) = session.state else { return XCTFail("\(session.state)") }
-        XCTAssertEqual(found, [mine])
-        XCTAssertEqual(session.message, "Can't search “speedtest-share-test-MAKE CHANGES”: Speedate's Google permission doesn't cover calendars shared to you.")
+        XCTAssertNil(session.message)
         session.textChanged("/delete auto cad")
-        XCTAssertEqual(session.message, "No upcoming events match “auto cad”.\nCan't search “speedtest-share-test-MAKE CHANGES”: Speedate's Google permission doesn't cover calendars shared to you.")
+        XCTAssertEqual(session.message, "No upcoming events match “auto cad”.")
+    }
+
+    /// An hour that can't be read is said, not ignored (owner, 2026-12-02): "wed night 2" kept the old time silently.
+    @MainActor
+    func testUnreadableHourIsSaid() async {
+        let lab = event("Office hours", date(10, 7, 9))
+        let session = SlashSession(now: { self.now }, calendar: cal) { _ in [lab] }
+        session.textChanged("/move office")
+        await session.waitForFetches()
+        _ = session.enter()
+        session.textChanged("/move Office hours to wed night 2")
+        guard case .move(_, nil, _, _) = session.state else { return XCTFail("\(session.state)") }
+        XCTAssertEqual(session.message, "Couldn't read “2”: type 2am or 2pm")
+        XCTAssertNil(session.enter())  // nothing to confirm
+        session.textChanged("/move Office hours to wed 2pm")
+        XCTAssertNil(session.message)
+        XCTAssertNil(MovePlanner.unreadableHour(in: "dec 15", now: now, calendar: cal))
+        XCTAssertNil(MovePlanner.unreadableHour(in: "in 2 days", now: now, calendar: cal))
+        XCTAssertNil(MovePlanner.unreadableHour(in: "fri 3-5pm", now: now, calendar: cal))
+        // Not hours (review 2026-12-02): counts of days, weeks, hours; "week 2"; an am/pm already typed.
+        for typed in ["2 weeks", "next 2 weeks", "2 days later", "3 days from now", "in 3 hours", "week 3", "fri week 2",
+                      "fri 2 hours later", "wed 9 30 am", "wed at 3 room 2", "wed 1:30 2", "next mon 9am", "the 5th", "12/5", "noon"] {
+            XCTAssertNil(MovePlanner.unreadableHour(in: typed, now: now, calendar: cal), typed)
+        }
+        // A part-of-day word that can't use the hour: said, not silently replaced by its default time.
+        XCTAssertEqual(MovePlanner.unreadableHour(in: "wed evening 2", now: now, calendar: cal), "Couldn't read “2”: type 2am or 2pm")
+        XCTAssertEqual(MovePlanner.unreadableHour(in: "tmr dinner 9", now: now, calendar: cal), "Couldn't read “9”: type 9am or 9pm")
+        XCTAssertNil(MovePlanner.unreadableHour(in: "wed brunch 11", now: now, calendar: cal))
+        // All-day events only change day, so the hour doesn't matter there.
+        XCTAssertNotNil(MovePlanner.plan(event("Trip", date(10, 20, 0), allDay: true), typed: "wed night 2", now: now, calendar: cal))
     }
 
     // MARK: Order: events that already started come after those that haven't

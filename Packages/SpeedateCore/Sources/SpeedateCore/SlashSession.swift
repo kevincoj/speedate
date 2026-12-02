@@ -1,16 +1,5 @@
 import Foundation
 
-/// A search that worked except for calendars that couldn't be read (e.g. Google won't let Speedate read one shared
-/// with you): the events found, and those calendars' names, shown under the results.
-public struct SearchGaps: Error, Sendable {
-    public var events: [CalendarEvent]
-    public var unreadable: [String]
-    public init(events: [CalendarEvent], unreadable: [String]) {
-        self.events = events
-        self.unreadable = unreadable
-    }
-}
-
 /// What a confirmed command asks for.
 public enum SlashRequest: Equatable, Sendable {
     case move(CalendarEvent, start: Date, end: Date, isAllDay: Bool)
@@ -49,8 +38,8 @@ public final class SlashSession {
     private var fetched: [(range: DateInterval, at: Date, events: [CalendarEvent])] = []
     private var inFlight: [DateInterval: Task<Void, Never>] = [:]
     private var fetchError: String?
-    /// Calendars that couldn't be searched, by name.
-    private var unreadable: [String] = []
+    /// "Couldn't read “2”: type 2am or 2pm" while the typed new time has an hour that can't be read.
+    private var moveProblem: String?
     private var text = ""
     private var picked: (event: CalendarEvent, command: SlashCommand, prefix: String)?
 
@@ -87,7 +76,7 @@ public final class SlashSession {
         case .move(let event, let plan, _, let blocked):
             if let blocked { note = blocked; return nil }
             guard let plan else {
-                note = "Type the new day or time, e.g. “fri 3pm”."
+                note = moveProblem ?? "Type the new day or time, e.g. “fri 3pm”."
                 return nil
             }
             return .perform(.move(event, start: plan.start, end: plan.end, isAllDay: plan.isAllDay))
@@ -113,7 +102,7 @@ public final class SlashSession {
         inFlight = [:]
         fetched = []
         fetchError = nil
-        unreadable = []
+        moveProblem = nil
         picked = nil
         text = ""
         note = nil
@@ -135,12 +124,9 @@ public final class SlashSession {
         if let note { return note }
         switch state {
         case .commands(_, _, let unknown?): return "No command “/\(unknown)”. Try /move or /delete."
-        case .results(_, _, _, let message):
-            let gaps = unreadable.isEmpty ? nil
-                : "Can't search \(unreadable.map { "“\($0)”" }.joined(separator: ", ")): Speedate's Google permission doesn't cover calendars shared to you."
-            let lines = [message, gaps].compactMap { $0 }
-            return lines.isEmpty ? nil : lines.joined(separator: "\n")
+        case .results(_, _, _, let message): return message
         case .move(_, _, _, let blocked?), .delete(_, _, let blocked?): return blocked
+        case .move(_, nil, _, nil): return moveProblem
         default: return nil
         }
     }
@@ -189,6 +175,7 @@ public final class SlashSession {
             if p.command == .move, text.hasPrefix(p.prefix) || text == trimmed {
                 let typed = text.hasPrefix(p.prefix) ? String(text.dropFirst(p.prefix.count)) : ""
                 let plan = MovePlanner.plan(p.event, typed: typed, now: now(), calendar: calendar)
+                moveProblem = p.event.isAllDay ? nil : MovePlanner.unreadableHour(in: typed, now: now(), calendar: calendar)
                 let notes = CommandChecks.notes(for: p.event, command: .move) + (plan?.notes ?? [])
                 state = .move(p.event, plan, notes: notes, blocked: CommandChecks.blocked(p.event))
                 return
@@ -273,13 +260,7 @@ public final class SlashSession {
         inFlight[range] = Task { [weak self] in
             guard let self else { return }
             do {
-                var events: [CalendarEvent]
-                do {
-                    events = try await self.fetch(range)
-                } catch let gaps as SearchGaps {
-                    events = gaps.events
-                    for name in gaps.unreadable where !self.unreadable.contains(name) { self.unreadable.append(name) }
-                }
+                let events = try await self.fetch(range)
                 guard !Task.isCancelled else { self.inFlight[range] = nil; return }
                 self.fetched.removeAll { $0.range == range }
                 self.fetched.append((range, started, events))
