@@ -81,8 +81,10 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
     private static let dayAfterTomorrow = Patterns.regex(#"\b(?:the\s+)?day\s+after\s+tomorrow\b"#)
     private static let iso = Patterns.regex(#"\b(\d{4})-(\d{1,2})-(\d{1,2})\b"#)
     private static let numeric = Patterns.regex(#"(?:\b(\#(wd))\.?,?\s+)?(?<![\d/.:])\b(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?(?![\d/])"#)
-    private static let monthFirst = Patterns.regex(#"(?:\b(\#(wd))\.?,?\s+)?\b(\#(mon))\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+((?:19|20)\d{2})\b)?"#)
-    private static let dayFirst = Patterns.regex(#"(?:\b(\#(wd))\.?,?\s+)?\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(\#(mon))\b\.?(?:,?\s+((?:19|20)\d{2})\b)?"#)
+    /// "Nov 12", "Nov-12", "Thu, Nov 12, 2026".
+    private static let monthFirst = Patterns.regex(#"(?:\b(\#(wd))\.?,?\s+)?\b(\#(mon))\.?(?:\s+|-)(\d{1,2})(?:st|nd|rd|th)?\b(?:(?:,?\s+|-)((?:19|20)\d{2})\b)?"#)
+    /// "12 Nov", "12-Nov", "12-Nov-2026", "Thu 29-Oct" (class schedules).
+    private static let dayFirst = Patterns.regex(#"(?:\b(\#(wd))\.?,?\s+)?(?<![\d/:.-])\b(\d{1,2})(?:st|nd|rd|th)?(?:\s+(?:of\s+)?|-)(\#(mon))\b\.?(?:(?:,?\s+|-)((?:19|20)\d{2})\b)?"#)
     private static let nextWeek = Patterns.regex(#"\bnext\s+week\b"#)
     private static let inN = Patterns.regex(#"\bin\s+(\d{1,2}|\#(numberWords))\s+(days?|weeks?)\b"#)
     private static let relativeWord = Patterns.regex(#"\b(today|tonight|tomorrow|yesterday)\b"#)
@@ -510,6 +512,7 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
 
         case .absolute(let year, let month, let day, let named):
             var c = DateComponents(year: year ?? calendar.component(.year, from: now), month: month, day: day)
+            var movedAhead = false
             guard var date = calendar.date(from: c), calendar.component(.day, from: date) == day else { return nil }
             if year == nil, date < today,
                let window = calendar.date(byAdding: .month, value: -3, to: today), date < window {
@@ -517,6 +520,20 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
                 // (Passed within the last 3 months: kept this year and flagged as past.)
                 c.year! += 1
                 date = calendar.date(from: c) ?? date
+                movedAhead = true
+            }
+            // No year, and the weekday only fits an earlier year: a schedule that has already happened ("Wed 12-Nov"
+            // on last year's syllabus → 2025; "Thu 12-Feb" → this past February, not next). An upcoming date is never
+            // moved ("Saturday, Dec 6" stays Sun Dec 6, as a guess).
+            if year == nil, let named, named != calendar.component(.weekday, from: date) {
+                let thisYear = calendar.component(.year, from: now)
+                let earlier = movedAhead ? [thisYear] : date < today ? [thisYear - 1] : []
+                for y in earlier {
+                    var t = c
+                    t.year = y
+                    if let d = calendar.date(from: t), calendar.component(.day, from: d) == day,
+                       calendar.component(.weekday, from: d) == named { date = d; break }
+                }
             }
             // "Saturday, Dec 6" when Dec 6 is a Sunday: keep the date, flag it for checking.
             let mismatch = named.map { $0 != calendar.component(.weekday, from: date) } ?? false

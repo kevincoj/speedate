@@ -622,3 +622,29 @@ expect:
 events: 2
 best: It's Leo's piano recital | Sat Dec 5 2:00 PM–3:00 PM | -
 event 2: Acme demo | Thu Dec 3 11:00 AM–12:00 PM | -
+
+=== Class schedule table with "Thu 29-Oct" dates: the date wins over the weekday (bug 2026-12-01)
+now: Tue Dec 1 2026 11:00 PM
+text:
+Thu 29-Oct | No Class
+Fri 30-Oct | Discussion
+Tue 3-Nov | Plate Tectonics
+Thu 5-Nov | Volcanoes - Lava and Ash
+expect:
+events: 4
+past: 4
+event 1: No Class | all-day Thu Nov 12 | -
+event 2: Discussion | all-day Fri Oct 30 | -
+event 3: Plate Tectonics | all-day Tue Nov 3 | -
+event 4: Volcanoes - Lava and Ash | all-day Thu Nov 5 | -
+
+=== Last year's schedule: weekdays that only fit 2025 pick 2025 (review 2026-12-01)
+now: Tue Dec 1 2026 11:00 PM
+text:
+Wed 12-Nov | No Class
+Thu 13-Nov | Discussion
+expect:
+events: 2
+past: 2
+event 1: No Class | all-day Wed Nov 12 2025 | -
+event 2: Discussion | all-day Thu Nov 13 2025 | -

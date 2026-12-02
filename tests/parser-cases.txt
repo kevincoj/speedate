@@ -121,6 +121,18 @@ STANDUP 9:15A FRI                       | *                      | Fri Dec 4 9:1
 OH 3P-4P FRI                            | *                      | Fri Dec 4 3:00 PM–4:00 PM            | *
 FINAL EXAM DEC 5 9A                     | *                      | Sat Dec 5 9:00 AM–10:00 AM           | *
 
+# Bug 2026-12-01 (class schedule table): day-month dates. The date wins over a weekday; a weekday that doesn't match makes it a guess.
+quiz 12-Nov                             | Quiz                   | all-day Thu Nov 12                   | -
+quiz 12 Nov                             | Quiz                   | all-day Thu Nov 12                   | -
+quiz Nov-12                             | Quiz                   | all-day Thu Nov 12                   | -
+quiz 12-Nov-2026                        | Quiz                   | all-day Thu Nov 12                   | -
+Thu 29-Oct No Class                     | No Class               | all-day Thu Nov 12                   | -
+Wed 12-Nov No Class                     | No Class               | all-day Wed Nov 12 2025              | -
+Thu 12-Feb quiz                         | Quiz                   | all-day Thu Feb 12                   | -
+Fri 12-Feb quiz                         | Quiz                   | all-day Fri Feb 12 2027 (sure)       | -
+Fri 12-Nov party                        | Party                  | all-day Thu Nov 12 (guess)           | -
+review 3-Dec 5pm                        | Review                 | Thu Dec 3 5:00 PM–6:00 PM            | -
+
 # Session 2 rules (decided 2026-11-30): hour before a day needs a context word; bare ranges; ordinals
 standup 7 tmr                           | Standup                | Tue Dec 1 7:00 AM–8:00 AM (guess)    | -
 hw 3 tmr                                | Hw 3                   | all-day Tue Dec 1                    | -

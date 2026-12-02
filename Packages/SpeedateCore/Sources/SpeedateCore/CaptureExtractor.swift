@@ -659,6 +659,8 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         func isNumberLike(_ word: Substring) -> Bool { word.range(of: #"^\d{1,3}[a-zA-Z]?$"#, options: .regularExpression) != nil }
         var lo = first, hi = last
         while lo > 0, lo > first - 3, let tag = tokens[lo - 1].tag, joinable.contains(tag), !filler(lo - 1), adjacent(tokens[lo - 1].range, tokens[lo].range) { lo -= 1 }
+        // "No class", "no lecture": the "no" changes the meaning, so it stays.
+        if lo > 0, text[tokens[lo - 1].range].lowercased() == "no", adjacent(tokens[lo - 1].range, tokens[lo].range) { lo -= 1 }
         while hi + 1 < tokens.count, hi < last + 2, let tag = tokens[hi + 1].tag,
               tag == .number || tag == .noun || isNumberLike(text[tokens[hi + 1].range]),  // "Midterm 1:" ("1" isn't always tagged)
               adjacent(tokens[hi].range, tokens[hi + 1].range) { hi += 1 }
@@ -666,7 +668,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
     }
 
     private static let fillerWords: Set<String> = [
-        "nvm", "ok", "okay", "btw", "lol", "fyi", "pls", "plz", "please", "hey", "hi", "hello", "yeah", "yes", "no",
+        "nvm", "ok", "okay", "btw", "lol", "fyi", "pls", "plz", "please", "hey", "hi", "hello", "yeah", "yes",
         "also", "so", "reminder", "update", "updated", "new", "omg", "ngl", "tbh", "idk", "ya", "yo", "guys", "all",
     ]
 

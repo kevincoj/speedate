@@ -18,7 +18,7 @@ A shortcut is refused, with the reason shown next to its recorder, when it has n
 ## Extraction pipeline (no AI)
 1. **OCR with layout:** Vision text recognition. Keep each line's text and bounding box. Pre-warm the request at launch. Compare fast vs. accurate recognition on the test set and pick the fastest one that's accurate enough.
 2. **Group into blocks:** consecutive lines with small vertical gaps form one block, and a large gap starts a new one. Table rows, paragraphs and flyer sections each become their own block. Every date belongs to its block.
-3. **Find dates:** `NSDataDetector` (date type) over each block, keeping text ranges.
+3. **Find dates** (also day-month forms "12-Nov", "Nov-12", "12-Nov-2026", "Thu 29-Oct"; the date wins over a weekday, a mismatch is a guess): `NSDataDetector` (date type) over each block, keeping text ranges.
    - **Merge fragments:** a date-only match and a time-only match in the same block become one event ("Saturday, Dec 6" + "from 12–3pm").
    - **Reference date ("written at"):** relative words (*today, tomorrow, tmr, Friday, this weekend, in 2 days, next week*) and year-less dates are read relative to **when the text was written**, not when it's captured.
      - Look for a sent/posted timestamp in the capture: chat day separators or message times ("Yesterday 9:41 PM", "Today", "Mon 3:12 PM", "Nov 28"), email header lines (`Sent:`, `Date:`), and *posted, sent, updated, published, edited* followed by a date.
