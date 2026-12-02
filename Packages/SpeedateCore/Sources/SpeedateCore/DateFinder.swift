@@ -122,6 +122,8 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         ("morning", 9, true), ("afternoon", 14, true), ("evening", 18, true),
         ("breakfast", 9, false), ("brunch", 11, false), ("lunch", 12, false), ("dinner", 19, false), ("supper", 19, false),
     ]
+    /// "good morning", "the evening" (not "in the morning"): the part-of-day word belongs to the title.
+    static let goodOrThe = #"(?i)(?:\bgood|(?<!in\s)\bthe)\s+(?:morning|afternoon|evening)\s+$"#
     static let vague = Patterns.regex(#"\b(morning|afternoon|evening|breakfast|brunch|lunch|dinner|supper)\b"#)
     /// A part of the day with an hour: "morning 9", "afternoon 3-5", "wed night 10" (word first), or "9 in the morning",
     /// "10 at night" (hour first). The word decides am/pm (owner, 2026-12-02).
@@ -298,9 +300,12 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         for m in partOfDayFirst.allMatches(in: text) where free(m.range) {
             let word = text.substring(m.range(at: 1)).lowercased()
             var r = m.range
-            if word == "night" {
+            let before = ns.substring(to: m.range.location)
+            if before.range(of: #"(?i)(?:\bgood|(?<!in\s)\bthe)\s+$"#, options: .regularExpression) != nil {
+                // "good morning 9 call", "the evening 7:30 show": the word stays in the title (owner, 2026-12-02).
+                r = NSRange(location: m.range(at: 2).location, length: NSMaxRange(m.range) - m.range(at: 2).location)
+            } else if word == "night" {
                 // "game night 8": the title keeps "night"; "wed night 10": it goes, as part of the day.
-                let before = ns.substring(to: m.range.location)
                 let afterDay = days.contains { day in
                     NSMaxRange(day.range) <= m.range.location
                         && ns.substring(with: NSRange(location: NSMaxRange(day.range), length: m.range.location - NSMaxRange(day.range)))
@@ -409,7 +414,8 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         // "afternoon 3-5pm": a part-of-day word right before a time leaves the title with it (owner, 2026-12-02).
         for i in found.indices {
             let before = ns.substring(to: found[i].range.location)
-            if let r = before.range(of: #"(?i)\b(?:in\s+the\s+|this\s+)?(?:morning|afternoon|evening)\s+$"#, options: .regularExpression) {
+            if let r = before.range(of: #"(?i)\b(?:in\s+the\s+|this\s+)?(?:morning|afternoon|evening)\s+$"#, options: .regularExpression),
+               before.range(of: Self.goodOrThe, options: .regularExpression) == nil {
                 let start = NSRange(r, in: before).location
                 found[i].range = NSRange(location: start, length: NSMaxRange(found[i].range) - start)
                 used.append(found[i].range)
@@ -419,7 +425,9 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         var vagueFound: [TimeMatch] = []
         for m in vague.allMatches(in: text) where free(m.range) {
             let word = text.substring(m.range(at: 1)).lowercased()
-            guard let (_, hour, remove) = vagueWords.first(where: { $0.0 == word }) else { continue }
+            guard let (_, hour, strip) = vagueWords.first(where: { $0.0 == word }) else { continue }
+            // "good morning call", "the evening show": the word stays in the title (owner, 2026-12-02).
+            let remove = strip && (ns.substring(to: NSMaxRange(m.range)) + " ").range(of: Self.goodOrThe, options: .regularExpression) == nil
             vagueFound.append(TimeMatch(range: m.range, hour: hour, minute: 0, end: nil, confidence: .guess, vague: true, removeFromTitle: remove))
         }
         return (found.sorted { $0.range.location < $1.range.location }, vagueFound)

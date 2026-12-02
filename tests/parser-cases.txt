@@ -210,9 +210,29 @@ morning 9-10am wed                      | *                      | Wed Dec 2 9:0
 [move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed afternoon 3-5pm | * | Wed Dec 2 3:00 PM–5:00 PM | *
 night 1 of the festival fri             | Night 1 of the festival | all-day Fri Dec 4                   | -
 Evening 2 of 3 wed                      | 2 of 3                 | Wed Dec 2 6:00 PM–7:00 PM (guess)    | -
-the morning 10 min standup wed          | The 10 min standup     | Wed Dec 2 9:00 AM–10:00 AM (guess)   | -
+the morning 10 min standup wed          | The morning 10 min standup | Wed Dec 2 9:00 AM–10:00 AM (guess) | -
 morning 12 wed                          | *                      | Wed Dec 2 9:00 AM–10:00 AM (guess)   | *
 [move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed 03:00    | * | Wed Dec 2 3:00 AM–4:00 AM (sure) | *
+# An hour that fits no reading isn't used: the popup says "Couldn't read “2”: type 2am or 2pm" (owner, 2026-12-02).
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed night 2  | * | none | *
+# "good morning", "the evening" stay in the title (owner, 2026-12-02).
+good morning 9am call wed               | Good morning call      | Wed Dec 2 9:00 AM–10:00 AM           | -
+good morning 9 call wed                 | Good morning call      | Wed Dec 2 9:00 AM–10:00 AM           | -
+the evening 7:30 show fri               | The evening show       | Fri Dec 4 7:30 PM–8:30 PM            | -
+# Review 2026-12-02: "in the morning" still leaves the title; a word alone after "good"/"the" stays too.
+in the morning 9am call wed             | Call                   | Wed Dec 2 9:00 AM–10:00 AM           | -
+call wed in the morning 9am             | Call                   | Wed Dec 2 9:00 AM–10:00 AM           | -
+in the evening 7pm dinner wed           | Dinner                 | Wed Dec 2 7:00 PM–8:00 PM            | -
+the afternoon 3-5pm session wed         | The afternoon session  | Wed Dec 2 3:00 PM–5:00 PM            | -
+good morning call wed                   | Good morning call      | Wed Dec 2 9:00 AM–10:00 AM (guess)   | -
+the evening show fri                    | The evening show       | Fri Dec 4 6:00 PM–7:00 PM (guess)    | -
+# /move: numbers that aren't hours don't block; an hour the part-of-day word can't use isn't dropped silently (none).
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] fri week 2   | * | Fri Dec 4 9:00 AM–10:00 AM | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed evening 2 | * | none | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] tmr dinner 9 | * | none | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed brunch 11 | * | Wed Dec 2 11:00 AM–12:00 PM | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed at 3 room 2 | * | Wed Dec 2 3:00 PM–4:00 PM | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed 1:30 2   | * | Wed Dec 2 1:30 PM–2:30 PM | *
 
 # /move (review 2026-12-02): a time-of-day word typed with the hour wins over the event's half of the day.
 [move Dinner with bibbi · Tue Dec 1 7:00 PM–8:00 PM] wed morning 9 | * | Wed Dec 2 9:00 AM–10:00 AM | *
@@ -225,5 +245,3 @@ morning 12 wed                          | *                      | Wed Dec 2 9:0
 # Found by the final milestone 1 review (2026-11-30):
 meeting tmr 3 a lot of people
 show and tell tmr 9
-# /move "wed night 2" (review 2026-12-02): 2 doesn't fit "night", so it isn't read as a time and the event keeps its 9 AM. Owner to decide (2 AM? 2 PM?).
-[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed night 2  | * | Wed Dec 2 2:00 PM–3:00 PM (guess) | *

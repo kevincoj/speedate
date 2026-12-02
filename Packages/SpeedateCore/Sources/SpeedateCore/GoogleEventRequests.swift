@@ -51,34 +51,32 @@ public enum GoogleEventRequests {
     /// A deleted event (or occurrence) comes back by being marked confirmed again.
     public static let restoreBody: [String: Any] = ["status": "confirmed"]
 
-    /// Path and query for the calendars /move and /delete search: every one you can edit (view-only ones are left out).
-    public static let calendarList = "users/me/calendarList?minAccessRole=writer&maxResults=250"
+    /// Path and query for the calendars /move and /delete search: owner access first (Google's "owner" level), then
+    /// `ownedCalendars` keeps only the ones that are really yours.
+    public static let calendarList = "users/me/calendarList?minAccessRole=owner&maxResults=250"
 
-    public struct EditableCalendar: Equatable, Sendable {
+    public struct OwnedCalendar: Equatable, Sendable {
         public var id: String
         /// What you see in Google Calendar: your own name for it, else its title; never an email address.
         public var name: String
-        /// Your main calendar, or one Google records you as the data owner of. Google's "owner" access level also
-        /// goes to anyone it's shared with under "manage sharing", so it doesn't prove the calendar is yours.
-        public var isMine: Bool
     }
 
-    public static func editableCalendars(_ data: Data) throws -> [EditableCalendar] {
+    /// Only calendars you own (owner, 2026-12-02): your main calendar, or one Google records you as the data owner of.
+    /// Google's "owner" access level also goes to people a calendar is shared with under "manage sharing", so it isn't
+    /// enough. Shared calendars are never requested (Speedate's permission can't read them anyway).
+    public static func ownedCalendars(_ data: Data) throws -> [OwnedCalendar] {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw NSError(domain: "Speedate", code: 1, userInfo: [NSLocalizedDescriptionKey: "Google sent something unexpected."])
         }
         let items = root["items"] as? [[String: Any]] ?? []
-        let account = items.first { $0["primary"] as? Bool == true }?["id"] as? String
+        let account = (items.first { $0["primary"] as? Bool == true }?["id"] as? String)?.lowercased()
         return items.compactMap { item in
-            guard let id = item["id"] as? String, ["owner", "writer"].contains(item["accessRole"] as? String ?? "") else { return nil }
+            guard let id = item["id"] as? String, item["accessRole"] as? String == "owner" else { return nil }
             let primary = item["primary"] as? Bool == true
+            guard primary || (account != nil && (item["dataOwner"] as? String)?.lowercased() == account) else { return nil }
             var name = (item["summaryOverride"] as? String) ?? (item["summary"] as? String) ?? id
-            if name.contains("@") {
-                name = primary ? "Main calendar" : String(name.prefix { $0 != "@" })
-            }
-            let owner = item["dataOwner"] as? String
-            let mine = primary || (owner != nil && owner?.lowercased() == account?.lowercased())
-            return EditableCalendar(id: id, name: name, isMine: mine)
+            if name.contains("@") { name = primary ? "Main calendar" : String(name.prefix { $0 != "@" }) }
+            return OwnedCalendar(id: id, name: name)
         }
     }
 
@@ -87,7 +85,7 @@ public enum GoogleEventRequests {
         public var nextPageToken: String?
     }
 
-    public static func parse(_ data: Data, destination: Destination, notYours: Bool = false, timeZone: TimeZone = .current) throws -> Page {
+    public static func parse(_ data: Data, destination: Destination, timeZone: TimeZone = .current) throws -> Page {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw NSError(domain: "Speedate", code: 1, userInfo: [NSLocalizedDescriptionKey: "Google sent something unexpected."])
         }
@@ -104,7 +102,7 @@ public enum GoogleEventRequests {
                                  location: item["location"] as? String ?? "", notes: item["description"] as? String ?? "",
                                  start: start, end: end, isAllDay: startAllDay, guestCount: guests,
                                  isRecurring: item["recurringEventId"] != nil || item["recurrence"] != nil,
-                                 organizedByOther: organizer != nil && organizer?["self"] as? Bool != true, notYours: notYours)
+                                 organizedByOther: organizer != nil && organizer?["self"] as? Bool != true)
         }
         return Page(events: events, nextPageToken: root["nextPageToken"] as? String)
     }
