@@ -91,6 +91,17 @@ enum SelfCheck {
         let undoButton = bubble.panel.contentView?.allSubviews(of: NSButton.self).first { $0.title.hasPrefix("Undo") }
         check(bubble.activeKeys == ["⌘R", "⌘E"] && undoButton?.title == "Undo",
               "Bubble: a bubble that stays (e.g. “Added 2 of 3”) doesn't take ⌘Z (\(bubble.activeKeys), “\(undoButton?.title ?? "-")”)")
+        // A failed bubble stays until closed, but its keys stop after a while (10 s in the app); clicks still work.
+        bubble.keyLifetime = 0.3
+        bubble.show(.failure, "Couldn't add “Test”", detail: "x", actions: [.init("Retry") { pressed.append("Retry2") }, .init("Edit") {}])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        let retryTitle = bubble.panel.contentView?.allSubviews(of: NSButton.self).first { $0.title.hasPrefix("Retry") }?.title
+        check(bubble.panel.isVisible && bubble.activeKeys.isEmpty && retryTitle == "Retry",
+              "Bubble: a failed bubble's ⌘R / ⌘E stop after a while and its buttons stop showing them (\(bubble.activeKeys), “\(retryTitle ?? "-")”)")
+        bubble.press("Retry")
+        check(pressed.last == "Retry2", "Bubble: …and clicking still works")
+        bubble.keyLifetime = BubbleController.failureKeyLifetime
+        check(BubbleController.failureKeyLifetime == 10, "Bubble: failed bubbles keep their keys for 10 s")
         bubble.show(.failure, "Couldn't add “Test”", detail: "x", actions: [.init("Retry") {}, .init("Edit") {}])
         bubble.speedateWindowInFront = { true }
         bubble.refreshKeys()
