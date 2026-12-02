@@ -88,6 +88,9 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         #"(?:\b(?:due|on|by|before|until)\s+(?:the\s+)?|\bthe\s+)(\d{1,2})(?:st|nd|rd|th)\b(?!\s+(?:\#(ordinalNouns.joined(separator: "|")))s?\b)"#
     )
 
+    /// Words before a section number ("DIS 3A", "LEC 1"): what follows is a code, never a time.
+    static let sectionWords: Set<String> = ["dis", "lec", "sem", "lab", "sec"]
+
     /// "mwf", "tth", "tr", "mw": two or more class-schedule day letters.
     private static let dayLetters = Patterns.regex(#"\b((?:m|tu|th|t|w|r|f){2,5})\b"#)
     /// What may follow a bare hour or range after a day: the end, punctuation, or a place/companion.
@@ -221,11 +224,36 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
             m.range(at: i).location == NSNotFound ? nil : text.substring(m.range(at: i)).lowercased().contains("p")
         }
         func add(_ t: TimeMatch) { found.append(t); used.append(t.range) }
+        let ns = text as NSString
+        /// A lone "a"/"p" ("11p", "9a") is am/pm only with time context; "DIS 3A", "LEC 1A", "MATH 27B" are codes.
+        func isLetterMeridiem(_ m: NSTextCheckingResult, _ i: Int) -> Bool {
+            m.range(at: i).location != NSNotFound && !text.substring(m.range(at: i)).lowercased().contains("m")
+        }
+        /// "DIS 3A", "LEC 1A": a section word right before the number makes it a code.
+        /// ("M73A", "33A" are codes anyway: glued to letters, or not an hour, or with no time context.)
+        func sectionCode(before location: Int) -> Bool {
+            let before = ns.substring(to: location)
+            guard let m = before.range(of: #"([A-Za-z]+)\s+$"#, options: .regularExpression) else { return false }
+            return Self.sectionWords.contains(before[m].trimmingCharacters(in: .whitespaces).lowercased())
+        }
+        func hasTimeContext(_ r: NSRange) -> Bool {
+            let before = ns.substring(to: r.location)
+            if before.range(of: #"(?i)(?:\b(?:at|by|from)|@)\s*$"#, options: .regularExpression) != nil { return true }
+            // Right next to a date or day word: "gym 9a tmr", "fri 7p".
+            return days.contains { day in
+                let gap = NSMaxRange(day.range) <= r.location
+                    ? NSRange(location: NSMaxRange(day.range), length: r.location - NSMaxRange(day.range))
+                    : day.range.location >= NSMaxRange(r) ? NSRange(location: NSMaxRange(r), length: day.range.location - NSMaxRange(r)) : nil
+                guard let gap else { return false }
+                return ns.substring(with: gap).range(of: #"(?i)^(?:[\s,]|\bon\b)*$"#, options: .regularExpression) != nil
+            }
+        }
 
         for m in timeRange.allMatches(in: text) where free(m.range) {
             guard let h1 = int(m, 1), let h2 = int(m, 4) else { continue }
             let m1 = int(m, 2) ?? 0, m2 = int(m, 5) ?? 0
             let p1 = mer(m, 3), p2 = mer(m, 6)
+            if isLetterMeridiem(m, 3) || isLetterMeridiem(m, 6), sectionCode(before: m.range.location) { continue }
             // Needs am/pm or a colon somewhere, so "pages 40-50" or "3-2" aren't read as times.
             guard p1 != nil || p2 != nil || m.range(at: 2).location != NSNotFound || m.range(at: 5).location != NSNotFound,
                   h1 <= 23, h2 <= 23, m1 < 60, m2 < 60 else { continue }
@@ -247,6 +275,11 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         }
         for m in timeWithMeridiem.allMatches(in: text) where free(m.range) {
             guard let h = int(m, 1), (1...12).contains(h), let pm = mer(m, 3) else { continue }
+            if isLetterMeridiem(m, 3) {
+                if sectionCode(before: m.range.location) { continue }
+                // "11:30p" is clearly a time; "1A" needs context.
+                if m.range(at: 2).location == NSNotFound && !hasTimeContext(m.range) { continue }
+            }
             add(TimeMatch(range: m.range, hour: to24(h, pm: pm), minute: int(m, 2) ?? 0, end: nil, confidence: .confident, vague: false, removeFromTitle: true))
         }
         for m in timeWithColon.allMatches(in: text) where free(m.range) {
@@ -266,7 +299,6 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         // (default 1–7 PM, 8–11 AM, 12 noon), always as a guess:
         //   right after a day:  "dinner tmr 7", "quiz tmr 2", "wed 10-11"
         //   right before a day: "standup 7 tmr", "dinner 7-9 sat", only with a context word, so "hw 3 tmr" stays a title.
-        let ns = text as NSString
         let hasContext = TimeContext.kind(in: text) != nil
         func bareRange(_ h1: Int, _ h2: Int, _ r: NSRange) -> TimeMatch? {
             guard (1...12).contains(h1), (1...12).contains(h2), h1 != h2 else { return nil }
