@@ -281,6 +281,28 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
     var panelSize: NSSize { panel.frame.size }
     /// Keys go to the list (not to a title box): no text editor has the keyboard.
     var keysGoToList: Bool { !(panel.firstResponder is NSText) }
+    /// A real mouse click (down and up) on a row's tick box, sent through the window like the trackpad would.
+    func clickTickBox(row: Int) {
+        guard rowViews.indices.contains(row) else { return }
+        let box = rowViews[row].box
+        let p = box.convert(NSPoint(x: box.bounds.midX, y: box.bounds.midY), to: nil)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                          windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                panel.sendEvent(e)
+            }
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))  // let a double-click wait time pass
+    }
+    /// A real Space key press sent through the window (no title being edited).
+    func pressSpaceKey() {
+        if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                    windowNumber: panel.windowNumber, context: nil, characters: " ", charactersIgnoringModifiers: " ",
+                                    isARepeat: false, keyCode: 49) {
+            panel.sendEvent(e)
+        }
+    }
+
     /// As if the row was clicked.
     func click(row: Int) { if rowViews.indices.contains(row) { rowViews[row].onClick?() } }
     func close() { hide() }
@@ -412,7 +434,7 @@ final class RowView: NSView {
             tagLabel.widthAnchor.constraint(equalToConstant: 96),
         ])
         title.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let click = NSClickGestureRecognizer(target: self, action: #selector(clicked))
+        let click = NSClickGestureRecognizer(target: self, action: #selector(clicked(_:)))
         let double = NSClickGestureRecognizer(target: self, action: #selector(doubleClicked(_:)))
         double.numberOfClicksRequired = 2
         addGestureRecognizer(click)
@@ -422,9 +444,20 @@ final class RowView: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     @objc private func toggled() { onToggle?() }
-    @objc private func clicked() { onClick?() }
+    /// The row's click handler gets the click before the tick box does, so a click on the box toggles it here.
+    @objc private func clicked(_ g: NSClickGestureRecognizer) {
+        let p = g.location(in: self)
+        if box.frame.insetBy(dx: -6, dy: -6).contains(convert(p, to: box.superview)) { onToggle?() } else { onClick?() }
+    }
     @objc private func doubleClicked(_ g: NSClickGestureRecognizer) {
-        if title.frame.contains(convert(g.location(in: self), to: title.superview)) { onDoubleClickTitle?() } else { onClick?() }
+        let p = g.location(in: self)
+        if box.frame.insetBy(dx: -6, dy: -6).contains(convert(p, to: box.superview)) {
+            onToggle?()  // a quick second click on the box toggles it back
+        } else if title.frame.contains(convert(p, to: title.superview)) {
+            onDoubleClickTitle?()
+        } else {
+            onClick?()
+        }
     }
 
     private(set) var summary = ""

@@ -118,13 +118,35 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         // every line has its own day, and either every line has its own time or none does
         // ("Midterm 1: 11:00 am – 11:50 am Friday, October 23" / "Final exam: 11:30 am – 2:30 pm Monday, December 7").
         // Anything else (a flyer's "Friday, December 4" above "7–10 PM", a paragraph that wraps) joins across lines.
+        // A list can sit inside a bigger block (a heading above, a paragraph below): only its run of dated lines splits.
         blocks = blocks.flatMap { block -> [Block] in
             guard block.rows.count >= 2 else { return [block] }
             let found = block.rows.map { finder.find(in: Shorthand.expand($0.clean), now: now, calendar: calendar) }
+            let hasDay = found.map { $0.contains(where: \.hasDay) }
             let timed = found.map { $0.contains(where: \.hasTime) }
-            guard found.allSatisfy({ $0.contains(where: \.hasDay) }), timed.allSatisfy({ $0 }) || !timed.contains(true)
-            else { return [block] }
-            return block.rows.map { Block(rows: [$0], reference: block.reference, heading: block.heading) }
+            var out: [Block] = []
+            var pending: [Row] = []  // lines that aren't part of a list stay together
+            func flush() {
+                if !pending.isEmpty { out.append(Block(rows: pending, reference: block.reference, heading: block.heading)) }
+                pending = []
+            }
+            var i = 0
+            while i < block.rows.count {
+                var j = i
+                while j < block.rows.count, hasDay[j] { j += 1 }
+                let run = i..<j
+                let consistent = run.allSatisfy { timed[$0] } || !run.contains { timed[$0] }
+                if run.count >= 2 && consistent {
+                    flush()
+                    out += run.map { Block(rows: [block.rows[$0]], reference: block.reference, heading: block.heading) }
+                    i = j
+                } else {
+                    pending.append(contentsOf: block.rows[i..<max(j, i + 1)])
+                    i = max(j, i + 1)
+                }
+            }
+            flush()
+            return out
         }
 
         // A block with no timestamp above it uses the latest one in the capture, if any.
@@ -474,9 +496,11 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
     ]
 
     private static let leadingStray = Patterns.regex(#"^(?:(?:then|also|and|plus|next)\b[\s,]*)+"#)
-    private static let trailingStray = Patterns.regex(#"(?:\s+(?:is|are|will\s+be))+$"#)
+    /// Linking verbs and "happens"-type verbs left before a date: "presentations are", "lab 6 meets", "class starts".
+    private static let trailingStray = Patterns.regex(
+        #"(?:\s+(?:is|are|will\s+be|was|were|meets|meet|starts|start|begins|begin|happens|takes\s+place|is\s+held|are\s+held))+$"#)
 
-    /// "then gym" → "gym", "presentations are" → "presentations": connectors and linking verbs left over from a sentence.
+    /// "then gym" → "gym", "presentations are" → "presentations", "lab 6 meets" → "lab 6": words left over from a sentence.
     static func stripStrayWords(_ t: String) -> String {
         var t = t
         for pattern in [leadingStray, trailingStray] {

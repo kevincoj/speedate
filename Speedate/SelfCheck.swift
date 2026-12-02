@@ -141,10 +141,11 @@ enum SelfCheck {
         capture.checklist = checklist
         let point = NSPoint(x: 400, y: 700)
 
-        // The owner's Math 61 exam times, as if captured on Tue Dec 1 2026 at 9 AM.
+        // The owner's Math 61 exam times, as if captured on Tue Dec 1 2026 at 9 AM, at the text size of the real capture
+        // (about 12–13 pt on screen; the real 1010 × 174 px capture reads and finds its events in about 120 ms).
         guard let picture = CaptureController.picture(["Midterm 1: 11:00 am - 11:50 am Friday, October 23",
                                                        "Midterm 2: 11:00 am - 11:50 am Friday, November 20",
-                                                       "Final exam: 11:30 am - 2:30 pm Monday, December 7"])
+                                                       "Final exam: 11:30 am - 2:30 pm Monday, December 7"], fontSize: 13, width: 420)
         else { check(false, "Checklist: draw the test picture"); return }
         let now = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 9))!
         let extractor = CaptureExtractor()
@@ -164,6 +165,15 @@ enum SelfCheck {
         check(checklist.rows.map(\.ticked) == [false, false, true] && checklist.cursor == 2,
               "Checklist: past rows unticked, upcoming ticked, cursor on the first upcoming")
         check(checklist.shownRows.first?.hasSuffix("past") == true, "Checklist: past rows say “past”")
+        checklist.clickTickBox(row: 0)
+        check(checklist.rows[0].ticked, "Checklist: clicking a past row's tick box ticks it")
+        checklist.clickTickBox(row: 0)
+        check(!checklist.rows[0].ticked, "Checklist: clicking it again unticks it")
+        checklist.press(.up); checklist.press(.up)
+        checklist.pressSpaceKey()
+        check(checklist.cursor == 0 && checklist.rows[0].ticked, "Checklist: the Space key ticks a past row")
+        checklist.pressSpaceKey()
+        checklist.press(.down); checklist.press(.down)
         check(checklist.hintText.contains("Add 1 ticked") && checklist.hintText.contains("Add all 3"), "Checklist: the footer counts what Enter and ⌘Enter add")
 
         // Editing mode.
@@ -238,7 +248,7 @@ enum SelfCheck {
 
         // Wait for the launch warm-up (started by CaptureController) to finish, as it would have in the app.
         let warmStart = CFAbsoluteTimeGetCurrent()
-        _ = extractor.extract((try? TextReader.read(CaptureController.picture(["Warm up", "lunch fri 1pm"])!)) ?? [])
+        CaptureController.warmUpNow()  // the same warm-up the app runs at launch
         print("      Capture: warm-up at launch took about \(Int((CFAbsoluteTimeGetCurrent() - warmStart) * 1000)) ms (once, in the background)")
         // Like a real capture: the picture is a file that's loaded, deleted at once, then read.
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("speedate-selfcheck-\(UUID().uuidString).png")

@@ -5,7 +5,7 @@ The product brief is `docs/brief.md`. This file holds the builder-level detail.
 ## Hotkeys (defaults; both can be changed in Settings › Shortcuts)
 | Action | Default |
 |---|---|
-| Capture region | ⌃⌥⌘E (recorder ready; switched on in milestone 3) |
+| Capture region | ⇧⌘E (changeable in Settings) |
 | Quick-add | ⇧⌘D (was ⌃⌥⌘A until 2026-11-30) |
 
 A shortcut is refused, with the reason shown next to its recorder, when it has no ⌘/⌃/⌥, matches Speedate's other shortcut, is an enabled macOS shortcut, or can't be registered (taken by another app).

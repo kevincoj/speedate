@@ -24,21 +24,31 @@ final class CaptureController {
     /// Reads a small picture with text at launch so the text reader and word rules are loaded before the first capture.
     /// (A blank picture isn't enough: the reader only loads fully when it sees text.)
     func warmUp() {
-        guard let sample = Self.picture(["Warm up", "study group tmr 4pm in Powell Library"]) else { return }
-        Task.detached(priority: .utility) {
-            _ = CaptureExtractor().extract((try? TextReader.read(sample)) ?? [])  // its own copy: never shared with a capture
+        Task.detached(priority: .utility) { Self.warmUpNow() }
+    }
+
+    /// Reads large text and small text (like a PDF or web page on screen): the reader loads more the first time it
+    /// sees small text (about 130 ms), so both are read once here instead of on your first capture.
+    nonisolated static func warmUpNow() {
+        let extractor = CaptureExtractor()  // its own copy: never shared with a capture
+        for (size, width) in [(CGFloat(20), CGFloat(640)), (13, 420)] {
+            guard let sample = picture(["Warm up: study group tmr 4pm in Powell Library",
+                                        "Quiz 2: 11:00 am - 11:50 am Friday, October 23"], fontSize: size, width: width) else { continue }
+            _ = extractor.extract((try? TextReader.read(sample)) ?? [])
         }
     }
 
     /// Black text on white, like a small screenshot (also used by the self-check).
-    nonisolated static func picture(_ lines: [String]) -> CGImage? {
-        let size = NSSize(width: 640, height: 160)
+    /// `fontSize` 13 and a tight width look like a real capture of a PDF or web page on screen.
+    nonisolated static func picture(_ lines: [String], fontSize: CGFloat = 20, width: CGFloat = 640) -> CGImage? {
+        let lineHeight = fontSize * 1.7
+        let size = NSSize(width: width, height: max(160 * fontSize / 20, 24 + CGFloat(lines.count) * lineHeight + 16))
         let image = NSImage(size: size, flipped: true) { rect in
             NSColor.white.setFill()
             rect.fill()
             for (i, line) in lines.enumerated() {
-                line.draw(at: NSPoint(x: 20, y: 24 + Double(i) * 34),
-                          withAttributes: [.font: NSFont.systemFont(ofSize: 20), .foregroundColor: NSColor.black])
+                line.draw(at: NSPoint(x: 20, y: 24 + Double(i) * lineHeight),
+                          withAttributes: [.font: NSFont.systemFont(ofSize: fontSize), .foregroundColor: NSColor.black])
             }
             return true
         }
