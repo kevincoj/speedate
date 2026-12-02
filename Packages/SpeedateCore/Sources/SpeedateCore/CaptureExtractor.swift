@@ -266,6 +266,22 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         return word.isEmpty ? nil : ItemShape(lines: block.rows.count, datedLine: d, firstWord: word)
     }
 
+    /// The first cell of a table row, when it names the row: letters, no date or time, not a label ("Due Date:").
+    func rowNameCell(_ row: Row, now: Date, calendar: Calendar) -> String? {
+        guard row.isTable, let first = row.cells.first?.text.trimmingCharacters(in: .whitespaces),
+              first.contains(where: \.isLetter), !Self.isLabel(first),
+              finder.find(in: Shorthand.expand(first), now: now, calendar: calendar).isEmpty else { return nil }
+        // Only when the other cells are just the date, time and place: with another text cell ("Week 9 | Tue Nov 24 |
+        // Midterm 2 | MS 6229") the first column is a label like "Week 9" and the usual rules pick the title.
+        let others = row.cells.dropFirst().map { $0.text.trimmingCharacters(in: .whitespaces) }
+        let hasOtherText = others.contains { cell in
+            cell.contains(where: \.isLetter)
+                && finder.find(in: Shorthand.expand(cell), now: now, calendar: calendar).isEmpty
+                && LocationFinder.find(in: cell, afterDate: nil) == nil && LocationFinder.placeName(cell) == nil
+        }
+        return hasOtherText ? nil : cleanedTitle(first)
+    }
+
     /// A short line with no date that can head a list: "Exact times and rules of exams".
     static func isHeadingLike(_ text: String) -> Bool {
         let t = text.trimmingCharacters(in: .whitespaces)
@@ -468,7 +484,12 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             let bigHeading = candidates.first.flatMap { c in
                 c.confident && (block.heading != nil && !block.isListItem || Self.hasLargestLine(block)) ? c : nil
             }
-            if bigHeading == nil, let row = titleAbove, let title = cleanedTitle(row.clean) {
+            if let title = rowNameCell(block.rows[rowIndex], now: now, calendar: calendar) {
+                // A table row that names itself in its first cell ("Midterm 1 | Fri Oct 23 | …"): that's its title,
+                // even under a bigger heading ("Exams and deadlines"), which stays context.
+                draft.title = title
+                draft.titleConfidence = .confident
+            } else if bigHeading == nil, let row = titleAbove, let title = cleanedTitle(row.clean) {
                 draft.title = title
                 draft.titleConfidence = .confident
             } else if let title = candidates.first {
