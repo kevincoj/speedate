@@ -242,6 +242,7 @@ enum SelfCheck {
         // Typing a phrase in the row's box: only what it names changes, live.
         checklist.click(row: 1)
         checklist.press(.character("f"))
+        check(checklist.rows[1].draft.title == "Midterm 2", "Checklist: “f” (could still be “fri”) doesn't flash in as the title")
         checklist.typeInBox("ri 3pm")
         let midterm = checklist.rows[1]
         print("      Checklist: “fri 3pm” on Midterm 2 → \(checklist.shownRows[1]) · window \(Int(checklist.panelSize.height)) pt tall while editing")
@@ -249,6 +250,14 @@ enum SelfCheck {
               && !midterm.isPast && midterm.ticked,
               "Checklist: “fri 3pm” in the box moves Midterm 2 to Friday 3 PM as you type, keeps its title and length, and ticks it")
         checklist.press(.enter)
+        checklist.press(.character("T"))
+        checklist.typeInBox("h")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        let waited = checklist.rows[1].draft.title
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        check(waited == "Midterm 2" && checklist.rows[1].draft.title == "Th",
+              "Checklist: a partial word is read as it stands after a short pause (“\(waited)” → “\(checklist.rows[1].draft.title)”)")
+        checklist.press(.escape)
         checklist.press(.character("i"))
         checklist.typeInBox("n Royce 190")
         check(checklist.rows[1].draft.location == "Royce 190" && checklist.rows[1].draft.title == "Midterm 2" && checklist.shownRows[1].contains("Royce 190"),

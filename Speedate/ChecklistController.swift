@@ -252,6 +252,21 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         newCaptureAsked = false  // carrying on with the list: the next ⇧⌘E asks again
         list.setEditingText(field.stringValue)
         render()
+        settleLater()
+    }
+
+    /// A partial date word ("f" for "fri") waits on the row; after a short pause without typing it's read as it stands.
+    private var settleWork: DispatchWorkItem?
+    private func settleLater() {
+        settleWork?.cancel()
+        guard list.isHoldingWord else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.list.isHoldingWord else { return }
+            self.list.settleEditing()
+            self.render()
+        }
+        settleWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {

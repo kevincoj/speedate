@@ -125,7 +125,7 @@ public struct Checklist: Equatable {
                 }
             case .escape:
                 if let before = rowBeforeEditing { rows[row] = before }
-                finishEditing()
+                endEditing()
             case .up, .down:
                 finishEditing()
                 move(key == .up ? -1 : 1)
@@ -178,12 +178,28 @@ public struct Checklist: Equatable {
     /// The warning after the first Esc has gone (after a couple of seconds).
     public mutating func disarmEscape() { escapeArmed = false }
 
-    /// What's typed in the row's box; the row changes as you type.
-    public mutating func setEditingText(_ text: String) {
+    /// What's typed in the row's box; the row changes as you type. A last word that's only the start of a date or time
+    /// word ("f" → "fri", "to" → "today") waits, so the title doesn't flicker through it: it's read once it's a whole word,
+    /// after a pause (`settleEditing`, which the app calls ~150 ms after the last key) or when editing finishes.
+    public mutating func setEditingText(_ text: String) { apply(text, settled: false) }
+
+    /// Reads what's typed as it stands, including a waiting partial word.
+    public mutating func settleEditing() {
+        guard editing != nil, isHoldingWord else { return }
+        apply(editText, settled: true)
+    }
+
+    /// A partial date word is waiting (not yet shown on the row).
+    public private(set) var isHoldingWord = false
+
+    private mutating func apply(_ text: String, settled: Bool) {
         guard let row = editing, let before = rowBeforeEditing else { return }
         editText = text
+        let waiting = settled ? nil : Self.partialDateWord(at: text)
+        isHoldingWord = waiting != nil
+        let phrase = waiting.map { String(text.dropLast($0.count)) } ?? text
         var r = before
-        r.draft = parser.edit(before.draft, with: text, now: now, calendar: calendar)
+        r.draft = parser.edit(before.draft, with: phrase, now: now, calendar: calendar)
         r.isPast = Self.isPast(r.draft, now: now, calendar: calendar)
         r.alreadyAdded = isAdded(r.draft)
         if r.alreadyAdded && !before.alreadyAdded {
@@ -194,6 +210,27 @@ public struct Checklist: Equatable {
             r.ticked = false  // moved into the past
         }
         rows[row] = r
+    }
+
+    /// Words the row box reads as a date, a time or "due" (lowercase).
+    static let dateWords: Set<String> = [
+        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+        "mon", "tue", "tues", "wed", "weds", "thu", "thur", "thurs", "fri", "sat", "sun",
+        "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+        "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
+        "today", "tdy", "tonight", "tonite", "tn", "tomorrow", "tmr", "tmrw", "tmw", "tmrow", "next", "nxt", "this", "week", "weekend",
+        "noon", "midnight", "morning", "afternoon", "evening", "night", "due",
+    ]
+
+    /// The last word, when it's letters only and just the start of a date word (not yet a whole one): "f", "th", "tomo".
+    static func partialDateWord(at text: String) -> Substring? {
+        guard let last = text.last, !last.isWhitespace else { return nil }
+        let word = text.reversed().prefix { !$0.isWhitespace }
+        guard word.allSatisfy(\.isLetter) else { return nil }
+        let typed = String(word.reversed())
+        let lower = typed.lowercased()
+        guard !dateWords.contains(lower), dateWords.contains(where: { $0.hasPrefix(lower) }) else { return nil }
+        return text.suffix(typed.count)
     }
 
     /// Starts editing a row with its title already in the box (a click in the title), so typing adds to it.
@@ -207,7 +244,14 @@ public struct Checklist: Equatable {
         editText = rows[row].draft.title
     }
 
+    /// Ends editing, reading any waiting partial word first.
     public mutating func finishEditing() {
+        settleEditing()
+        endEditing()
+    }
+
+    private mutating func endEditing() {
+        isHoldingWord = false
         editing = nil
         editText = ""
         rowBeforeEditing = nil
