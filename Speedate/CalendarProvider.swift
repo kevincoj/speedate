@@ -24,8 +24,10 @@ enum SaveError: LocalizedError {
 
 /// Saves through EventKit into the Mac Calendar app (including accounts added there).
 @MainActor
-final class AppleCalendarProvider {
-    private let store = EKEventStore()
+final class AppleCalendarProvider: CalendarEditing {
+    private let store: EKEventStore
+    /// The Apple check shares its store, so the calendar it just made is seen at once.
+    init(store: EKEventStore = EKEventStore()) { self.store = store }
 
     private func ensureAccess() async throws {
         switch EKEventStore.authorizationStatus(for: .event) {
@@ -88,8 +90,16 @@ final class AppleCalendarProvider {
 
     /// The events found by the last search, by handle (memory only; forgotten when the popup closes).
     private var found: [String: EKEvent] = [:]
-    /// Deleted events, so Undo can put back a copy with the same details (until it's used).
-    private var deleted: [String: EKEvent] = [:]
+    /// What a deleted event had besides its title, time, place and notes, so Undo puts back a copy with the same
+    /// details (Calendar clears an event's alerts when it's deleted, so they're copied first). Memory only, until used.
+    private struct Kept {
+        let calendar: EKCalendar?
+        let timeZone: TimeZone?
+        let url: URL?
+        let availability: EKEventAvailability
+        let alarms: [EKAlarm]
+    }
+    private var deleted: [String: Kept] = [:]
 
     /// Upcoming events in the calendars you can change (not subscriptions or birthdays).
     func upcoming(_ range: DateInterval) async throws -> [CalendarEvent] {
@@ -156,8 +166,15 @@ final class AppleCalendarProvider {
 
     func delete(_ event: CalendarEvent) async throws {
         let e = try lookUp(event)
+        let kept = Kept(calendar: e.calendar, timeZone: e.timeZone, url: e.url, availability: e.availability,
+                        alarms: (e.alarms ?? []).map { a in
+                            let copy = a.absoluteDate.map(EKAlarm.init(absoluteDate:)) ?? EKAlarm(relativeOffset: a.relativeOffset)
+                            copy.structuredLocation = a.structuredLocation
+                            copy.proximity = a.proximity
+                            return copy
+                        })
         try store.remove(e, span: .thisEvent, commit: true)
-        deleted[event.handle] = e
+        deleted[event.handle] = kept
         found[event.handle] = nil
     }
 
@@ -176,7 +193,7 @@ final class AppleCalendarProvider {
             copy.timeZone = original.timeZone
             copy.url = original.url
             copy.availability = original.availability
-            copy.alarms = original.alarms?.compactMap { $0.copy() as? EKAlarm }
+            copy.alarms = original.alarms
         }
         try store.save(copy, span: .thisEvent, commit: true)
         deleted[event.handle] = nil

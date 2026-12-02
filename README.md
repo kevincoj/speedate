@@ -70,7 +70,7 @@ You need macOS 14 or later and Xcode 27 (what it is developed and tested with; o
    ```
    Speedate lives in the menu bar (no Dock icon). The first capture asks for Screen Recording permission, and the first Apple Calendar save asks for Calendar access.
 
-**Checks:** `scripts/check.sh` runs the unit tests, the phrase table, the capture table (stand-in screenshots read with real text recognition) and the app's self-check. **Demo:** `scripts/record-demo.sh` re-records the GIF above with the real app (it makes and then removes a throwaway "Speedate Demo" calendar).
+**Checks:** `scripts/check.sh` runs the unit tests, the phrase table, the capture table (stand-in screenshots read with real text recognition) and the app's self-check. **Demo:** `scripts/record-demo.sh` re-records the GIF above with the real app (it makes and then removes a throwaway "Speedate Demo" calendar). **Apple Calendar check:** `scripts/apple-check.sh` runs /move, /delete and Undo against real Apple Calendar events in a throwaway "Speedate Check" calendar (iCloud, or On My Mac if there's no iCloud) and removes it afterwards.
 
 ## Known limits
 
@@ -82,3 +82,7 @@ You need macOS 14 or later and Xcode 27 (what it is developed and tested with; o
 - ⇧⌘D and ⇧⌘E are global shortcuts, so they take over those keys in other apps (change them in Settings). For the first 10 seconds of a failure bubble, ⌘R and ⌘E belong to it in every app.
 - /move and /delete can't change Apple Calendar events that have guests (Apple gives apps no way to stop the notices); change those in Calendar. Undoing an Apple delete puts back a copy, and a deleted occurrence of a repeating Apple event comes back as a one-off event.
 - Not signed or notarized for distribution: build it yourself.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
