@@ -6,7 +6,7 @@ public final class QuickAddParser: @unchecked Sendable {  // only constants afte
     public static let deadlineLength: TimeInterval = 15 * 60
     public static let defaultEventLength: TimeInterval = 60 * 60
 
-    private let finder: DateFinder
+    let finder: DateFinder
 
     public init(finder: DateFinder = DateFinder()) {
         self.finder = finder

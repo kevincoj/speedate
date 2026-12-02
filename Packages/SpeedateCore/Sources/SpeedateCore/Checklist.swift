@@ -1,14 +1,15 @@
 import Foundation
 
-/// The checklist shown when a capture finds 2 or more events: what's ticked, where the cursor is, title editing,
+/// The checklist shown when a capture finds 2 or more events: what's ticked, where the cursor is, row editing,
 /// and what each key does. No UI here, so every key can be checked by the tests.
 ///
 /// Keys (outside editing): ↑/↓ move · Space ticks · Enter adds the ticked ones · ⌘Enter adds all (not the
-/// already-added ones unless ticked by hand) · ⌘E opens the row in the full popup · Esc cancels ·
-/// typing a letter starts editing that row's title (the letter replaces it).
-/// While editing: Space types a space · Enter or Tab finishes (never adds) · Esc undoes the title change ·
+/// already-added ones unless ticked by hand) · ⌘A ticks all (not already-added ones), or unticks all if they're all
+/// ticked · ⌘E opens the row in the full popup · Esc cancels (with changes: the first Esc only warns) ·
+/// typing starts editing the row: what's typed is read like quick-add and changes only what it names.
+/// While editing: Space types a space · Enter or Tab finishes (never adds) · Esc undoes that edit ·
 /// ↑/↓ or ⌘E finish, then move or open.
-public struct Checklist: Equatable, Sendable {
+public struct Checklist: Equatable {
     public struct Row: Equatable, Sendable {
         public var draft: EventDraft
         public var isPast: Bool
@@ -25,7 +26,7 @@ public struct Checklist: Equatable, Sendable {
     }
 
     public enum Key: Equatable, Sendable {
-        case up, down, space, enter, commandEnter, tab, escape, commandE
+        case up, down, space, enter, commandEnter, tab, escape, commandE, commandA
         /// A typed character (not a space).
         case character(String)
     }
@@ -37,26 +38,52 @@ public struct Checklist: Equatable, Sendable {
         case cancel
         /// Open this row in the full popup.
         case edit(Int)
+        /// Esc with changes made: show "Esc again to discard changes" instead of closing.
+        case confirmDiscard
     }
 
     public private(set) var rows: [Row]
     public private(set) var cursor: Int
-    /// The row whose title is being edited, if any.
+    /// The row being edited, if any, and what's been typed for it.
     public private(set) var editing: Int?
-    private var titleBeforeEditing: (title: String, confidence: Confidence)?
+    public private(set) var editText = ""
+    /// The first Esc with changes was pressed; the next one closes. Any other key (or `disarmEscape`) resets it.
+    public private(set) var escapeArmed = false
+    private var rowBeforeEditing: Row?
+    private let originals: [EventDraft]
+    private let parser: QuickAddParser
+    private let now: Date
+    private let calendar: Calendar
+    private let isAdded: (EventDraft) -> Bool
 
     /// Upcoming events are ticked; past and already-added ones aren't. The cursor starts on `start` (the best event).
-    public init(events: [CapturedEvent], start: Int? = nil, alreadyAdded: (EventDraft) -> Bool = { _ in false }) {
+    /// Typed dates ("fri", "tomorrow") count from `now`.
+    public init(events: [CapturedEvent], start: Int? = nil, now: Date = Date(), calendar: Calendar = .current,
+                parser: QuickAddParser = QuickAddParser(), alreadyAdded: @escaping (EventDraft) -> Bool = { _ in false }) {
         rows = events.map { e in
             let added = alreadyAdded(e.draft)
             return Row(draft: e.draft, isPast: e.isPast, alreadyAdded: added, ticked: !e.isPast && !added)
         }
+        originals = events.map(\.draft)
         cursor = min(max(start ?? 0, 0), max(rows.count - 1, 0))
+        self.parser = parser
+        self.now = now
+        self.calendar = calendar
+        isAdded = alreadyAdded
     }
 
     public var tickedCount: Int { rows.filter(\.ticked).count }
 
-    /// Whether a key's text is typing (starts editing a title). Arrows, Home/End, Page Up/Down, F-keys and fn-Delete
+    /// Any event's title, date, time or place differs from what was captured (ticks don't count).
+    public var hasEdits: Bool {
+        zip(rows, originals).contains { row, original in
+            let d = row.draft
+            return d.title != original.title || d.start != original.start || d.end != original.end
+                || d.isAllDay != original.isAllDay || d.location != original.location
+        }
+    }
+
+    /// Whether a key's text is typing (starts editing a row). Arrows, Home/End, Page Up/Down, F-keys and fn-Delete
     /// arrive as private-use characters (U+F700–U+F8FF) and are not typing; nor are spaces or control characters.
     public static func isTyping(_ text: String) -> Bool {
         guard let scalar = text.unicodeScalars.first else { return false }
@@ -64,33 +91,36 @@ public struct Checklist: Equatable, Sendable {
         if CharacterSet.controlCharacters.contains(scalar) || CharacterSet.whitespacesAndNewlines.contains(scalar) { return false }
         return true
     }
+
+    public static func isPast(_ d: EventDraft, now: Date, calendar: Calendar = .current) -> Bool {
+        guard let end = d.end ?? d.start else { return false }
+        return d.isAllDay ? end < calendar.startOfDay(for: now) : end < now
+    }
+
     /// What ⌘Enter adds: everything, including past rows, except already-added rows you haven't ticked.
     public var addAllRows: [Row] { rows.filter { $0.ticked || !$0.alreadyAdded } }
 
     public mutating func handle(_ key: Key) -> Outcome {
+        if key != .escape { escapeArmed = false }
         if let row = editing {
             switch key {
             case .space:
-                rows[row].draft.title += " "
-                titleChanged(row)
+                setEditingText(editText + " ")
             case .character(let c):
-                rows[row].draft.title += c
-                titleChanged(row)
+                setEditingText(editText + c)
             case .enter, .tab, .commandEnter:
-                finishEditing()  // finishing a title never adds anything
+                finishEditing()  // finishing an edit never adds anything
             case .escape:
-                if let before = titleBeforeEditing {
-                    rows[row].draft.title = before.title
-                    rows[row].draft.titleConfidence = before.confidence
-                }
-                editing = nil
-                titleBeforeEditing = nil
+                if let before = rowBeforeEditing { rows[row] = before }
+                finishEditing()
             case .up, .down:
                 finishEditing()
                 move(key == .up ? -1 : 1)
             case .commandE:
                 finishEditing()
                 return .edit(cursor)
+            case .commandA:
+                break  // selects the typed text (the app's text box does that)
             }
             return .none
         }
@@ -106,48 +136,79 @@ public struct Checklist: Equatable, Sendable {
         case .commandEnter:
             let drafts = addAllRows.map(\.draft)
             return drafts.isEmpty ? .none : .add(drafts)
+        case .commandA:
+            let tickable = rows.indices.filter { !rows[$0].alreadyAdded }
+            if tickable.allSatisfy({ rows[$0].ticked }) {
+                for i in rows.indices { rows[i].ticked = false }
+            } else {
+                for i in tickable { rows[i].ticked = true }
+            }
         case .tab: break
-        case .escape: return .cancel
+        case .escape:
+            if hasEdits && !escapeArmed {
+                escapeArmed = true
+                return .confirmDiscard
+            }
+            escapeArmed = false
+            return .cancel
         case .commandE: return .edit(cursor)
         case .character(let c):
-            // Typing starts editing this row's title: the letter replaces it (Esc brings it back).
+            // Typing starts editing this row: the text is read like quick-add (Esc brings the row back).
             editing = cursor
-            titleBeforeEditing = (rows[cursor].draft.title, rows[cursor].draft.titleConfidence)
-            rows[cursor].draft.title = c
-            titleChanged(cursor)
+            rowBeforeEditing = rows[cursor]
+            setEditingText(c)
         }
         return .none
     }
 
-    /// The title field's text while editing (the app's text field does the typing; this keeps the list in step).
-    public mutating func setEditingTitle(_ title: String) {
-        guard let row = editing else { return }
-        rows[row].draft.title = title
-        titleChanged(row)
+    /// The warning after the first Esc has gone (after a couple of seconds).
+    public mutating func disarmEscape() { escapeArmed = false }
+
+    /// What's typed in the row's box; the row changes as you type.
+    public mutating func setEditingText(_ text: String) {
+        guard let row = editing, let before = rowBeforeEditing else { return }
+        editText = text
+        var r = before
+        r.draft = parser.edit(before.draft, with: text, now: now, calendar: calendar)
+        r.isPast = Self.isPast(r.draft, now: now, calendar: calendar)
+        r.alreadyAdded = isAdded(r.draft)
+        if r.alreadyAdded && !before.alreadyAdded {
+            r.ticked = false
+        } else if before.isPast && !r.isPast && !r.alreadyAdded {
+            r.ticked = true  // moved to an upcoming date
+        } else if r.isPast && !before.isPast {
+            r.ticked = false  // moved into the past
+        }
+        rows[row] = r
     }
 
-    /// Starts editing the cursor row without replacing its title (a click in the title).
+    /// Starts editing a row with its title already in the box (a click in the title), so typing adds to it.
     public mutating func beginEditing(at row: Int) {
         guard rows.indices.contains(row) else { return }
         if editing != nil { finishEditing() }
+        escapeArmed = false
         cursor = row
         editing = row
-        titleBeforeEditing = (rows[row].draft.title, rows[row].draft.titleConfidence)
+        rowBeforeEditing = rows[row]
+        editText = rows[row].draft.title
     }
 
     public mutating func finishEditing() {
         editing = nil
-        titleBeforeEditing = nil
+        editText = ""
+        rowBeforeEditing = nil
     }
 
     public mutating func setTicked(_ row: Int, _ ticked: Bool) {
         guard rows.indices.contains(row) else { return }
+        escapeArmed = false
         rows[row].ticked = ticked
     }
 
     public mutating func moveCursor(to row: Int) {
         guard rows.indices.contains(row) else { return }
         if editing != nil { finishEditing() }
+        escapeArmed = false
         cursor = row
     }
 
@@ -164,7 +225,7 @@ public struct Checklist: Equatable, Sendable {
         if isPast && !wasPast { rows[row].ticked = false }
     }
 
-    /// Re-checks "already added" (after a title edit, or when the calendar changes).
+    /// Re-checks "already added" (when the calendar changes).
     public mutating func refreshAlreadyAdded(_ check: (EventDraft) -> Bool) {
         for i in rows.indices {
             let added = check(rows[i].draft)
@@ -177,12 +238,8 @@ public struct Checklist: Equatable, Sendable {
         cursor = min(max(cursor + by, 0), rows.count - 1)
     }
 
-    private mutating func titleChanged(_ row: Int) {
-        rows[row].draft.titleConfidence = rows[row].draft.title.trimmingCharacters(in: .whitespaces).isEmpty ? .unknown : .confident
-    }
-
     public static func == (a: Checklist, b: Checklist) -> Bool {
-        a.rows == b.rows && a.cursor == b.cursor && a.editing == b.editing
+        a.rows == b.rows && a.cursor == b.cursor && a.editing == b.editing && a.editText == b.editText
     }
 }
 
