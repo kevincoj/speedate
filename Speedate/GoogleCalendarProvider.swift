@@ -69,6 +69,67 @@ final class GoogleCalendarClient {
         }
     }
 
+    // MARK: /move and /delete (every change: sendUpdates=none, one occurrence only)
+
+    /// Upcoming events in every calendar you own, occurrences one by one.
+    func upcoming(_ range: DateInterval) async throws -> [CalendarEvent] {
+        let calendars = try await listCalendars().calendars
+        var events: [CalendarEvent] = []
+        for c in calendars {
+            let destination = Destination(provider: .google, calendarID: c.id, calendarName: c.name)
+            var token: String?
+            repeat {
+                let (data, status) = try await request("GET", url(GoogleEventRequests.list(calendarID: c.id, range: range, pageToken: token)))
+                try Self.check(status, data, doing: "search “\(c.name)”")
+                let page = try GoogleEventRequests.parse(data, destination: destination)
+                events += page.events
+                token = page.nextPageToken
+            } while token != nil
+        }
+        return events
+    }
+
+    func move(_ event: CalendarEvent, start: Date, end: Date, isAllDay: Bool) async throws -> CalendarEvent {
+        let body = try JSONSerialization.data(withJSONObject: GoogleEventRequests.moveBody(start: start, end: end, isAllDay: isAllDay))
+        let (data, status) = try await request("PATCH", url(GoogleEventRequests.change(event)), body: body)
+        try Self.check(status, data, doing: "move “\(event.title)”")
+        var moved = event
+        moved.start = start
+        moved.end = end
+        moved.isAllDay = isAllDay
+        return moved
+    }
+
+    func delete(_ event: CalendarEvent) async throws {
+        let (data, status) = try await request("DELETE", url(GoogleEventRequests.change(event)))
+        if status == 410 { return }  // already gone
+        try Self.check(status, data, doing: "delete “\(event.title)”")
+    }
+
+    /// The same event (or occurrence) back, guests and series included.
+    func restore(_ event: CalendarEvent) async throws -> CalendarEvent {
+        let body = try JSONSerialization.data(withJSONObject: GoogleEventRequests.restoreBody)
+        let (data, status) = try await request("PATCH", url(GoogleEventRequests.change(event)), body: body)
+        try Self.check(status, data, doing: "put back “\(event.title)”")
+        return event
+    }
+
+    private func url(_ pathAndQuery: String) -> URL { URL(string: base.absoluteString + "/" + pathAndQuery)! }
+
+    private static func check(_ status: Int, _ data: Data, doing what: String) throws {
+        guard !(200..<300).contains(status) else { return }
+        let message = (((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["error"] as? [String: Any])?["message"] as? String
+        let text: String
+        switch status {
+        case 401: text = "Google sign-in has expired. Sign in again in Settings."
+        case 403: text = "Google didn't allow Speedate to \(what)\(message.map { ": \($0)" } ?? ".")"
+        case 404: text = "Couldn't find it in Google Calendar any more. Search again."
+        case 429, 500...599: text = "Google is busy right now (\(status)). Try again in a moment."
+        default: text = "Couldn't \(what): \(message ?? "Google said \(status)")."
+        }
+        throw NSError(domain: "Speedate", code: status, userInfo: [NSLocalizedDescriptionKey: text])
+    }
+
     private static func result(forStatus status: Int, data: Data, item: OutboxItem) -> SendResult {
         let message = (((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["error"] as? [String: Any])?["message"] as? String
         switch status {

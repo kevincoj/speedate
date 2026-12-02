@@ -83,4 +83,88 @@ final class AppleCalendarProvider {
         guard let event = store.event(withIdentifier: eventID) else { return }
         try store.remove(event, span: .thisEvent, commit: true)
     }
+
+    // MARK: /move and /delete
+
+    /// The events found by the last search, by handle (memory only; forgotten when the popup closes).
+    private var found: [String: EKEvent] = [:]
+    /// Deleted events' calendars, so Undo puts the copy back in the same one.
+    private var deletedFrom: [String: EKCalendar] = [:]
+
+    /// Upcoming events in the calendars you can change (not subscriptions or birthdays).
+    func upcoming(_ range: DateInterval) async throws -> [CalendarEvent] {
+        try await ensureAccess()
+        let calendars = store.calendars(for: .event).filter {
+            $0.allowsContentModifications && $0.type != .subscription && $0.type != .birthday
+        }
+        guard !calendars.isEmpty else { return [] }
+        let predicate = store.predicateForEvents(withStart: range.start, end: range.end, calendars: calendars)
+        return store.events(matching: predicate).map(remember)
+    }
+
+    func forgetFound() {
+        found = [:]
+    }
+
+    private func remember(_ e: EKEvent) -> CalendarEvent {
+        let handle = "\(e.eventIdentifier ?? UUID().uuidString)|\((e.occurrenceDate ?? e.startDate).timeIntervalSince1970)"
+        found[handle] = e
+        return Self.describe(e, handle: handle)
+    }
+
+    private static func describe(_ e: EKEvent, handle: String) -> CalendarEvent {
+        let attendees = e.attendees ?? []
+        let guests = attendees.filter { !$0.isCurrentUser && $0.participantType != .room && $0.participantType != .resource }.count
+        let byOther = e.hasAttendees && !(e.organizer?.isCurrentUser ?? true)
+        let cal = Calendar.current
+        let end = e.isAllDay ? cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: e.endDate))! : e.endDate!
+        let name = e.calendar?.title ?? ""
+        return CalendarEvent(id: e.eventIdentifier ?? "", destination: Destination(provider: .apple, calendarID: name, calendarName: name),
+                             title: e.title ?? "(No title)", location: e.location ?? "", notes: e.notes ?? "",
+                             start: e.isAllDay ? cal.startOfDay(for: e.startDate) : e.startDate, end: end, isAllDay: e.isAllDay,
+                             guestCount: guests, isRecurring: e.hasRecurrenceRules || e.isDetached, organizedByOther: byOther, handle: handle)
+    }
+
+    private func lookUp(_ event: CalendarEvent) throws -> EKEvent {
+        guard let e = found[event.handle] else {
+            throw NSError(domain: "Speedate", code: 1, userInfo: [NSLocalizedDescriptionKey: "Couldn't find “\(event.title)” any more. Search again."])
+        }
+        return e
+    }
+
+    /// Only this event (this occurrence of a repeating one).
+    func move(_ event: CalendarEvent, start: Date, end: Date, isAllDay: Bool) async throws -> CalendarEvent {
+        let e = try lookUp(event)
+        e.isAllDay = isAllDay
+        e.startDate = start
+        e.endDate = isAllDay ? end.addingTimeInterval(-1) : end  // EventKit's all-day end is within the last day
+        try store.save(e, span: .thisEvent, commit: true)
+        var moved = Self.describe(e, handle: event.handle)
+        moved.isRecurring = event.isRecurring
+        return moved
+    }
+
+    func delete(_ event: CalendarEvent) async throws {
+        let e = try lookUp(event)
+        deletedFrom[event.handle] = e.calendar
+        try store.remove(e, span: .thisEvent, commit: true)
+        found[event.handle] = nil
+    }
+
+    /// Apple can't bring a deleted event back, so Undo adds a copy (a repeating event's occurrence comes back on its own).
+    func restore(_ event: CalendarEvent) async throws -> CalendarEvent {
+        let copy = EKEvent(eventStore: store)
+        copy.calendar = try deletedFrom[event.handle] ?? calendar(named: event.destination.calendarID)
+        copy.title = event.title
+        copy.location = event.location.isEmpty ? nil : event.location
+        copy.notes = event.notes.isEmpty ? nil : event.notes
+        copy.isAllDay = event.isAllDay
+        copy.startDate = event.start
+        copy.endDate = event.isAllDay ? event.end.addingTimeInterval(-1) : event.end
+        try store.save(copy, span: .thisEvent, commit: true)
+        deletedFrom[event.handle] = nil
+        var back = remember(copy)
+        back.isRecurring = false
+        return back
+    }
 }

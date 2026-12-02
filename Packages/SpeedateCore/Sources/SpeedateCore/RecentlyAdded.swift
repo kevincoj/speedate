@@ -4,7 +4,7 @@ import Foundation
 /// Kept in memory only (it starts empty after a restart): the on-disk history holds fingerprints, not titles.
 public struct RecentlyAdded {
     public struct Event: Equatable {
-        public let eventID: String
+        public internal(set) var eventID: String
         public let title: String
         public let start: Date
         public let end: Date
@@ -24,6 +24,18 @@ public struct RecentlyAdded {
         remove(eventID: eventID, in: destination)
         items.insert(Event(eventID: eventID, title: draft.title, start: start, end: draft.end ?? start,
                            isAllDay: draft.isAllDay, isDeadline: draft.isDeadline, destination: destination), at: 0)
+        if items.count > Self.limit { items.removeLast(items.count - Self.limit) }
+    }
+
+    /// Its line, if listed.
+    public func entry(eventID: String, in destination: Destination) -> Event? {
+        items.first { $0.eventID == eventID && $0.destination == destination }
+    }
+
+    /// To the top (a moved event, or one put back by Undo).
+    mutating func insert(_ event: Event) {
+        remove(eventID: event.eventID, in: event.destination)
+        items.insert(event, at: 0)
         if items.count > Self.limit { items.removeLast(items.count - Self.limit) }
     }
 
