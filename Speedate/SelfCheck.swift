@@ -222,6 +222,12 @@ enum SelfCheck {
         check(checklist.rows[1].draft.title == "Lab 6" && checklist.shownRows[1].contains("3:00–3:50 PM"), "Checklist: “Lab 6” is a title, not a time")
         checklist.press(.escape)
         check(checklist.rows[1].draft.title == "Midterm 2", "Checklist: Esc in the box puts the row back")
+        checklist.press(.character("t"))
+        checklist.typeInBox("hu 3pm Royce Hall")
+        check(checklist.rows[1].draft.title == "Midterm 2" && checklist.rows[1].draft.location == "Royce Hall"
+              && checklist.shownRows[1].contains("Thu") && checklist.shownRows[1].contains("3:00–3:50 PM"),
+              "Checklist: “thu 3pm Royce Hall” moves it and sets the place, without “in”")
+        checklist.press(.escape)
         checklist.clickTitle(row: 1)
         check(checklist.editBoxText == "Midterm 2", "Checklist: clicking the highlighted row's title opens the box with the title in it")
         checklist.pressKey(0, "a", command: true)
@@ -234,6 +240,14 @@ enum SelfCheck {
         check(checklist.rows.allSatisfy(\.ticked), "Checklist: ⌘A ticks all")
         checklist.pressKey(0, "a", command: true)
         check(checklist.rows.allSatisfy { !$0.ticked }, "Checklist: ⌘A again unticks all")
+
+        // Clicking away with changes keeps the list open; coming back carries on.
+        checklist.clickAway()
+        check(checklist.isShown && checklist.hintText.hasPrefix("Changes kept"),
+              "Checklist: with changes, clicking away keeps the list open and says the changes are kept")
+        checklist.clickBack()
+        check(checklist.isShown && checklist.hintText.contains("Add all") && checklist.rows[1].draft.start != result.events[1].draft.start,
+              "Checklist: clicking back on it carries on, with the changes")
 
         // Esc with changes: warns first, the warning goes after a couple of seconds, then Esc twice closes.
         checklist.pressKey(53, "\u{1B}")
@@ -248,6 +262,10 @@ enum SelfCheck {
         capture.present(result, near: point)
         checklist.pressKey(53, "\u{1B}")
         check(!checklist.isShown, "Checklist: with no changes, Esc closes at once")
+        capture.present(result, near: point)
+        checklist.pressSpaceKey()  // a tick isn't a change
+        checklist.clickAway()
+        check(!checklist.isShown, "Checklist: with no changes, clicking away closes it (as before)")
 
         // Partial failure: a stand-in calendar adds the first two and is offline for the third.
         capture.present(result, near: point)

@@ -88,12 +88,26 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
     }
 
     private func hide() {
+        keptAfterClickAway = false
         panel.orderOut(nil)
     }
 
+    /// Clicked elsewhere while the list had changes: it stays open, waiting.
+    private var keptAfterClickAway = false
+
     func windowDidResignKey(_ notification: Notification) {
-        // Clicking elsewhere cancels, like the popup. Nothing is added.
-        if !handingOff { hide() }
+        guard !handingOff else { return }
+        // Clicking elsewhere cancels, like the popup (nothing is added), unless that would lose your changes:
+        // then the list stays open until you come back to it or press Esc twice.
+        if list.closesOnClickAway { hide(); return }
+        keptAfterClickAway = true
+        render()
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        guard keptAfterClickAway else { return }
+        keptAfterClickAway = false
+        render()
     }
 
     // MARK: Keys
@@ -221,7 +235,14 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         handingOff = false
         quickAdd.showForEditing(list.rows[row].draft, summary: sourceText, near: point) { [weak self] edited, clickedAway in
             guard let self else { return }
-            if clickedAway { return }  // clicked into another app: the list is cancelled too, like clicking away from it
+            if clickedAway {
+                // Clicked into another app: the list goes too, like clicking away from it, unless it has changes.
+                guard !self.list.closesOnClickAway else { return }
+                self.keptAfterClickAway = true
+                self.render()
+                self.panel.orderFront(nil)
+                return
+            }
             if let edited {
                 self.list.replace(row, with: edited, isPast: Checklist.isPast(edited, now: Date()),
                                   alreadyAdded: self.model.isAlreadyAdded(edited))
@@ -281,7 +302,10 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
             rowViews[list.cursor].scrollToVisible(rowViews[list.cursor].bounds)
         }
         hint.textColor = .tertiaryLabelColor
-        if list.editing != nil {
+        if keptAfterClickAway {
+            hint.stringValue = "Changes kept · click the list to go on · Esc twice discards"
+            hint.textColor = .labelColor
+        } else if list.editing != nil {
             hint.stringValue = "Type a date, time, place or title · ⏎ done · Esc undo"
         } else if list.escapeArmed {
             hint.stringValue = "Esc again to discard changes"
@@ -356,6 +380,16 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
     /// As if the row's title was clicked.
     func clickTitle(row: Int) { if rowViews.indices.contains(row) { rowViews[row].onClick?(true) } }
     func close() { hide() }
+    /// As if you clicked into another app: the list stops being the window you type in.
+    func clickAway() {
+        panel.resignKey()
+        windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification, object: panel))
+    }
+    /// As if you clicked back on the list.
+    func clickBack() {
+        panel.makeKeyAndOrderFront(nil)
+        windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: panel))
+    }
 
     // MARK: Layout
 

@@ -47,7 +47,7 @@ The same pipeline, minus OCR and blocks. The typed text is one block. The date p
 ## Popup
 - Field states: **confident** = normal text, **guess** = filled and pre-selected, **unknown** = empty with a placeholder. The cursor starts in the first guess or empty field.
 - Single event fields: Title · Date · Start–End (or All-day / Deadline toggle) · Location · Calendar.
-- Checklist rows: checkbox · date/time · title (· place). Typing on a row opens a box under it, read like quick-add as you type: a date, time or place alone changes just that (a day keeps the time, a time keeps the day, the length is kept); title words replace the title. Enter/Tab finish, Esc undoes that edit. Clicking the highlighted row's title opens the box with the title in it. ⌘E opens the row in the full popup. ⌘A ticks all (not already-added rows) or unticks all. With changes made, the first Esc says "Esc again to discard changes" (for 2 s).
+- Checklist rows: checkbox · date/time · title (· place). Typing on a row opens a box under it, read like quick-add as you type: a date, time or place alone changes just that (a day keeps the time, a time keeps the day, the length is kept); title words replace the title. Enter/Tab finish, Esc undoes that edit. Clicking the highlighted row's title opens the box with the title in it. ⌘E opens the row in the full popup. ⌘A ticks all (not already-added rows) or unticks all. With changes made, the first Esc says "Esc again to discard changes" (for 2 s), and clicking away keeps the list open.
 - Keys: Enter = save · Tab/⇧Tab = move between fields · Esc = cancel · ↑/↓ = move between rows · Space = check/uncheck · ⌘Enter = add all.
 - Appears near the selection or at screen center, above all windows, focused immediately.
 

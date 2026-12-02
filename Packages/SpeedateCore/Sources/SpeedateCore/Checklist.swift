@@ -83,6 +83,9 @@ public struct Checklist: Equatable {
         }
     }
 
+    /// Clicking elsewhere closes the list only when nothing would be lost.
+    public var closesOnClickAway: Bool { !hasEdits }
+
     /// Whether a key's text is typing (starts editing a row). Arrows, Home/End, Page Up/Down, F-keys and fn-Delete
     /// arrive as private-use characters (U+F700–U+F8FF) and are not typing; nor are spaces or control characters.
     public static func isTyping(_ text: String) -> Bool {

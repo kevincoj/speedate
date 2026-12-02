@@ -327,6 +327,45 @@ final class ChecklistRowEditTests: XCTestCase {
         }
     }
 
+    func testPlaceWordSetsThePlaceWithoutIn() {
+        let cases = [("thu 3pm Royce Hall", "Royce Hall", true), ("Royce Hall", "Royce Hall", false),
+                     ("thu 3pm Ackerman Grand Ballroom", "Ackerman Grand Ballroom", true), ("Student Activities Center", "Student Activities Center", false),
+                     ("Powell Library", "Powell Library", false), ("Boelter Lab 2444", "Boelter Lab 2444", false),
+                     ("thu 3pm Math Sciences Building", "Math Sciences Building", true)]
+        for (phrase, place, moves) in cases {
+            var c = list()
+            let before = c.rows[2].draft
+            type(phrase, on: 2, &c)
+            XCTAssertEqual(c.rows[2].draft.location, place, phrase)
+            XCTAssertEqual(c.rows[2].draft.title, "Final exam", "“\(phrase)”: the title stays")
+            if moves {
+                XCTAssertEqual(c.rows[2].draft.start, date(3, 12, 15), "“\(phrase)”: Thu Dec 3, 3 PM")
+            } else {
+                XCTAssertEqual(c.rows[2].draft.start, before.start, phrase)
+            }
+        }
+    }
+
+    func testWeakPlaceWordsWithoutARoomStayTitles() {
+        for phrase in ["physics lab", "Lab 6", "lab 6 thu 3pm", "study room"] {
+            var c = list()
+            type(phrase, on: 2, &c)
+            XCTAssertEqual(c.rows[2].draft.location, "", phrase)
+            XCTAssertNotEqual(c.rows[2].draft.title, "Final exam", "“\(phrase)” is a new title")
+        }
+    }
+
+    func testClickAwayClosesOnlyWithoutChanges() {
+        var c = list()
+        XCTAssertTrue(c.closesOnClickAway, "no changes: clicking away closes")
+        _ = c.handle(.space)
+        XCTAssertTrue(c.closesOnClickAway, "ticks alone aren't changes")
+        type("3pm", on: 2, &c)
+        XCTAssertFalse(c.closesOnClickAway, "an edit in progress keeps it open")
+        _ = c.handle(.enter)
+        XCTAssertFalse(c.closesOnClickAway, "changes: clicking away keeps it open")
+    }
+
     func testCourseCodeAloneIsATitle() {
         // A 3-digit room only counts after "in"/"at" (the quick-add rule), so a course code stays a title.
         var c = list()
