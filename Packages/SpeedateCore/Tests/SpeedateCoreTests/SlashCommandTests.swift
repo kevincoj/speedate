@@ -284,7 +284,10 @@ final class SlashCommandTests: XCTestCase {
         }
         // A part-of-day word that can't use the hour: said, not silently replaced by its default time.
         XCTAssertEqual(MovePlanner.unreadableHour(in: "wed evening 2", now: now, calendar: cal), "Couldn't read “2”: type 2am or 2pm")
-        XCTAssertEqual(MovePlanner.unreadableHour(in: "tmr dinner 9", now: now, calendar: cal), "Couldn't read “9”: type 9am or 9pm")
+        // A meal or context word sets am/pm (owner, 2026-12-02): not flagged.
+        for typed in ["tmr dinner 9", "fri dinner 8", "tmr breakfast 8", "wed lunch 1", "wed lunch 11", "wed lunch 12"] {
+            XCTAssertNil(MovePlanner.unreadableHour(in: typed, now: now, calendar: cal), typed)
+        }
         XCTAssertNil(MovePlanner.unreadableHour(in: "wed brunch 11", now: now, calendar: cal))
         // All-day events only change day, so the hour doesn't matter there.
         XCTAssertNotNil(MovePlanner.plan(event("Trip", date(10, 20, 0), allDay: true), typed: "wed night 2", now: now, calendar: cal))

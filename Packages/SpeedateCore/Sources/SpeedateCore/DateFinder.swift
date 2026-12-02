@@ -411,6 +411,30 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
             }
         }
 
+        // A bare hour next to a meal or context word, in any order, when the word's rule covers it: "fri dinner 8" →
+        // 8 PM, "lunch 1" → 1 PM, "breakfast 8" → 8 AM (owner, 2026-12-02). The word stays in the title; a guess.
+        for m in TimeContext.nextToWord.allMatches(in: text) {
+            let first = m.range(at: 2).location != NSNotFound
+            let num = first ? m.range(at: 2) : m.range(at: 3)
+            let word = text.substring(first ? m.range(at: 1) : m.range(at: 4))
+            guard free(num), let h = Int(text.substring(num)), let hour = TimeContext.clearHour(h, word: word) else { continue }
+            // "8 dinner" only at the start or right after a day ("fri 8 dinner"): in "room 7 dinner" or "top 5 movie
+            // picks" the number belongs to the word before it.
+            if !first {
+                let gap = ns.substring(to: num.location)
+                let afterDay = days.contains { NSMaxRange($0.range) <= num.location
+                    && ns.substring(with: NSRange(location: NSMaxRange($0.range), length: num.location - NSMaxRange($0.range))).trimmingCharacters(in: .whitespaces).isEmpty }
+                if !gap.trimmingCharacters(in: .whitespaces).isEmpty && !afterDay { continue }
+                // At the start, only when the word ends the phrase or a day follows ("8 dinner fri", not "5 dinner ideas").
+                let wordEnd = NSMaxRange(m.range)
+                let tail = ns.substring(from: wordEnd).trimmingCharacters(in: .whitespaces)
+                if gap.trimmingCharacters(in: .whitespaces).isEmpty && !afterDay && !tail.isEmpty
+                    && !days.contains(where: { $0.range.location >= wordEnd
+                        && ns.substring(with: NSRange(location: wordEnd, length: $0.range.location - wordEnd)).trimmingCharacters(in: .whitespaces).isEmpty }) { continue }
+            }
+            add(TimeMatch(range: num, hour: hour, minute: 0, end: nil, confidence: .guess, vague: false, removeFromTitle: true))
+        }
+
         // "afternoon 3-5pm": a part-of-day word right before a time leaves the title with it (owner, 2026-12-02).
         for i in found.indices {
             let before = ns.substring(to: found[i].range.location)

@@ -210,6 +210,14 @@ public enum MovePlanner {
         let hit = finder.find(in: input, now: now, calendar: calendar).first
         let rest = hit.map { input.blanking($0.ranges) } ?? input
         let ns = rest as NSString
+        // Never between midnight and 6 AM unless am/pm, a morning word or a 24-hour time was typed ("wed dinner 12").
+        if let hit, hit.hasTime, calendar.component(.hour, from: hit.start) < 6,
+           input.range(of: #"(?i)\b(?:morning|"# + TimeContext.morning.joined(separator: "|") + #")\b|\d:\d\d"#, options: .regularExpression) == nil,
+           let m = looseNumber.firstMatch(in: input, range: NSRange(location: 0, length: (input as NSString).length)),
+           let h = Int((input as NSString).substring(with: m.range(at: 1))),
+           calendar.component(.hour, from: hit.start) % 12 == h % 12 {
+            return "Couldn't read “\(h)”: type \(h)am or \(h)pm"
+        }
         for m in looseNumber.matches(in: rest, range: NSRange(location: 0, length: ns.length)) {
             // "week 2", "in 3 hours", "next 2 weeks": counts, not hours.
             if ns.substring(to: m.range.location).range(of: #"(?i)\b(?:week|wk|in|next|every|the)\s+$"#, options: .regularExpression) != nil { continue }
