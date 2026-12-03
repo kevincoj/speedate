@@ -18,7 +18,18 @@ final class CaptureController {
     init(quickAdd: QuickAddController, bubble: BubbleController) {
         self.quickAdd = quickAdd
         self.bubble = bubble
-        quickAdd.onReadingCancelled = { [weak self] in self?.readingCancelled = true }
+        quickAdd.onOpenedByHand = { [weak self] in
+            guard let self, self.readingInProgress else { return }
+            self.readingCancelled = true
+            self.readingWork?.cancel()  // also before the 250 ms are up: the tag must not appear over quick-add
+            self.readingTag.hide()
+        }
+        readingTag.onCancel = { [weak self] in  // Esc while reading: nothing appears when the read finishes
+            guard let self, self.readingInProgress else { return }
+            self.readingCancelled = true
+            self.readingWork?.cancel()  // also before the 250 ms are up: the tag must not appear over quick-add
+            self.readingTag.hide()
+        }
         warmUp()
     }
 
@@ -49,30 +60,37 @@ final class CaptureController {
 
     // MARK: "Reading…" when the read is slow
 
-    /// A read slower than this shows the popup with "Reading…" at once; it fills in when the text is read.
+    /// A read slower than this shows a small "Reading…" tag where the drag ended; the popup or list opens when it's read.
     static let readingDelay: TimeInterval = 0.25
     private var readingWork: DispatchWorkItem?
     private var readingCancelled = false
+    private var readingInProgress = false
+    private let readingTag = ReadingTag()
+    /// Self-check: the tag is on screen.
+    var isReadingTagShown: Bool { readingTag.isShown }
+    func pressEscOnReadingTag() { readingTag.pressEsc() }
 
     /// Starts the 250 ms wait after the drag ends.
     func startReading(near point: NSPoint) {
         readingWork?.cancel()
         readingCancelled = false
-        let work = DispatchWorkItem { [weak self] in self?.quickAdd.showReading(near: point) }
+        readingInProgress = true
+        let work = DispatchWorkItem { [weak self] in self?.readingTag.show(near: point) }
         readingWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.readingDelay, execute: work)
     }
 
-    /// The read is done: shows the result, unless "Reading…" was cancelled with Esc or a click elsewhere.
+    /// The read is done: the tag goes and the result shows, unless quick-add was opened meanwhile (⇧⌘D).
     func finishReading(_ show: () -> Void) {
         readingWork?.cancel()
         readingWork = nil
+        readingInProgress = false
+        readingTag.hide()
         if readingCancelled {
             readingCancelled = false
             return
         }
         show()
-        quickAdd.dismissReading()  // still "Reading…" (a list or a bubble was shown instead): it goes
     }
 
     /// "Now" for reading dates in captures (the demo fixes it; otherwise the real clock).
@@ -229,4 +247,89 @@ final class CaptureController {
         f.dateFormat = withTime ? "EEE MMM d, h:mm a" : "EEE MMM d"
         return f.string(from: date)
     }
+}
+
+/// The small "Reading…" tag shown while a big capture is read. It takes the keyboard like the popup did, so Esc cancels.
+@MainActor
+private final class ReadingTag {
+    private final class Panel: NSPanel {
+        var onEsc: (() -> Void)?
+        override var canBecomeKey: Bool { true }
+        override func cancelOperation(_ sender: Any?) { onEsc?() }
+        override func keyDown(with event: NSEvent) {
+            if event.keyCode == 53 { onEsc?() }  // other keys are ignored quietly (no beep) while it reads
+        }
+    }
+    private let panel: Panel
+    /// Esc while it's up.
+    var onCancel: (() -> Void)? {
+        get { panel.onEsc }
+        set { panel.onEsc = newValue }
+    }
+
+    init() {
+        panel = Panel(contentRect: NSRect(x: 0, y: 0, width: 112, height: 32),
+                      styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .floating
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+
+        let background = NSVisualEffectView(frame: panel.contentRect(forFrameRect: panel.frame))
+        background.material = .hudWindow
+        background.state = .active
+        background.wantsLayer = true
+        background.layer?.cornerRadius = 16
+        background.layer?.masksToBounds = true
+
+        let spinner = NSProgressIndicator()
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.startAnimation(nil)
+        let label = NSTextField(labelWithString: "Reading…")
+        label.font = .systemFont(ofSize: 13)
+        label.textColor = .secondaryLabelColor
+        let row = NSStackView(views: [spinner, label])
+        row.spacing = 8
+        row.translatesAutoresizingMaskIntoConstraints = false
+        background.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.centerXAnchor.constraint(equalTo: background.centerXAnchor),
+            row.centerYAnchor.constraint(equalTo: background.centerYAnchor),
+        ])
+        panel.contentView = background
+        // A click elsewhere while it reads cancels, like Esc.
+        NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.panel.isVisible else { return }
+                self.panel.onEsc?()
+            }
+        }
+    }
+
+    var isShown: Bool { panel.isVisible }
+
+    /// Just below and right of where the drag ended, kept on screen.
+    func show(near point: NSPoint) {
+        var origin = NSPoint(x: point.x + 8, y: point.y - 8 - panel.frame.height)
+        let screen = NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) } ?? NSScreen.main
+        if let visible = screen?.visibleFrame {
+            origin.x = min(max(origin.x, visible.minX + 8), visible.maxX - panel.frame.width - 8)
+            origin.y = min(max(origin.y, visible.minY + 8), visible.maxY - panel.frame.height - 8)
+        }
+        panel.setFrameOrigin(origin)
+        panel.makeKeyAndOrderFront(nil)  // like the popup: takes Esc without bringing Speedate forward
+    }
+
+    /// Self-check: Esc sent through the tag's window as a real key press.
+    func pressEsc() {
+        if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                    windowNumber: panel.windowNumber, context: nil, characters: "\u{1b}",
+                                    charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) {
+            panel.sendEvent(e)
+        }
+    }
+
+    func hide() { panel.orderOut(nil) }
 }
