@@ -1,7 +1,6 @@
 import AppKit
 import AVFoundation
 import CoreImage
-import EventKit
 import ImageIO
 import ScreenCaptureKit
 import SpeedateCore
@@ -9,16 +8,17 @@ import UniformTypeIdentifiers
 
 /// Records the README demo: `Speedate.app --demo <output folder>` (scripts/record-demo.sh). Never active otherwise.
 ///
-/// It's the real app with scripted input: the same popup, checklist, menu, parser, text reader and Apple Calendar saving,
+/// It's the real app with scripted input: the same popup, checklist, parser, text reader and Google Calendar saving,
 /// with "now" fixed at Tue Oct 6 2026, 6 PM. It draws its own 800×500 stage (your wallpaper and screen are left
 /// alone; everything shows 1.6× bigger than at 1280×800, so it reads at half size), records only Speedate's windows
-/// at the screen's 2× sharpness and shrinks that to 1280×800 with a high-quality (Lanczos) filter. Events go to a throwaway "Speedate Demo" calendar On My Mac, which is
-/// deleted afterwards; your settings, waiting events and Google calendars are never touched. Every scene is checked
-/// against what it should show, and report.txt says plainly if something came out differently.
+/// at the screen's 2× sharpness and shrinks that to 1280×800 with a high-quality (Lanczos) filter. Events are really
+/// saved to the demo's own throwaway Google account (scripts/demo-sign-in.sh; its own Keychain entry, so your normal
+/// sign-in, settings, waiting events and calendars are never touched), shown in that account's Google Calendar in a
+/// separate demo-only Chrome window (DemoChrome), and deleted afterwards. Every scene is checked against what it should
+/// show, and report.txt says plainly if something came out differently.
 @MainActor
 final class Demo {
     static var isRequested: Bool { CommandLine.arguments.contains("--demo") }
-    static let calendarName = "Speedate Demo"
     static let size = NSSize(width: 800, height: 500)
     static let videoSize = NSSize(width: 1280, height: 800)
     static let now = Calendar.current.date(from: DateComponents(year: 2026, month: 10, day: 6, hour: 18))!
@@ -36,24 +36,21 @@ final class Demo {
     private var quickAdd: QuickAddController!
     private var checklist: ChecklistController!
     private var capture: CaptureController!
-    private let store = EKEventStore()
-    private var demoCalendar: EKCalendar?
+    private let demoAuth = GoogleAuth(keychainService: GoogleAuth.demoKeychainService)
+    private lazy var demoGoogle = GoogleCalendarClient(auth: demoAuth)
+    private var demoCalendar: CalendarInfo?
+    private var chrome: DemoChrome!
+    /// The demo's own outbox lives here and is deleted at the end.
+    private let tempFolder = FileManager.default.temporaryDirectory.appendingPathComponent("speedate-demo-\(UUID().uuidString)")
 
     static func run() {
         let folder = CommandLine.arguments.drop { $0 != "--demo" }.dropFirst().first.map { URL(fileURLWithPath: $0) }
             ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("demo")
         let demo = Demo(out: folder)
-        // Safety stop: a stuck run ends instead of hanging the script (its calendar is removed at the next run).
-        DispatchQueue.global().asyncAfter(deadline: .now() + 180) {
-            // Its own calendar store, as the app's main thread may be the thing that's stuck.
-            var line = "STOP the demo didn't finish within 3 minutes"
-            let store = EKEventStore()
-            if let id = try? String(contentsOf: folder.appendingPathComponent(".demo-calendar-id"), encoding: .utf8),
-               let calendar = store.calendar(withIdentifier: id), calendar.title == Demo.calendarName {
-                line += (try? store.removeCalendar(calendar, commit: true)) != nil
-                    ? "; “\(Demo.calendarName)” removed" : "; couldn't remove “\(Demo.calendarName)” (the next run removes it, or delete it in Calendar)"
-            }
-            line += ". Run scripts/record-demo.sh again.\n"
+        // Safety stop: a stuck run ends instead of hanging the script (its Google events are deleted at the next run).
+        DispatchQueue.global().asyncAfter(deadline: .now() + 240) {
+            if DemoChrome.runningPID > 0 { kill(DemoChrome.runningPID, SIGTERM) }
+            let line = "STOP the demo didn't finish within 4 minutes; its events in the demo account are deleted at the next run. Run scripts/record-demo.sh again.\n"
             try? line.write(to: folder.appendingPathComponent("report.txt"), atomically: true, encoding: .utf8)
             print(line)
             exit(2)
@@ -86,16 +83,29 @@ final class Demo {
             note("STOP Speedate has no Screen Recording permission (launch it with `open`, not from a terminal).")
             return false
         }
-        do { try await makeCalendar() } catch {
+        chrome = DemoChrome(dataFolder: DemoSignIn.chromeFolder(out))
+        var ok = false
+        do {
+            try await prepareAccount()
+            ok = await recordAll()
+        } catch {
+            note("STOP \(error.localizedDescription)")
+        }
+        await chrome.quit()
+        await deleteDemoEvents()
+        try? FileManager.default.removeItem(at: tempFolder)
+        return ok
+    }
+
+    private func recordAll() async -> Bool {
+        guard setUp() else { return false }
+        do { try await openCalendarWindow() } catch {
             note("STOP \(error.localizedDescription)")
             return false
         }
-        defer {
-            removeCalendar()
-            try? FileManager.default.removeItem(at: tempFolder)
-        }
-
-        guard setUp() else { return false }
+        NSApp.activate(ignoringOtherApps: true)
+        stage.orderFrontRegardless()
+        overlay?.order(.above, relativeTo: stage.windowNumber)
         CaptureController.warmUpNow()
         await wait(1.0)
 
@@ -103,8 +113,11 @@ final class Demo {
             let scene1 = out.appendingPathComponent("speedate-scene1-syllabus.mp4")
             let scene2 = out.appendingPathComponent("speedate-scene2-quickadd.mp4")
             try await recordScene(to: scene1, name: "scene1") { await self.sceneSyllabus() }
+            backToStage()
+            await wait(0.3)
             try await recordScene(to: scene2, name: "scene2") { await self.sceneQuickAdd() }
             stage.orderOut(nil)
+            overlay?.orderOut(nil)
 
             let both = out.appendingPathComponent("speedate-demo.mp4")
             try await Self.join([scene1, scene2], into: both)
@@ -112,6 +125,14 @@ final class Demo {
             try await Self.makeGIF(from: both, to: gif)
             try await saveStills(scene1, name: "scene1")
             try await saveStills(scene2, name: "scene2")
+            // What a viewer can actually read in the recording (the page can hold names it doesn't show).
+            for (still, wanted) in [("scene1 October", ["Midterm 1"]), ("scene1 November", ["Midterm 2"]),
+                                    ("scene1 December", ["Project", "Final exam"]), ("scene2 Oct 7", ["Dinner with sam"])] {
+                let lines = stills[still].flatMap { try? TextReader.read($0) }?.map(\.text) ?? []
+                let all = lines.joined(separator: " ").lowercased()
+                expect(wanted.allSatisfy { all.contains($0.lowercased()) },
+                       "Recording, \(still): “\(wanted.joined(separator: "”, “"))” readable on screen (text reader saw: \(lines.filter { $0.count > 2 }.prefix(40).joined(separator: " · ")))")
+            }
             for file in [both, scene1, scene2, gif] {
                 let bytes = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0
                 let seconds = file.pathExtension == "mp4" ? (try? await AVURLAsset(url: file).load(.duration).seconds) ?? 0 : 0
@@ -126,90 +147,139 @@ final class Demo {
         return failures.isEmpty
     }
 
-    // MARK: Throwaway calendar (On My Mac only)
+    // MARK: The demo's throwaway Google account
 
     private struct Stop: LocalizedError {
         let errorDescription: String?
         init(_ s: String) { errorDescription = s }
     }
 
-    private func makeCalendar() async throws {
-        if EKEventStore.authorizationStatus(for: .event) == .notDetermined {
-            _ = try? await store.requestFullAccessToEvents()
+    /// The demo's events, by ID, written as soon as each is saved, so an interrupted run's events are deleted next time.
+    private var eventsFile: URL { out.appendingPathComponent(".demo-google-events") }
+    private var savedIDs: [String] = []
+    private var demoEmail = ""
+    private var stills: [String: CGImage] = [:]
+    /// What the demo looks at in the account: Oct 1 2026 to Jan 1 2027.
+    private static let window = DateInterval(start: Calendar.current.date(from: DateComponents(year: 2026, month: 10, day: 1))!,
+                                             end: Calendar.current.date(from: DateComponents(year: 2027, month: 1, day: 1))!)
+
+    /// Checks it's the demo account (never your normal one), deletes events an interrupted run left, and makes sure
+    /// the months the demo shows are otherwise empty.
+    private func prepareAccount() async throws {
+        guard demoAuth.isSignedIn else {
+            throw Stop("The demo isn't signed in to its Google account. Run scripts/demo-sign-in.sh first.")
         }
-        guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else {
-            throw Stop("Speedate needs full Calendar access for the demo (System Settings › Privacy & Security › Calendars).")
+        let (calendars, email) = try await demoGoogle.listCalendars()
+        guard let email, let primary = calendars.first(where: { $0.isPrimary }) else {
+            throw Stop("Couldn't tell which Google account the demo is signed in to; nothing was saved.")
         }
-        // A "Speedate Demo" left by an interrupted run is removed; any other calendar by that name is never touched.
-        for calendar in store.calendars(for: .event) where calendar.title == Self.calendarName {
-            guard isDemoLeftover(calendar) else {
-                throw Stop("A calendar named “\(Self.calendarName)” already exists and has events the demo didn't make; the demo won't use or change it. Delete or rename it in Calendar, then record again.")
-            }
-            do {
-                try store.removeCalendar(calendar, commit: true)
-                note("Removed “\(Self.calendarName)” left by an interrupted demo run")
-            } catch {
-                throw Stop("Couldn't remove “\(Self.calendarName)” left by an interrupted demo run: \(error.localizedDescription). Delete it in Calendar, then record again.")
-            }
+        let pinned = (try? String(contentsOf: DemoSignIn.accountFile(out), encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !pinned.isEmpty, pinned.lowercased() == email.lowercased() else {
+            throw Stop("The demo's sign-in isn't the demo account set up with scripts/demo-sign-in.sh, so it stopped before saving anything. Run scripts/demo-sign-in.sh again.")
         }
-        // On My Mac if there is one; otherwise iCloud (owner's OK, 2026-12-02). Never Google or any other account.
-        let local = store.sources.first { $0.sourceType == .local }
-        let iCloud = store.sources.first { $0.sourceType == .calDAV && $0.title == "iCloud" }
-        guard let source = local ?? iCloud else {
-            throw Stop("This Mac has neither “On My Mac” nor iCloud calendars, so the demo stopped instead of using another account.")
+        if let normal = UserDefaults.standard.string(forKey: "googleEmail"), normal.lowercased() == email.lowercased() {
+            throw Stop("The demo's sign-in is the account Speedate normally uses, so it stopped before saving anything. Run scripts/demo-sign-in.sh and pick the demo account.")
         }
-        let calendar = EKCalendar(for: .event, eventStore: store)
-        calendar.title = Self.calendarName
-        calendar.source = source
-        let place = source.sourceType == .local ? "On My Mac" : "in iCloud"
-        do { try store.saveCalendar(calendar, commit: true) } catch {
-            throw Stop("Couldn't create “\(Self.calendarName)” \(place): \(error.localizedDescription). Nothing was created elsewhere.")
+        demoCalendar = primary
+        demoEmail = email
+        note("Google demo account: \(email) · saving to “\(primary.name)” (normal sign-in not used)")
+
+        if let old = try? String(contentsOf: eventsFile, encoding: .utf8) {
+            let ids = old.split(separator: "\n").map(String.init)
+            for id in ids { try await demoGoogle.delete(eventID: id, calendarID: primary.id) }
+            try? FileManager.default.removeItem(at: eventsFile)
+            note("Deleted \(ids.count) event(s) left in the demo account by an interrupted run")
         }
-        demoCalendar = calendar
-        try? calendar.calendarIdentifier.write(to: calendarIDFile, atomically: true, encoding: .utf8)
-        note("Calendar “\(Self.calendarName)” created \(place) (deleted at the end)")
+        let existing = try await demoGoogle.upcoming(Self.window).filter { $0.destination.calendarID == primary.id }
+        guard existing.isEmpty else {
+            throw Stop("The demo account's calendar already has \(existing.count) event(s) between Oct and Dec 2026 that the demo didn't make; the demo won't delete them. Remove them in that account's Google Calendar, then record again.")
+        }
     }
 
-    /// Remembers which calendar the demo made, so an interrupted run's calendar can be recognised and removed.
-    /// The demo's own outbox lives here and is deleted at the end.
-    private let tempFolder = FileManager.default.temporaryDirectory.appendingPathComponent("speedate-demo-\(UUID().uuidString)")
-    private var calendarIDFile: URL { out.appendingPathComponent(".demo-calendar-id") }
-    static let demoTitles: Set<String> = ["Midterm 1", "Midterm 2", "Project", "Final exam", "Dinner with sam"]
-
-    /// The calendar the last run made (by its ID), or one holding nothing but the demo's own events.
-    private func isDemoLeftover(_ calendar: EKCalendar) -> Bool {
-        // Only places the demo itself could have made it: On My Mac or iCloud (never Google or another account).
-        let source = calendar.source
-        guard source?.sourceType == .local || (source?.sourceType == .calDAV && source?.title == "iCloud") else { return false }
-        if let id = try? String(contentsOf: calendarIDFile, encoding: .utf8), id == calendar.calendarIdentifier { return true }
-        let range = store.predicateForEvents(withStart: Self.now.addingTimeInterval(-86_400 * 365),
-                                             end: Self.now.addingTimeInterval(86_400 * 365), calendars: [calendar])
-        let events = store.events(matching: range)
-        return events.count <= Self.demoTitles.count && events.allSatisfy { Self.demoTitles.contains($0.title ?? "") }
+    private func recordSaved(_ id: String) {
+        savedIDs.append(id)
+        try? savedIDs.joined(separator: "\n").write(to: eventsFile, atomically: true, encoding: .utf8)
     }
 
-    private func removeCalendar() {
-        guard let calendar = demoCalendar else { return }
-        store.refreshSourcesIfNecessary()
-        let range = store.predicateForEvents(withStart: Self.now.addingTimeInterval(-86_400 * 30),
-                                             end: Self.now.addingTimeInterval(86_400 * 120), calendars: [calendar])
-        let events = store.events(matching: range)
-        for e in events { try? store.remove(e, span: .thisEvent, commit: false) }
-        try? store.commit()
-        do {
-            try store.removeCalendar(calendar, commit: true)
-            note("Calendar “\(Self.calendarName)” and its \(events.count) demo events removed")
-            try? FileManager.default.removeItem(at: calendarIDFile)
-        } catch {
-            note("WARN couldn't remove “\(Self.calendarName)”: \(error.localizedDescription) (delete it in Calendar)")
+    /// Deletes exactly the events this run saved, then reads the account back to make sure they're gone.
+    private func deleteDemoEvents() async {
+        guard let calendar = demoCalendar, !savedIDs.isEmpty else { return }
+        var problems: [String] = []
+        for id in savedIDs {
+            do { try await demoGoogle.delete(eventID: id, calendarID: calendar.id) } catch { problems.append(error.localizedDescription) }
         }
-        demoCalendar = nil
+        let left = ((try? await demoGoogle.upcoming(Self.window)) ?? []).filter { savedIDs.contains($0.id) }
+        if problems.isEmpty && left.isEmpty {
+            note("Deleted the \(savedIDs.count) demo events from the demo account (read back: none left)")
+            try? FileManager.default.removeItem(at: eventsFile)
+        } else {
+            note("WARN \(left.count) demo event(s) still in the demo account\(problems.isEmpty ? "" : " (" + problems.joined(separator: "; ") + ")"); the next run deletes them")
+        }
+    }
+
+    /// Google Calendar for the demo account, in the demo Chrome window placed exactly over the stage.
+    private func openCalendarWindow() async throws {
+        let main = NSScreen.screens[0].frame
+        let content = CGRect(x: stage.frame.minX, y: main.maxY - stage.frame.maxY, width: Self.size.width, height: Self.size.height)
+        // Google Calendar at 75% in the demo profile, so the month view has room for event names.
+        guard chrome.setZoom(75, for: "calendar.google.com") else {
+            throw Stop("The demo Chrome window has never been signed in. Run scripts/demo-sign-in.sh first.")
+        }
+        try await chrome.start(Self.calendarURL("month/2026/10/1"), frame: content)
+        let placed = try await chrome.place(content: content)
+        expect(placed.insetBy(dx: 0, dy: 1).contains(content) && placed.width == content.width,
+               "Calendar window: its page fills the recorded area, title bar outside it (page at \(Int(placed.minX)),\(Int(placed.minY)) \(Int(placed.width))×\(Int(placed.height)))")
+        let loaded = await chrome.waitForText(["October 2026"], timeout: 20)
+        let address = (try? await chrome.address()) ?? ""
+        guard loaded, address.hasPrefix("https://calendar.google.com/") else {
+            throw Stop("The demo Chrome window didn't show Google Calendar (it's at \(address.isEmpty ? "nothing" : String(address.prefix(60)))). Run scripts/demo-sign-in.sh to sign it in, then record again.")
+        }
+        // The window must show the demo account, never your normal one (its page names the signed-in account).
+        let html = ((try? await chrome.html()) ?? "").lowercased()
+        let normal = UserDefaults.standard.string(forKey: "googleEmail")?.lowercased() ?? ""
+        guard html.contains(demoEmail.lowercased()), normal.isEmpty || !html.contains(normal) else {
+            throw Stop("The demo Chrome window isn't signed in to the demo account only, so nothing was recorded. Run scripts/demo-sign-in.sh --reset, then sign in with the demo account.")
+        }
+        note("Calendar window: signed in to the demo account only")
+        note("Calendar window: " + ((try? await chrome.makeRoom()) ?? "couldn't make room") + " · page zoom \(Int(await chrome.pageZoom()))%")
+        try? await Task.sleep(nanoseconds: 3_000_000_000)  // Google's own prompts appear a moment after loading
+        let closed = await chrome.dismissPrompts()
+        if closed > 0 { note("Calendar window: dismissed \(closed) Google prompt(s)") }
+    }
+
+    static func calendarURL(_ view: String) -> URL { URL(string: "https://calendar.google.com/calendar/u/0/r/\(view)")! }
+
+    /// Cuts from the stage to the calendar window once `wanted` shows there, and back afterwards.
+    private func showCalendar(_ view: String, waitingFor wanted: [String], scene: String, what: String) async -> Bool {
+        do { try await chrome.navigate(Self.calendarURL(view)) } catch { return false }
+        let shown = await chrome.waitForText(wanted, timeout: 15)
+        _ = await chrome.dismissPrompts()
+        await chrome.bringToFront()
+        await wait(0.2)
+        stage.orderOut(nil)
+        overlay?.orderOut(nil)
+        mark(scene, what)
+        return shown
+    }
+
+    private func backToStage() {
+        NSApp.activate(ignoringOtherApps: true)
+        stage.orderFrontRegardless()
+        overlay?.order(.above, relativeTo: stage.windowNumber)
+    }
+
+    private func readBack() async -> [CalendarEvent] {
+        guard let calendar = demoCalendar else { return [] }
+        let events = (try? await demoGoogle.upcoming(Self.window)) ?? []  // a fresh look at what's really in the account
+        return events.filter { $0.destination.calendarID == calendar.id }.sorted { $0.start < $1.start }
     }
 
     // MARK: Stage and the real app parts
 
     private func setUp() -> Bool {
-        let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main!
+        // The screen the pointer is on, or else any sharp (2×) one.
+        let pointerScreen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main!
+        let screen = pointerScreen.backingScaleFactor >= 2 ? pointerScreen : NSScreen.screens.first { $0.backingScaleFactor >= 2 } ?? pointerScreen
         let visible = screen.visibleFrame
         guard visible.width >= Self.size.width, visible.height >= Self.size.height, screen.backingScaleFactor >= 2 else {
             note("STOP the demo needs a 2× (Retina) screen with at least 800×500 pt free; this one is \(Int(visible.width))×\(Int(visible.height)) at \(screen.backingScaleFactor)×")
@@ -241,7 +311,20 @@ final class Demo {
         let dir = tempFolder
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         model = AppModel(automaticRetry: false, outboxURL: dir.appendingPathComponent("outbox.json"), historyURL: nil)
-        model.destinationOverride = Destination(provider: .apple, calendarID: Self.calendarName, calendarName: Self.calendarName)
+        guard let calendar = demoCalendar else { return false }
+        model.destinationOverride = Destination(provider: .google, calendarID: calendar.id, calendarName: calendar.name)
+        // Real saves, through the demo account's own sign-in (never the normal one), each remembered for clean-up.
+        model.testSend = { [weak self] item in
+            guard let self, item.destination.calendarID == calendar.id else { return .failed("Not the demo account's calendar") }
+            let result = await self.demoGoogle.send(item)
+            if case .sent(let id) = result { self.recordSaved(id) }
+            return result
+        }
+        // Undo (never clicked in the recording) would also go through the demo account, never the normal sign-in.
+        model.testDelete = { [weak self] item, eventID in
+            guard let self, item.destination.calendarID == calendar.id else { return }
+            try await self.demoGoogle.delete(eventID: eventID, calendarID: calendar.id)
+        }
         let parser = QuickAddParser()
         quickAdd = QuickAddController(parser: parser, calendarName: model.destinationName) { [weak self] draft, text in
             self?.model.submit(draft, sourceText: text)
@@ -320,66 +403,32 @@ final class Demo {
         stageView.caption(nil)
         await wait(0.7)
 
-        let saved = readBack()
-        note("Scene 1 read back from “\(Self.calendarName)”: " + saved.map { "\($0.title ?? "") · \(Self.when($0))" }.joined(separator: " | "))
-        expect(saved.count == 4, "Scene 1: 4 events saved in “\(Self.calendarName)” (found \(saved.count))")
+        let saved = await readBack()
+        note("Scene 1 read back from the demo account: " + saved.map { "\($0.title) · \(Self.when($0))" }.joined(separator: " | "))
+        expect(saved.map(\.title) == ["Midterm 1", "Midterm 2", "Project", "Final exam"], "Scene 1: the 4 events are really in the demo account's Google Calendar")
 
-        // Ending: the real menu, opened from the stage's menu bar icon, lists the 4 new events.
+        // Ending: the demo account's Google Calendar, month by month, Oct → Dec.
         model.bubble.hide()
-        let icon = StageView.menuIcon
-        await movePointer(to: NSPoint(x: icon.midX + 2, y: icon.midY + 3), from: NSPoint(x: 470, y: 300))
-        let menu = NSMenu()
-        StatusMenu.fill(menu, model: model, menuActions())
-        let lines = Self.recentLines(menu)
-        note("Scene 1 menu, Recently added: " + lines.joined(separator: " | ").replacingOccurrences(of: "\t", with: " · "))
-        expect(lines == ["Final exam\tMon Dec 14, 3:00 PM", "Project\tdue Fri Dec 4, 11:59 PM",
-                         "Midterm 2\tFri Nov 6, 9:00 AM", "Midterm 1\tFri Oct 9, 9:00 AM"],
-               "Scene 1: the menu's Recently added lists the 4 new events, newest first")
-        stageView.menuOpen = true
-        let width = menu.size.width
-        let at = screenPoint(NSPoint(x: min(icon.minX - 6, Self.size.width - width - 6), y: StageView.menuBarHeight + 1))
-        // Opened from the run loop rather than the main queue, so the script keeps going while it's open;
-        // timers that also run while a menu is open look at it and close it.
-        var menuFrame: NSRect?
-        var closed = false
-        RunLoop.main.perform(inModes: [.default]) {
-            menu.popUp(positioning: nil, at: at, in: nil)  // returns when the menu closes
-            closed = true
-        }
-        let look = Timer(timeInterval: 0.4, repeats: false) { _ in
-            menuFrame = NSApp.windows.first { $0.isVisible && $0.className.contains("Menu") }?.frame
-        }
-        let close = Timer(timeInterval: 3.0, repeats: false) { _ in menu.cancelTracking() }
-        RunLoop.main.add(look, forMode: .common)
-        RunLoop.main.add(close, forMode: .common)
-        mark("scene1", "menu", offset: 0.5)
-        _ = await waitUntil(6) { closed }
-        expect(menuFrame != nil, "Scene 1: the menu opens")
-        if let menuFrame { expect(stage.frame.contains(menuFrame), "Scene 1: the menu is fully inside the recording") }
-        stageView.menuOpen = false
-        overlayView.pointer = nil
-        await wait(0.1)
+        stageView.caption("In Google Calendar")
+        let oct = await showCalendar("month/2026/10/1", waitingFor: ["October 2026", "Midterm 1"], scene: "scene1", what: "October")
+        expect(oct, "Scene 1: Google Calendar's October shows “Midterm 1”")
+        await wait(1.4)
+        let nov = await nextMonth(["November 626", "Midterm 2"])
+        mark("scene1", "November")
+        expect(nov, "Scene 1: Google Calendar's November shows “Midterm 2”")
+        await wait(1.4)
+        let dec = await nextMonth(["December 2026", "Project", "Final exam"])
+        mark("scene1", "December")
+        expect(dec, "Scene 1: Google Calendar's December shows “Project” and “Final exam”")
+        await wait(1.8)
+        stageView.caption(nil)
     }
 
-    private func menuActions() -> StatusMenu.Actions {
-        var a = StatusMenu.Actions()
-        let keys = Shortcuts()  // reads your shortcut settings; registers nothing
-        a.quickAddKey = keys.combo(.quickAdd)?.display
-        a.captureKey = keys.combo(.capture)?.display
-        return a
-    }
-
-    static func recentLines(_ menu: NSMenu) -> [String] {
-        guard let header = menu.items.firstIndex(where: { $0.title == "Recently added" }) else { return [] }
-        return menu.items[(header + 1)...].prefix { !$0.isSeparatorItem }.map { $0.attributedTitle?.string ?? $0.title }
-    }
-
-    private func readBack() -> [EKEvent] {
-        guard let calendar = demoCalendar else { return [] }
-        let reader = EKEventStore()  // a fresh look at what's really in the calendar
-        guard let cal = reader.calendar(withIdentifier: calendar.calendarIdentifier) else { return [] }
-        let range = reader.predicateForEvents(withStart: Self.now, end: Self.now.addingTimeInterval(86_400 * 100), calendars: [cal])
-        return reader.events(matching: range).sorted { $0.startDate < $1.startDate }
+    /// Google Calendar's own "next period" key, so the month changes the way it does by hand.
+    private func nextMonth(_ wanted: [String]) async -> Bool {
+        _ = await chrome.dismissPrompts()
+        try? await chrome.press("n", code: "KeyN", keyCode: 78)
+        return await chrome.waitForText(wanted, timeout: 6)
     }
 
     private func animateDrag(_ box: NSRect) async {
@@ -435,8 +484,18 @@ final class Demo {
         expect(added && model.bubble.shownTitle == "Added “Dinner with sam”", "Scene 2: bubble “Added “Dinner with sam”” (got “\(model.bubble.shownTitle)”)")
         await wait(0.6)
         stageView.caption(nil)
-        await wait(0.8)
+        await wait(0.4)
+
+        // Ending: Wed Oct 7 in the demo account's Google Calendar.
+        let saved = await readBack().filter { $0.title == "Dinner with sam" }
+        note("Scene 2 read back from the demo account: " + saved.map { "\($0.title) · \(Self.when($0))" }.joined(separator: " | "))
+        expect(saved.count == 1 && Self.when(saved[0]) == "Wed Oct 7, 7:00–8:00 PM", "Scene 2: “Dinner with sam” is really in the demo account's Google Calendar, Wed Oct 7, 7–8 PM")
         model.bubble.hide()
+        stageView.caption("In Google Calendar")
+        let day = await showCalendar("day/2026/10/7", waitingFor: ["October 7", "Dinner with sam"], scene: "scene2", what: "Oct 7")
+        expect(day, "Scene 2: Google Calendar's Wed Oct 7 shows “Dinner with sam”")
+        await wait(2.2)
+        stageView.caption(nil)
     }
 
     // MARK: Helpers
@@ -460,7 +519,7 @@ final class Demo {
         guard let s = d.start, let e = d.end else { return "none" }
         return when(start: s, end: e, deadline: d.isDeadline)
     }
-    static func when(_ e: EKEvent) -> String { when(start: e.startDate, end: e.endDate, deadline: false) }
+    static func when(_ e: CalendarEvent) -> String { when(start: e.start, end: e.end, deadline: false) }
     static func when(start: Date, end: Date, deadline: Bool) -> String {
         let day = DateFormatter(), time = DateFormatter()
         day.locale = Locale(identifier: "en_US_POSIX"); time.locale = day.locale
@@ -476,7 +535,7 @@ final class Demo {
 
     private func recordScene(to url: URL, name: String, _ body: () async -> Void) async throws {
         try? FileManager.default.removeItem(at: url)
-        let recorder = try await Recorder(window: stage, output: Self.videoSize, url: url)
+        let recorder = try await Recorder(window: stage, alsoShowing: chrome.processID, output: Self.videoSize, url: url)
         try await recorder.start()
         sceneStart = Date()
         await wait(0.15)
@@ -555,6 +614,7 @@ final class Demo {
             guard let image = try? await generator.image(at: CMTime(seconds: t, preferredTimescale: 600)).image else { continue }
             let base = "\(name)-\(i + 1)-\(what.filter(\.isLetter).lowercased())"
             Self.writePNG(image, folder.appendingPathComponent(base + ".png"))
+            stills["\(name) \(what)"] = image
             if let half = Self.scaled(image, width: image.width == 0 ? 640 : CGFloat(image.width) / 2) {
                 Self.writePNG(half, folder.appendingPathComponent("half-" + base + ".png"))
             }
@@ -568,7 +628,7 @@ final class Demo {
     }
 }
 
-/// Records the stage's area at the screen's full (2×) resolution, showing only Speedate's own windows (no other apps,
+/// Records the stage's area at the screen's full (2×) resolution, showing only Speedate's own windows and the demo Chrome (no other apps,
 /// no pointer), and shrinks each frame to the video size with a Lanczos filter before encoding.
 private final class Recorder: NSObject, SCStreamOutput, @unchecked Sendable {
     private let stream: SCStream
@@ -583,7 +643,7 @@ private final class Recorder: NSObject, SCStreamOutput, @unchecked Sendable {
     let sourceSize: String
 
     @MainActor
-    init(window: NSWindow, output: NSSize, url: URL) async throws {
+    init(window: NSWindow, alsoShowing otherApp: pid_t?, output: NSSize, url: URL) async throws {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         let screen = window.screen ?? NSScreen.main!
         let displayID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? CGMainDisplayID()
@@ -591,7 +651,9 @@ private final class Recorder: NSObject, SCStreamOutput, @unchecked Sendable {
               let me = content.applications.first(where: { $0.processID == ProcessInfo.processInfo.processIdentifier }) else {
             throw NSError(domain: "Demo", code: 1, userInfo: [NSLocalizedDescriptionKey: "Couldn't find the display or Speedate's windows to record"])
         }
-        let filter = SCContentFilter(display: display, including: [me], exceptingWindows: [])
+        // Plus the demo's own Chrome window (a separate Chrome instance; your everyday Chrome is never included).
+        let chrome = content.applications.filter { otherApp != nil && $0.processID == otherApp }
+        let filter = SCContentFilter(display: display, including: [me] + chrome, exceptingWindows: [])
         let config = SCStreamConfiguration()
         let f = window.frame, s = screen.frame
         let scale = screen.backingScaleFactor

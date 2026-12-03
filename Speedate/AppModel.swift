@@ -87,14 +87,14 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
     // MARK: Where events go
 
     var destinationName: String {
-        if let o = destinationOverride { return "Apple Calendar · \(o.calendarName)" }
+        if let o = destinationOverride { return "\(o.provider == .google ? "Google" : "Apple Calendar") · \(o.calendarName)" }
         switch provider {
         case .google: return "Google · \(googleCalendarName)"
         case .apple: return "Apple Calendar · \(appleCalendarName)"
         }
     }
 
-    /// The demo saves to its own throwaway calendar without changing your settings.
+    /// The demo saves to its own throwaway account without changing your settings.
     var destinationOverride: Destination?
 
     private var destination: Destination {
