@@ -125,7 +125,8 @@ public enum CaptureCases {
         func event(_ e: CapturedEvent) -> String {
             let d = e.draft
             let place = d.location.isEmpty ? "—" : d.location
-            return "\(d.title.isEmpty ? "—" : d.title) | \(CaseTable.describe(d)) | \(place)"
+            return "\(d.title.isEmpty ? "—" : d.title) | \(CaseTable.describe(d)) | \(place) | \(CaseTable.describeRepeat(d))"
+                + (e.startsUnticked ? " (unticked)" : "")
         }
         if !result.hasText { got.append("no text") }
         for (i, e) in result.events.enumerated() {
@@ -155,6 +156,14 @@ public enum CaptureCases {
             } else if lower.hasPrefix("events:") {
                 let n = Int(line.dropFirst(7).trimmingCharacters(in: .whitespaces)) ?? -1
                 if result.events.count != n { bad.append("events: expected \(n), got \(result.events.count)") }
+            } else if lower.hasPrefix("repeating:") {
+                let n = Int(line.dropFirst(10).trimmingCharacters(in: .whitespaces)) ?? -1
+                let got = result.events.filter { $0.draft.repeats != nil }.count
+                if got != n { bad.append("repeating: expected \(n), got \(got)") }
+            } else if lower.hasPrefix("unticked:") {
+                let want = Set(line.dropFirst(9).split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) })
+                let got = Set(result.events.indices.filter { result.events[$0].startsUnticked }.map { $0 + 1 })
+                if got != want { bad.append("unticked: expected \(want.sorted()), got \(got.sorted())") }
             } else if lower.hasPrefix("past:") {
                 let n = Int(line.dropFirst(5).trimmingCharacters(in: .whitespaces)) ?? -1
                 let past = result.events.filter(\.isPast).count
@@ -197,6 +206,7 @@ public enum CaptureCases {
             let want = parts[2] == "-" ? "" : parts[2]
             if d.location != want { return "location" }
         }
+        if parts.count > 3, parts[3] != "*", parts[3] != CaseTable.describeRepeat(d) { return "repeats" }
         return nil
     }
 

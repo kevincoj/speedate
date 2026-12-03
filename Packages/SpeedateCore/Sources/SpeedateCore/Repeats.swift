@@ -10,6 +10,8 @@ public struct Repeat: Codable, Equatable, Sendable {
     public var until: Date?
     /// `.guess` when the end is the 10-week default for classes.
     public var endConfidence: Confidence
+    /// Captures only: .guess when nothing on screen gave the first day ("from Fri Dec 4 (guess)"); nil when typed.
+    public var startConfidence: Confidence?
 
     public var isDaily: Bool { weekdays.isEmpty }
 
@@ -83,6 +85,24 @@ public struct Repeat: Codable, Equatable, Sendable {
     }
 
     /// "until Wed Feb 10" (year when it isn't this year), "no end date".
+    /// The Repeats line in pieces, each marked when it's a guess (shown in italics):
+    /// typed: "Mon, Wed, Fri" · "until Wed Feb 10"; captured: "Tue, Thu" · "from Thu Dec 3 (guess)" · "until Tue Feb 9 (guess)".
+    public func pieces(first: Date?, now: Date = Date(), calendar: Calendar = .current) -> [(text: String, isGuess: Bool)] {
+        var out: [(text: String, isGuess: Bool)] = [(daysText(calendar: calendar), false)]
+        let captured = startConfidence != nil
+        if captured, let first {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.timeZone = calendar.timeZone
+            f.dateFormat = calendar.component(.year, from: first) == calendar.component(.year, from: now) ? "EEE MMM d" : "EEE MMM d, yyyy"
+            let guess = startConfidence == .guess
+            out.append(("from " + f.string(from: first) + (guess ? " (guess)" : ""), guess))
+        }
+        let endGuess = until != nil && endConfidence == .guess
+        out.append((endText(now: now, calendar: calendar) + (captured && endGuess ? " (guess)" : ""), endGuess))
+        return out
+    }
+
     public func endText(now: Date = Date(), calendar: Calendar = .current) -> String {
         guard let until else { return "no end date" }
         let f = DateFormatter()
@@ -138,7 +158,8 @@ enum RepeatFinder {
     private static let start = Patterns.regex(#"\b(?:starting|starts|beginning|begins|from)\s+(?:on\s+)?"#)
     private static let forWeeks = Patterns.regex(#"\bfor\s+(\d{1,2}|a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+weeks?\b"#)
 
-    static func find(in text: String) -> RepeatMatch? {
+    /// `requireDays: false` (typing on a repeating row): also returns just an end or start ("until mar 12").
+    static func find(in text: String, requireDays: Bool = true) -> RepeatMatch? {
         var m = RepeatMatch()
         var found = false
         func free(_ r: NSRange) -> Bool { !m.ranges.contains { NSIntersectionRange($0, r).length > 0 } }
@@ -207,7 +228,8 @@ enum RepeatFinder {
             }
         }
         if let x = weekly.firstMatch(in: text), free(x.range) { take(x.range) }
-        guard found else { return nil }
+        guard found || !requireDays else { return nil }
+        let hasDays = found
 
         // The end and the start, only once something repeats.
         let days = DateFinder.findDays(in: text)
@@ -235,6 +257,7 @@ enum RepeatFinder {
             take(NSUnionRange(x.range, d))
             break
         }
+        if !hasDays, m.untilRange == nil, m.forWeeks == nil, m.startRange == nil { return nil }
         return m
     }
 
@@ -273,17 +296,23 @@ enum RepeatFinder {
 extension QuickAddParser {
     /// Ties a repeat phrase to dates: the first one on or after now (or "starting …"), at the hit's time;
     /// the end from "until …" / "for N weeks", else 10 weeks (guess) for classes, else none.
+    /// Captures (`captured: true`) also take the course's written first and last day ("Classes begin Jan 5 ·
+    /// Last day of instruction Mar 13"), end every schedule after 10 weeks as a guess when nothing gives an end,
+    /// and mark the first day as a guess when nothing on screen gave it.
     func repeating(_ m: RepeatMatch, in input: String, hit: DateHit?, title: String,
-                   now: Date, calendar: Calendar) -> (hit: DateHit, repeats: Repeat) {
+                   now: Date, calendar: Calendar, captured: Bool = false,
+                   termStart: Date? = nil, termEnd: Date? = nil) -> (hit: DateHit, repeats: Repeat) {
         func day(in r: NSRange) -> Date? {
             finder.find(in: input.substring(r), now: now, calendar: calendar).first.map { calendar.startOfDay(for: $0.start) }
         }
         let today = calendar.startOfDay(for: now)
-        let startDay = m.startRange.flatMap(day)
+        let startDay = m.startRange.flatMap(day) ?? termStart.map { calendar.startOfDay(for: $0) }
         // Days named by the phrase, else the event's own day ("weekly fri 3pm", "every other week tue").
         let ownDay = hit.map { calendar.component(.weekday, from: $0.start) } ?? calendar.component(.weekday, from: now)
         let weekdays = m.isDaily ? [] : (m.weekdays ?? [ownDay])
         var anchor = startDay ?? today
+        // A capture of a term already under way starts from today (not its first week); a finished one stays as written.
+        if captured, anchor < today, (termEnd ?? .distantFuture) >= today { anchor = today }
         if m.weekdays == nil, startDay == nil, let hit, hit.hasDay { anchor = calendar.startOfDay(for: hit.start) }
 
         let time = hit.flatMap { $0.hasTime ? calendar.dateComponents([.hour, .minute], from: $0.start) : nil }
@@ -292,7 +321,8 @@ extension QuickAddParser {
         for i in 0..<(7 * max(1, m.interval) + 7) {
             let d = calendar.date(byAdding: .day, value: i, to: anchor)!
             guard probe.isDaily || weekdays.contains(calendar.component(.weekday, from: d)) else { continue }
-            if let time, let at = calendar.date(bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: 0, of: d), at <= now {
+            if let time, calendar.isDate(d, inSameDayAs: now),
+               let at = calendar.date(bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: 0, of: d), at <= now {
                 continue  // today's has already started
             }
             first = d
@@ -310,11 +340,29 @@ extension QuickAddParser {
         if let r = m.untilRange, var until = day(in: r) {
             if until < first { until = calendar.date(byAdding: .year, value: 1, to: until)! }
             probe.until = until
-        } else if let n = m.forWeeks ?? (RepeatFinder.isClassLike(title) ? Repeat.classWeeks : nil) {
+        } else if m.forWeeks == nil, let termEnd {
+            probe.until = probe.lastDay(onOrBefore: termEnd, first: first, calendar: calendar)
+        } else if let n = m.forWeeks ?? (captured || RepeatFinder.isClassLike(title) ? Repeat.classWeeks : nil) {
             let limit = calendar.date(byAdding: .day, value: 7 * n - 1, to: first)!
             probe.until = probe.lastDay(onOrBefore: limit, first: first, calendar: calendar)
             probe.endConfidence = m.forWeeks == nil ? .guess : .confident
         }
+        if captured { probe.startConfidence = m.startRange == nil && termStart == nil ? .guess : .confident }
         return (out, probe)
+    }
+}
+
+extension RepeatFinder {
+    /// Every repeat phrase in a text (a capture can hold several schedule lines), in reading order.
+    static func findAll(in text: String) -> [RepeatMatch] {
+        var out: [RepeatMatch] = []
+        var taken: [NSRange] = []
+        while out.count < 12, let m = find(in: text.blanking(taken)) {
+            let used = m.ranges + [m.startRange, m.untilRange].compactMap { $0 }
+            guard !used.isEmpty else { break }
+            out.append(m)
+            taken += used
+        }
+        return out.sorted { ($0.ranges.first?.location ?? 0) < ($1.ranges.first?.location ?? 0) }
     }
 }

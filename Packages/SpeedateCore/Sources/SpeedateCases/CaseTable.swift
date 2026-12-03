@@ -213,6 +213,7 @@ public enum CaseTable {
         } else {
             s += " no end"
         }
+        if r.startConfidence == .guess { s += " · start (guess)" }
         return s
     }
 

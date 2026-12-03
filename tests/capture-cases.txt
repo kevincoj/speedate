@@ -234,15 +234,13 @@ events: 2
 best: Problem set 7 | deadline Fri Dec 4 ending 11:59 PM | -
 event 2: Quiz | Mon Dec 7 2:00 PM–3:00 PM | -
 
-=== A list of dates joined by "," or "and" is not split: every date keeps the title and place
+=== Weekdays joined by "and" are a set: one weekly event that keeps the title and place (was 3 one-offs before milestone 6)
 now: Tue Dec 1 2026 9:00 AM
 text:
 Office hours Mon, Wed and Fri 3pm in MS 6229
 expect:
-events: 3
-event 1: Office hours | * | MS 6229
-event 2: Office hours | * | MS 6229
-event 3: Office hours | * | MS 6229
+events: 1
+best: Office hours | Wed Dec 2 3:00 PM–4:00 PM | MS 6229 | weekly Mon Wed Fri until Mon Feb 8 2027 (guess) · start (guess)
 
 === A comma list of dates with a place at the end
 now: Tue Dec 1 2026 9:00 AM
@@ -664,3 +662,219 @@ event 1: Midterm 1 | Fri Oct 23 11:00 AM–11:50 AM | Pine Hall 120
 event 2: Midterm 2 | Fri Nov 20 11:00 AM–11:50 AM | Pine Hall 120
 event 3: Project | deadline Fri Dec 4 ending 11:59 PM | -
 event 4: Final exam | Mon Dec 7 11:30 AM–2:30 PM | Pine Hall 120
+
+# ── Milestone 6 step 2: class schedules captured as repeating events (owner 2026-12-03) ──
+# An event line may add a 4th column: its repeat, in the phrase table's notation ("-" = must not repeat),
+# plus " · start (guess)" when nothing on screen gave the first day. "unticked: 2, 3" = those rows start unticked
+# for a reason other than being past ("No time"). "repeating: N" = how many events repeat. All courses, rooms and names below are made up.
+
+=== Schedule: syllabus header block (course code + each line's label; single-day lines repeat weekly)
+now: Thu Dec 3 2026 10:00 AM
+text:
+[28] CS 101 · Fall 2026
+Lecture: TR 2:00–3:15 PM, Royce 190
+Discussion 1A: F 10:00–10:50 AM, MS 5137
+Office hours: Mon 3–4 PM, Boelter 4532
+expect:
+events: 3
+best: CS 101 Lecture | Thu Dec 3 2:00 PM–3:15 PM | Royce 190 | weekly Tue Thu until Tue Feb 9 2027 (guess) · start (guess)
+event 2: CS 101 Discussion 1A | Fri Dec 4 10:00 AM–10:50 AM | MS 5137 | weekly Fri until Fri Feb 5 2027 (guess) · start (guess)
+event 3: CS 101 Office hours | Mon Dec 7 3:00 PM–4:00 PM | Boelter 4532 | weekly Mon until Mon Feb 8 2027 (guess) · start (guess)
+
+=== Schedule: table with Type | Days | Time | Location (MW, R, F)
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] PHYS 2B Meeting Times
+Type | Days | Time | Location
+Lecture | MW | 11:00 AM–12:15 PM | Knudsen 1220
+Lab | R | 2:00–4:50 PM | Knudsen 4134
+Discussion | F | 9:00–9:50 AM | PAB 2434
+expect:
+events: 3
+best: PHYS 2B Lecture | Mon Dec 7 11:00 AM–12:15 PM | Knudsen 1220 | weekly Mon Wed until Wed Feb 10 2027 (guess) · start (guess)
+event 2: PHYS 2B Lab | Thu Dec 3 2:00 PM–4:50 PM | Knudsen 4134 | weekly Thu until Thu Feb 4 2027 (guess) · start (guess)
+event 3: PHYS 2B Discussion | Fri Dec 4 9:00 AM–9:50 AM | PAB 2434 | weekly Fri until Fri Feb 5 2027 (guess) · start (guess)
+
+=== Schedule: study list, several courses at once (code + section as the title)
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] Study List · Winter 2027
+Course | Section | Days | Time | Location
+CS 31 | LEC 1 | MW | 2:00pm-3:50pm | Boelter 3400
+CS 31 | DIS 1A | F | 10:00am-11:50am | Royce 156
+MATH 32A | LEC 2 | TR | 9:30am-10:45am | MS 4000A
+expect:
+events: 3
+best: CS 31 LEC 1 | Mon Dec 7 2:00 PM–3:50 PM | Boelter 3400 | weekly Mon Wed until Wed Feb 10 2027 (guess) · start (guess)
+event 2: CS 31 DIS 1A | Fri Dec 4 10:00 AM–11:50 AM | Royce 156 | weekly Fri until Fri Feb 5 2027 (guess) · start (guess)
+event 3: MATH 32A LEC 2 | Tue Dec 8 9:30 AM–10:45 AM | MS 4000A | weekly Tue Thu until Thu Feb 11 2027 (guess) · start (guess)
+
+=== Schedule: prose ("Lectures meet Tuesdays and Thursdays from 2 to 3:15 …")
+now: Thu Dec 3 2026 10:00 AM
+text:
+Lectures meet Tuesdays and Thursdays from 2 to 3:15 in Royce 190.
+expect:
+events: 1
+best: Lecture | Thu Dec 3 2:00 PM–3:15 PM | Royce 190 | weekly Tue Thu until Tue Feb 9 2027 (guess) · start (guess)
+
+=== Schedule: a different time on each day is two weekly events
+now: Thu Dec 3 2026 10:00 AM
+text:
+Office hours: Monday 3–3:50pm, Friday 2–3pm
+expect:
+events: 2
+best: Office hours | Mon Dec 7 3:00 PM–3:50 PM | - | weekly Mon until Mon Feb 8 2027 (guess) · start (guess)
+event 2: Office hours | Fri Dec 4 2:00 PM–3:00 PM | - | weekly Fri until Fri Feb 5 2027 (guess) · start (guess)
+
+=== Schedule: days without a time repeat but start unticked, "No time" as a guess
+now: Thu Dec 3 2026 10:00 AM
+text:
+Lectures meet Mon/Wed/Fri
+expect:
+events: 1
+best: Lecture | all-day Fri Dec 4 (guess) | - | weekly Mon Wed Fri until Wed Feb 10 2027 (guess) · start (guess)
+unticked: 1
+
+=== Schedule: "Classes begin … · Last day of instruction …" gives the start and end (not guesses)
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] ECON 11 · Winter 2027
+Classes begin Jan 5 · Last day of instruction Mar 13
+Lecture: MWF 10:00–10:50 AM, Bunche 2209A
+Discussion 2B: W 4:00–4:50 PM, Bunche 3170
+expect:
+events: 2
+best: ECON 11 Lecture | Wed Jan 6 2027 10:00 AM–10:50 AM | Bunche 2209A | weekly Mon Wed Fri until Fri Mar 12 2027
+event 2: ECON 11 Discussion 2B | Wed Jan 6 2027 4:00 PM–4:50 PM | Bunche 3170 | weekly Wed until Wed Mar 10 2027
+
+=== Schedule: meeting times and exam dates in one capture (repeating rows + one-off exam rows)
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] STATS 10 · Winter 2027
+Lecture: TR 11:00 AM–12:15 PM, Franz 1178
+
+Midterm: Thu Feb 4, 11:00 AM–12:15 PM, Franz 1178
+Final exam: Mon Mar 15, 8:00–11:00 AM, Royce 190
+expect:
+events: 3
+best: STATS 10 Lecture | Thu Dec 3 11:00 AM–12:15 PM | Franz 1178 | weekly Tue Thu until Tue Feb 9 2027 (guess) · start (guess)
+event 2: Midterm | Thu Feb 4 2027 11:00 AM–12:15 PM | Franz 1178 | -
+# (A room after a comma with no "in" and an unknown building name isn't read as a place on exam lines yet.)
+event 3: Final exam | Mon Mar 15 2027 8:00 AM–11:00 AM | * | -
+
+=== Schedule: club flyer, "every Wednesday … starting Jan 7" (Jan 7 2027 is a Thursday: first meeting Wed Jan 13)
+now: Thu Dec 3 2026 10:00 AM
+text:
+[32] CHESS CLUB
+Meets every Wednesday 6–7 PM, Ackerman 2408, starting Jan 7
+expect:
+events: 1
+best: Chess Club | Wed Jan 13 2027 6:00 PM–7:00 PM | Ackerman 2408 | weekly Wed until Wed Mar 17 2027 (guess)
+
+=== Schedule: one-time labels on a single day stay one-off (midterm, review session)
+now: Thu Dec 3 2026 10:00 AM
+text:
+Midterm: Monday 3pm
+Review session: Friday 5pm
+expect:
+events: 2
+best: Midterm | Mon Dec 7 3:00 PM* | - | -
+event 2: Review session | Fri Dec 4 5:00 PM* | - | -
+repeating: 0
+
+=== Schedule: "Tue or Thu" is never a repeating event
+now: Thu Dec 3 2026 10:00 AM
+text:
+Office hours Tue or Thu by appointment
+expect:
+repeating: 0
+
+# ── Review 2026-12-03 of step 2: everyday captures must not change ──
+=== Review: "lecture starts Monday Jan 11 …" in an email with no schedule stays an event
+now: Thu Dec 3 2026 10:00 AM
+text:
+Hi all, lecture starts Monday Jan 11 at 2pm in Royce 190. See you there!
+expect:
+events: 1
+best: * | Mon Jan 11 2027 2:00 PM–3:00 PM | Royce 190 | -
+
+=== Review: "the quarter ends Dec 11" with no schedule is still a date
+now: Thu Dec 3 2026 10:00 AM
+text:
+Reminder: the quarter ends Dec 11, so submit everything by then.
+expect:
+events: 1
+best: * | all-day Fri Dec 11 | * | -
+
+=== Review: an academic calendar with no meeting times keeps every date
+now: Thu Dec 3 2026 10:00 AM
+text:
+Classes begin Jan 5
+Last day of instruction Mar 12
+Finals week Mar 15
+expect:
+events: 3
+repeating: 0
+
+=== Review: a finished term's schedule is past (unticked), not added again
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] CS 101 · Spring 2026
+Classes begin Mar 30, 2026 · Last day of instruction Jun 5, 2026
+Lecture: TR 2:00–3:15 PM, Royce 190
+expect:
+events: 1
+past: 1
+best: CS 101 Lecture | Tue Mar 31 2:00 PM–3:15 PM | Royce 190 | weekly Tue Thu until Thu Jun 4
+
+=== Review: a term already under way starts from today, not from its first week
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] CS 101 · Fall 2026
+Classes begin Sep 24, 2026 · Last day of instruction Dec 11, 2026
+Lecture: TR 2:00–3:15 PM, Royce 190
+expect:
+events: 1
+past: 0
+best: CS 101 Lecture | Thu Dec 3 2:00 PM–3:15 PM | Royce 190 | weekly Tue Thu until Thu Dec 10
+
+=== Review: "Tue or Thu 3pm" never repeats, even with a time
+now: Thu Dec 3 2026 10:00 AM
+text:
+Office hours: Tue or Thu 3pm
+expect:
+repeating: 0
+
+=== Review: a chat speaker's name isn't a schedule label
+now: Thu Dec 3 2026 10:00 AM
+text:
+Alex: dinner Saturday at 7?
+Reminder: standup moved to Friday 10am
+expect:
+repeating: 0
+
+=== Review: a table of due dates with weekdays stays one-off
+now: Thu Dec 3 2026 10:00 AM
+text:
+Assignment | Due
+PS 3 | Fri 11:59 PM
+Essay draft | Mon 9:00 AM
+expect:
+repeating: 0
+
+=== Review: a table of events with weekdays stays one-off
+now: Thu Dec 3 2026 10:00 AM
+text:
+Event | When
+Career fair | Wed 10am
+Mixer | Fri 6pm
+expect:
+repeating: 0
+
+=== Review: a labelled everyday plan ("Dinner: Friday 7pm") stays one-off; only class-like labels repeat on one day
+now: Thu Dec 3 2026 10:00 AM
+text:
+Dinner: Friday 7pm
+expect:
+events: 1
+repeating: 0

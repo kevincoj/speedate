@@ -241,7 +241,7 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     var shownHint: String { hint.stringValue }
     var shownQuery: String { query.stringValue }
     /// Self-check: the Repeats line as shown, nil when its row is hidden.
-    var shownRepeats: String? { grid.row(at: 2).isHidden ? nil : repeatsLabel.stringValue }
+    var shownRepeats: String? { grid.row(at: 2).isHidden ? nil : repeatsLabel.attributedStringValue.string }
     func close() { hide() }
     /// Self-check: as if you typed this in the Title field.
     func typeInTitle(_ text: String) {
@@ -336,14 +336,27 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
             if !row.isHidden { row.isHidden = true; fitKeepingTop() }
             return
         }
-        repeatsLabel.stringValue = Self.repeatsText(r, now: clock())
-        show(repeatsLabel.stringValue, confidence: r.endConfidence == .guess ? .guess : .confident, in: repeatsLabel)
+        repeatsLabel.attributedStringValue = Self.repeatsLine(r, first: draft.start, now: clock())
         if row.isHidden { row.isHidden = false; fitKeepingTop() }
     }
 
-    /// "Mon, Wed, Fri · until Wed Feb 10", "every Friday · no end date".
-    static func repeatsText(_ r: Repeat, now: Date) -> String {
-        "\(r.daysText()) · \(r.endText(now: now))"
+    /// "Mon, Wed, Fri · until Wed Feb 10", "every Friday · no end date";
+    /// captured: "Tue, Thu · from Thu Dec 3 (guess) · until Tue Feb 9 (guess)".
+    static func repeatsText(_ r: Repeat, first: Date? = nil, now: Date) -> String {
+        r.pieces(first: first, now: now).map(\.text).joined(separator: " · ")
+    }
+    /// The same, with guessed parts in italics.
+    static func repeatsLine(_ r: Repeat, first: Date?, now: Date, size: CGFloat = NSFont.systemFontSize + 1) -> NSAttributedString {
+        let out = NSMutableAttributedString()
+        let italic = NSFontManager.shared.convert(.systemFont(ofSize: size), toHaveTrait: .italicFontMask)
+        // Typed (quick-add): the whole line is italic when the end is a guess, as before; captured: each guessed part.
+        let typedGuess = r.startConfidence == nil && r.until != nil && r.endConfidence == .guess
+        for (i, var piece) in r.pieces(first: first, now: now).enumerated() {
+            if typedGuess { piece.isGuess = true }
+            if i > 0 { out.append(NSAttributedString(string: " · ", attributes: [.font: NSFont.systemFont(ofSize: size), .foregroundColor: NSColor.labelColor])) }
+            out.append(NSAttributedString(string: piece.text, attributes: [.font: piece.isGuess ? italic : .systemFont(ofSize: size), .foregroundColor: NSColor.labelColor]))
+        }
+        return out
     }
 
     /// Confident = normal text, guess = italic (and selected when you Tab to it), unknown = empty with a placeholder.
