@@ -445,6 +445,10 @@ enum SelfCheck {
             check(checklist.isShown && checklist.rows.count == 2 && checklist.rows.allSatisfy { $0.ticked && $0.draft.repeats != nil }
                   && checklist.shownRows[0].contains("CS 101 Lecture") && checklist.shownRows[0].contains("Repeats: Tue, Thu · from Tue Dec 1 (guess) · until "),
                   "Schedule: captured class lines are ticked repeating rows titled “CS 101 Lecture”, with “Repeats: Tue, Thu · from … (guess) · until …”")
+            let columns = checklist.whenColumnX
+            print("      Schedule: date column at \(columns.map { Int($0) }) pt")
+            check(columns.count == 2 && columns.allSatisfy { abs($0 - columns[0]) < 1 && $0 < 80 },
+                  "Schedule: a long Repeats line doesn't push the date column aside (same place on every row, next to the tick box)")
             checklist.press(.character("s"))
             checklist.typeInBox("tarting jan 5")
             let moved = checklist.rows[0].draft
@@ -511,6 +515,27 @@ enum SelfCheck {
         quickAdd.typeInTopBox("dinner tmr 7pm")
         settle()
         check(quickAdd.shownRepeats == nil, "Repeating: a one-off event has no Repeats line")
+        // A captured schedule with no time: the time is left to type, and Enter waits for it.
+        var submittedNoTime = 0
+        let noTimeAdd = QuickAddController(parser: QuickAddParser(), calendarName: "Self-check") { _, _ in submittedNoTime += 1 }
+        noTimeAdd.clock = { now }
+        let noTime = CaptureExtractor().extract([OCRLine(text: "Lectures meet Mon/Wed/Fri", x: 20, y: 20, width: 300, height: 16)], now: now)
+        if let d = noTime.best?.draft {
+            noTimeAdd.showCaptured(d, summary: "Lectures meet Mon/Wed/Fri", info: "", near: NSPoint(x: 400, y: 600))
+            settle()
+            print("      no-time capture: when “\(noTimeAdd.shownWhen)” · \(noTimeAdd.shownMessage) · repeats \(noTimeAdd.shownRepeats ?? "-")")
+            noTimeAdd.pressKey(36, "\r")
+            settle()
+            check(noTimeAdd.isShown && submittedNoTime == 0 && noTimeAdd.shownMessage == QuickAddController.noTimeMessage
+                  && noTimeAdd.shownWhen.hasSuffix(", ") && noTimeAdd.focusedField == "When",
+                  "Repeating: a captured schedule with no time shows “No time: type one”, the cursor in When, and Enter waits")
+            noTimeAdd.typeInWhen(noTimeAdd.shownWhen + "10am")
+            noTimeAdd.pressKey(36, "\r")
+            settle()
+            check(submittedNoTime == 1 && !noTimeAdd.isShown, "Repeating: once a time is typed, Enter adds it")
+        } else {
+            check(false, "Repeating: the no-time stand-in found no event")
+        }
         quickAdd.typeInTopBox("/")
         settle()
         print("      /: \(quickAdd.shownCommandLines)")

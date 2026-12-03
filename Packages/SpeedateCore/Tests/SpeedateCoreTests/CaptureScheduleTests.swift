@@ -100,6 +100,24 @@ final class CaptureScheduleTests: XCTestCase {
         XCTAssertEqual(day(one.start), "Sat Dec 5 2026 4:00 PM")
     }
 
+    /// Review 2026-12-03: a wrapped table cell joins its row; a chat message tucked under a name doesn't.
+    func testWrappedCellsJoinButChatLinesDont() {
+        let wrapped = CaptureExtractor.rows(from: [
+            OCRLine(text: "Dis 2A", x: 150, y: 100, width: 60, height: 17),
+            OCRLine(text: "12pm-12:50pm", x: 590, y: 100, width: 120, height: 17),
+            OCRLine(text: "Science Learning", x: 800, y: 84, width: 190, height: 21),
+            OCRLine(text: "Center 1020", x: 800, y: 106, width: 110, height: 20),
+        ])
+        XCTAssertEqual(wrapped.count, 1)
+        XCTAssertTrue(wrapped[0].text.contains("Science Learning Center 1020"), wrapped[0].text)
+        let chat = CaptureExtractor.rows(from: [
+            OCRLine(text: "Sam", x: 20, y: 100, width: 40, height: 18),
+            OCRLine(text: "9:41 PM", x: 300, y: 100, width: 60, height: 18),
+            OCRLine(text: "lunch tomorrow at noon?", x: 20, y: 115, width: 200, height: 18),
+        ])
+        XCTAssertEqual(chat.count, 2)
+    }
+
     func testNoTimeStartsUnticked() {
         let events = captured(["Lectures meet Mon/Wed/Fri", "", "Midterm: Thu Feb 4, 11:00 AM–12:15 PM"])
         XCTAssertEqual(events.count, 2)
