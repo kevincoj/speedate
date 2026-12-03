@@ -37,6 +37,12 @@ Both hotkeys can be changed in Settings.
 
 ## How it works
 
+![Syllabus to calendar in four steps: press ⇧⌘E and drag over the dates, check the list, press Enter, and the events are in Google Calendar](docs/steps-syllabus.png)
+
+![Quick-add in four steps: press ⇧⌘D in any app, type “dinner with sam tmr 7”, press Enter, and it's in Google Calendar on Wed Oct 7](docs/steps-quickadd.png)
+
+*Frames from the demo recording above.*
+
 - **Text recognition on your Mac:** Apple's Vision framework (the engine behind Live Text) reads the captured image. The image is held in memory only for the read and its temporary file is deleted at once.
 - **Its own date parser, no AI:** a rule-based parser (`Packages/SpeedateCore`) groups the text into lines and blocks, finds dates, times and ranges, works out the "written at" time of chats and emails, picks a title (largest line, field labels like "Due Date:", event words, list patterns) and a place. Every rule is pinned by a phrase table (`tests/parser-cases.txt`) and a capture table (`tests/capture-cases.txt`) that's drawn as stand-in screenshots and read back through the real text recognizer.
 - **Calendars:** Google Calendar (signing in through your browser, with the narrowest scopes that can add events and list calendars) or Apple Calendar (EventKit, any account set up on the Mac). Events go to a small outbox file before sending, so a failed save is never lost and retries can't make duplicates.
