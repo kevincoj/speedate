@@ -550,7 +550,7 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         panel.contentView = background
 
         query.font = .systemFont(ofSize: 22)
-        query.placeholderString = "math 33a office hours thurs 3-4pm ms 6229"
+        query.placeholderString = "Type an event, or / for commands"
         query.isBordered = false
         query.drawsBackground = false
         query.focusRingType = .none
