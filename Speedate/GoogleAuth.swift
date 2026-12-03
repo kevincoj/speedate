@@ -51,13 +51,20 @@ final class GoogleAuth {
         "https://www.googleapis.com/auth/calendar.events.owned",
     ]
 
+    nonisolated static let keychainService = "dev.speedate.google-oauth"
+    /// The README demo's own throwaway account (scripts/demo-sign-in.sh); never used in normal use.
+    nonisolated static let demoKeychainService = "dev.speedate.google-oauth.demo"
+
     let config: GoogleOAuthConfig?
-    private let keychain = KeychainItem(service: "dev.speedate.google-oauth", account: "refresh-token")
+    private let keychain: KeychainItem
     private var accessToken: (value: String, expires: Date)?
     private var pendingReceiver: LoopbackReceiver?
+    /// Where Google's sign-in page opens (the default browser; the demo uses its own Chrome window).
+    var openSignInPage: (URL) -> Void = { NSWorkspace.shared.open($0) }
 
-    init(config: GoogleOAuthConfig? = GoogleOAuthConfig.load()) {
+    init(config: GoogleOAuthConfig? = GoogleOAuthConfig.load(), keychainService: String = GoogleAuth.keychainService) {
         self.config = config
+        keychain = KeychainItem(service: keychainService, account: "refresh-token")
     }
 
     var isConfigured: Bool { config != nil }
@@ -89,7 +96,7 @@ final class GoogleAuth {
             .init(name: "access_type", value: "offline"),
             .init(name: "prompt", value: "consent"),
         ]
-        NSWorkspace.shared.open(auth.url!)
+        openSignInPage(auth.url!)
 
         let code = try await receiver.waitForCode(expectedState: state, timeout: 300)
         let tokens = try await tokenRequest([
@@ -113,6 +120,13 @@ final class GoogleAuth {
             req.httpBody = "token=\(refresh)".data(using: .utf8)
             _ = try? await URLSession.shared.data(for: req)  // best effort; the local copy is deleted either way
         }
+        keychain.delete()
+        accessToken = nil
+    }
+
+    /// Forgets the sign-in on this Mac only, without revoking it at Google. Revoking ends every sign-in of that account
+    /// with this app, so the demo uses this when it refuses an account that may be the one Speedate normally uses.
+    func forgetLocally() {
         keychain.delete()
         accessToken = nil
     }

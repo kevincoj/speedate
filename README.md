@@ -4,9 +4,9 @@ A Mac menu bar app that turns a date you see on screen into a calendar event in 
 
 Press a hotkey, drag a box around anything with a date in it (an email, a course page, a flyer, a group chat), check what Speedate found, press Enter. It's in your calendar. A second hotkey opens a quick-add box for typing an event in plain words.
 
-![Speedate demo: a syllabus table captured into four calendar events, then a quick-add typed in plain words](docs/demo.gif)
+![Speedate demo: a syllabus table captured into four calendar events that then show in Google Calendar, and a quick-add typed in plain words landing on Wed Oct 7](docs/demo.gif)
 
-*The real app with scripted input, recorded by `scripts/record-demo.sh`.*
+*The real app with scripted input, recorded by `scripts/record-demo.sh`; the events are really saved to a throwaway Google account and shown in its Google Calendar.*
 
 ## What it does
 
@@ -70,7 +70,7 @@ You need macOS 14 or later and Xcode 27 (what it is developed and tested with; o
    ```
    Speedate lives in the menu bar (no Dock icon). The first capture asks for Screen Recording permission, and the first Apple Calendar save asks for Calendar access.
 
-**Checks:** `scripts/check.sh` runs the unit tests, the phrase table, the capture table (stand-in screenshots read with real text recognition) and the app's self-check. **Demo:** `scripts/record-demo.sh` re-records the GIF above with the real app (it makes and then removes a throwaway "Speedate Demo" calendar). **Apple Calendar check:** `scripts/apple-check.sh` runs /move, /delete and Undo against real Apple Calendar events in a throwaway "Speedate Check" calendar (iCloud, or On My Mac if there's no iCloud) and removes it afterwards.
+**Checks:** `scripts/check.sh` runs the unit tests, the phrase table, the capture table (stand-in screenshots read with real text recognition) and the app's self-check. **Demo:** `scripts/record-demo.sh` re-records the GIF above with the real app. It saves to a throwaway Google account (signed in once with `scripts/demo-sign-in.sh`, kept apart from your normal sign-in), shows the events in that account's Google Calendar in a demo-only Chrome window, and deletes them afterwards. **Apple Calendar check:** `scripts/apple-check.sh` runs /move, /delete and Undo against real Apple Calendar events in a throwaway "Speedate Check" calendar (iCloud, or On My Mac if there's no iCloud) and removes it afterwards.
 
 ## Known limits
 

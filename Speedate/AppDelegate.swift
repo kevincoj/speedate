@@ -44,6 +44,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             AppleCheck.run()
             return
         }
+        if DemoSignIn.isRequested {  // scripts/demo-sign-in.sh; never in normal use
+            DemoSignIn.run()
+            return
+        }
         if Demo.isRequested {  // records the README demo (scripts/record-demo.sh); never in normal use
             Demo.run()
             return
