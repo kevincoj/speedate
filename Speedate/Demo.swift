@@ -201,7 +201,7 @@ final class Demo {
 
         if let old = try? String(contentsOf: eventsFile, encoding: .utf8) {
             let ids = old.split(separator: "\n").map(String.init)
-            for id in ids {  // runs before 2026-12-03 saved to the main calendar
+            for id in ids {  // runs before 2026-12-02 (evening) saved to the main calendar
                 try await demoGoogle.delete(eventID: id, calendarID: speedate.id)
                 try await demoGoogle.delete(eventID: id, calendarID: primary.id)
             }
@@ -217,6 +217,15 @@ final class Demo {
 
     static let calendarName = "Speedate"
 
+    /// The window must show the demo account, never your normal one (its page names the signed-in account).
+    private func requireDemoAccountOnly(_ window: DemoChrome) async throws {
+        let html = ((try? await window.html()) ?? "").lowercased()
+        let normal = UserDefaults.standard.string(forKey: "googleEmail")?.lowercased() ?? ""
+        guard !demoEmail.isEmpty, html.contains(demoEmail.lowercased()), normal.isEmpty || !html.contains(normal) else {
+            throw Stop("The demo Chrome window isn't signed in to the demo account only, so nothing was changed or recorded. Run scripts/demo-sign-in.sh --reset, then sign in with the demo account.")
+        }
+    }
+
     private func createCalendarInDemoChrome() async throws -> CalendarInfo {
         let window = DemoChrome(dataFolder: DemoSignIn.chromeFolder(out))
         let result: String
@@ -226,6 +235,7 @@ final class Demo {
                 throw Stop("Google Calendar's “Create new calendar” page didn't open in the demo Chrome window.")
             }
             _ = await window.dismissPrompts()
+            try await requireDemoAccountOnly(window)  // before anything is created
             result = try await window.createCalendar(named: Self.calendarName)
         } catch {
             await window.quit()
@@ -280,12 +290,7 @@ final class Demo {
         guard loaded, address.hasPrefix("https://calendar.google.com/") else {
             throw Stop("The demo Chrome window didn't show Google Calendar (it's at \(address.isEmpty ? "nothing" : String(address.prefix(60)))). Run scripts/demo-sign-in.sh to sign it in, then record again.")
         }
-        // The window must show the demo account, never your normal one (its page names the signed-in account).
-        let html = ((try? await chrome.html()) ?? "").lowercased()
-        let normal = UserDefaults.standard.string(forKey: "googleEmail")?.lowercased() ?? ""
-        guard html.contains(demoEmail.lowercased()), normal.isEmpty || !html.contains(normal) else {
-            throw Stop("The demo Chrome window isn't signed in to the demo account only, so nothing was recorded. Run scripts/demo-sign-in.sh --reset, then sign in with the demo account.")
-        }
+        try await requireDemoAccountOnly(chrome)
         note("Calendar window: signed in to the demo account only")
         note("Calendar window: " + ((try? await chrome.makeRoom()) ?? "couldn't make room") + " · page zoom \(Int(await chrome.pageZoom()))%")
         try? await Task.sleep(nanoseconds: 3_000_000_000)  // Google's own prompts appear a moment after loading
