@@ -26,13 +26,12 @@ Both hotkeys can be changed in Settings.
 | Key | What it does |
 |---|---|
 | ⇧⌘E | Capture part of the screen |
-| ⇧⌘D | Quick-add |
+| ⇧⌘D | Quick Add: type an event, or / for commands (/move, /delete) |
 | Enter | Add (in the checklist: the ticked rows) |
 | ⌘Enter | Checklist: add all |
 | Space · ↑ ↓ · Tab | Checklist: tick, move between rows |
 | ⌘A | Checklist: tick all / untick all |
 | ⌘E | Checklist: open a row in the full popup |
-| / | Quick-add: commands (/move, /delete) |
 | Esc | Cancel |
 | ⌘Z · ⌘R · ⌘E | While a bubble shows: Undo (on "Added ✓") · Retry · Edit |
 
