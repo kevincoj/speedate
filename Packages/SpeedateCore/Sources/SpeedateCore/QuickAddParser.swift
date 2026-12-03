@@ -18,12 +18,15 @@ public final class QuickAddParser: @unchecked Sendable {  // only constants afte
         guard !typed.isEmpty else { return draft }
         let input = Shorthand.expand(typed)
 
-        let hits = finder.find(in: input, now: now, calendar: calendar)
+        // A repeat phrase ("mwf", "every friday", "until dec 11") is read first and hidden from the date reading.
+        let repeatMatch = RepeatFinder.find(in: input)
+        let dateText = repeatMatch.map { input.blanking($0.ranges) } ?? input
+        let hits = finder.find(in: dateText, now: now, calendar: calendar)
         let isDeadline = Patterns.deadline.matches(in: input)
         draft.apply(hits.first.map { Self.when(from: $0, isDeadline: isDeadline, calendar: calendar) })
 
-        // Whatever isn't the date, the deadline words or the place is the title.
-        var rest = input.blanking((hits.first?.ranges ?? []) + Patterns.deadline.allMatches(in: input).map(\.range))
+        // Whatever isn't the date, the repeat words, the deadline words or the place is the title.
+        var rest = input.blanking((hits.first?.ranges ?? []) + (repeatMatch?.ranges ?? []) + Patterns.deadline.allMatches(in: input).map(\.range))
         let dateEnd = hits.first?.ranges.map(NSMaxRange).max()
         if let place = LocationFinder.find(in: rest, afterDate: dateEnd) {
             let without = rest.blanking([place.range])
@@ -40,6 +43,12 @@ public final class QuickAddParser: @unchecked Sendable {  // only constants afte
             draft.titleConfidence = .unknown
         } else {
             draft.titleConfidence = isDeadline ? .confident : .guess
+        }
+
+        if let repeatMatch {
+            let tied = repeating(repeatMatch, in: input, hit: hits.first, title: draft.title, now: now, calendar: calendar)
+            draft.apply(Self.when(from: tied.hit, isDeadline: isDeadline, calendar: calendar))
+            draft.repeats = tied.repeats
         }
 
         draft.notes = Self.notes(for: typed, now: now)  // exactly as typed

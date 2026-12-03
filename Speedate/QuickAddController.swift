@@ -21,6 +21,8 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     private let whenField = NSTextField()
     private let locationField = NSTextField()
     private let calendarLabel = NSTextField(labelWithString: "")
+    /// "Mon, Wed, Fri · until Wed Feb 10": shown only for a repeating event; italic when the end is a guess.
+    private let repeatsLabel = NSTextField(labelWithString: "")
     private let hint = NSTextField(labelWithString: QuickAddController.normalHint)
     private let message = NSTextField(labelWithString: "")
     /// For captures: "Read as of Sat Nov 28, 9:41 PM · 2 more dates found".
@@ -238,6 +240,8 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     var shownCommandMessage: String { commandMessage.isHidden ? "" : commandMessage.stringValue }
     var shownHint: String { hint.stringValue }
     var shownQuery: String { query.stringValue }
+    /// Self-check: the Repeats line as shown, nil when its row is hidden.
+    var shownRepeats: String? { grid.row(at: 2).isHidden ? nil : repeatsLabel.stringValue }
     func close() { hide() }
     /// Self-check: as if you typed this in the Title field.
     func typeInTitle(_ text: String) {
@@ -308,6 +312,7 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
             draft.location = parsed.location
             draft.locationConfidence = parsed.locationConfidence
         }
+        draft.repeats = parsed.repeats
         if !keepNotes { draft.notes = parsed.notes }
         render(force: false)
     }
@@ -322,6 +327,23 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         if force || !edited.contains(.location) {
             show(draft.location, confidence: draft.locationConfidence, in: locationField)
         }
+        showRepeats()
+    }
+
+    private func showRepeats() {
+        let row = grid.row(at: 2)
+        guard let r = draft.repeats else {
+            if !row.isHidden { row.isHidden = true; fitKeepingTop() }
+            return
+        }
+        repeatsLabel.stringValue = Self.repeatsText(r, now: clock())
+        show(repeatsLabel.stringValue, confidence: r.endConfidence == .guess ? .guess : .confident, in: repeatsLabel)
+        if row.isHidden { row.isHidden = false; fitKeepingTop() }
+    }
+
+    /// "Mon, Wed, Fri · until Wed Feb 10", "every Friday · no end date".
+    static func repeatsText(_ r: Repeat, now: Date) -> String {
+        "\(r.daysText()) · \(r.endText(now: now))"
     }
 
     /// Confident = normal text, guess = italic (and selected when you Tab to it), unknown = empty with a placeholder.
@@ -573,6 +595,7 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         }
         calendarLabel.textColor = .secondaryLabelColor
         calendarLabel.font = .systemFont(ofSize: NSFont.systemFontSize + 1)
+        repeatsLabel.font = .systemFont(ofSize: NSFont.systemFontSize + 1)
 
         func label(_ s: String) -> NSTextField {
             let l = NSTextField(labelWithString: s)
@@ -583,9 +606,11 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         grid = NSGridView(views: [
             [label("Title"), titleField],
             [label("When"), whenField],
+            [label("Repeats"), repeatsLabel],
             [label("Location"), locationField],
             [label("Calendar"), calendarLabel],
         ])
+        grid.row(at: 2).isHidden = true  // the Repeats row, only for repeating events
         grid.rowSpacing = 8
         grid.columnSpacing = 12
         grid.column(at: 0).width = 64

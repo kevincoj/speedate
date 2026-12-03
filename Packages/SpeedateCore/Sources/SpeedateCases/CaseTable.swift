@@ -32,6 +32,8 @@ public enum CaseTable {
         public var title: String?
         public var when: String?
         public var location: String?
+        /// Repeating, e.g. "weekly Mon Wed Fri until Wed Feb 10 2027 (guess)"; "-" = must not repeat.
+        public var repeats: String?
         /// A row-specific "now", written "[now Tue Dec 1 2026 12:45 AM] phrase".
         public var now: Date?
         /// "[move Title · Tue Dec 1 7:00 PM–8:00 PM] tmr at 9": the event being moved; the phrase is what's typed after "to".
@@ -45,15 +47,20 @@ public enum CaseTable {
         public var gotTitle: String
         public var gotWhen: String
         public var gotLocation: String
+        public var gotRepeats: String = "-"
         public var mismatches: [String]
         public var passed: Bool { mismatches.isEmpty }
 
-        public var got: String { "\(gotTitle.isEmpty ? "—" : gotTitle) · \(gotWhen) · \(gotLocation.isEmpty ? "—" : gotLocation)" }
+        public var got: String {
+            "\(gotTitle.isEmpty ? "—" : gotTitle) · \(gotWhen) · \(gotLocation.isEmpty ? "—" : gotLocation)"
+                + (testCase.repeats == nil && gotRepeats == "-" ? "" : " · repeats: \(gotRepeats)")
+        }
         public var expected: String {
             let t = testCase.title.map { $0 == "*" ? "(any title)" : ($0 == "-" ? "—" : $0) } ?? "(any title)"
             let w = testCase.when.map { $0 == "*" ? "(any date)" : $0 } ?? "(any date)"
             let l = testCase.location.map { $0 == "*" ? "(any place)" : ($0 == "-" ? "—" : $0) } ?? "(any place)"
-            return "\(t) · \(w) · \(l)"
+            let r = testCase.repeats.map { " · repeats: " + ($0 == "*" ? "(any)" : $0) } ?? ""
+            return "\(t) · \(w) · \(l)\(r)"
         }
     }
 
@@ -97,6 +104,7 @@ public enum CaseTable {
                               title: parts.count > 1 ? parts[1] : nil,
                               when: parts.count > 2 ? parts[2] : nil,
                               location: parts.count > 3 ? parts[3] : nil,
+                              repeats: parts.count > 4 ? parts[4] : nil,
                               now: rowNow, moving: moving, label: label))
         }
         return cases
@@ -146,9 +154,11 @@ public enum CaseTable {
                 if place == "-" ? !d.location.isEmpty : d.location != place { mismatches.append("location") }
                 else if wantGuess && d.locationConfidence != .guess { mismatches.append("location should be a guess") }
             }
+            let gotRepeats = describeRepeat(d)
+            if let r = c.repeats, r != "*", r != gotRepeats { mismatches.append("repeats") }
             if c.moving == nil, d.canSave != (d.start != nil) { mismatches.append("save") }
             let place = d.locationConfidence == .guess && !d.location.isEmpty ? d.location + " (guess)" : d.location
-            return Result(testCase: c, gotTitle: d.title, gotWhen: when, gotLocation: place, mismatches: c.strict ? mismatches : [])
+            return Result(testCase: c, gotTitle: d.title, gotWhen: when, gotLocation: place, gotRepeats: gotRepeats, mismatches: c.strict ? mismatches : [])
         }
     }
 
@@ -181,6 +191,28 @@ public enum CaseTable {
             s = "\(day(start)) \(time(start))–\(day(end)) \(time(end))"
         }
         if d.dateConfidence == .guess { s += " (guess)" }
+        return s
+    }
+
+    /// The draft's repeating in the table's notation: "weekly Mon Wed Fri until Wed Feb 10 2027 (guess)", "every day no end", "-".
+    public static func describeRepeat(_ d: EventDraft) -> String {
+        guard let r = d.repeats else { return "-" }
+        let names = ["", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+        var s: String
+        if r.isDaily {
+            s = r.interval == 1 ? "every day" : "every \(r.interval) days"
+        } else {
+            s = (r.interval == 1 ? "weekly " : "every \(r.interval) weeks ") + r.weekdays.map { names[$0] }.joined(separator: " ")
+        }
+        if let until = r.until {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.timeZone = timeZone
+            f.dateFormat = calendar.component(.year, from: until) == calendar.component(.year, from: now) ? "EEE MMM d" : "EEE MMM d yyyy"
+            s += " until " + f.string(from: until) + (r.endConfidence == .guess ? " (guess)" : "")
+        } else {
+            s += " no end"
+        }
         return s
     }
 

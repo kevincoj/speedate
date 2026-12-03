@@ -40,6 +40,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             return
         }
+        if GoogleRepeatCheck.isRequested {  // repeating saves on the throwaway demo account; never in normal use
+            GoogleRepeatCheck.run()
+            return
+        }
         if AppleCheck.isRequested {  // scripts/apple-check.sh; never in normal use
             AppleCheck.run()
             return

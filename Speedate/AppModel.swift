@@ -251,7 +251,8 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
         }
         let userStarted = reportAll.remove(item.id) != nil
         let title = item.draft.title.isEmpty ? "event" : item.draft.title
-        let when = Self.shortWhen(item.draft)
+        var when = Self.shortWhen(item.draft)
+        if let r = item.draft.repeats { when += " · " + QuickAddController.repeatsText(r, now: Date()).replacingOccurrences(of: " · ", with: " ") }
 
         switch result {
         case .sent(let eventID):

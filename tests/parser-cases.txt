@@ -13,6 +13,9 @@
 #   location: add (guess) to require it to be shown as a guess.
 #   The phrase "" means empty input.
 #   A row can use its own "now": [now Tue Dec 1 2026 12:45 AM] test tmr 3pm | ...
+#   An optional 5th column checks repeating: - = must not repeat; * or missing = not checked;
+#           weekly Mon Wed Fri until Wed Feb 10 2027 (guess)   (the end is the last day it happens; (guess) = guessed end)
+#           every 2 weeks Tue no end          every day until Fri Dec 11
 #
 # Rule: every bug that gets reported is added here first, then fixed.
 
@@ -68,7 +71,7 @@ dinner tmr 7                            | Dinner                 | Tue Dec 1 7:0
 quiz tmr 2                              | Quiz                   | Tue Dec 1 2:00 PM–3:00 PM (guess)    | -
 midterm nov 20                          | Midterm                | all-day Fri Nov 20 (guess)           | -
 exam on jul 3 at 4pm                    | Exam                   | Sat Jul 3 2027 4:00 PM–5:00 PM       | -
-class mwf 10am                          | Class mwf              | Wed Dec 2 10:00 AM–11:00 AM (guess)  | -
+class mwf 10am                          | Class                  | Wed Dec 2 10:00 AM–11:00 AM           | -  | weekly Mon Wed Fri until Mon Feb 8 2027 (guess)
 lunch at 12                             | Lunch                  | Tue Dec 1 12:00 PM–1:00 PM (guess)   | -
 quiz 1 on 12/3                          | Quiz 1                 | all-day Thu Dec 3                    | -
 meeting 3pm-2pm                         | Meeting                | Tue Dec 1 3:00 PM–4:00 PM (guess)    | -
@@ -287,6 +290,64 @@ dinner 12:30 fri                        | Dinner                 | Fri Dec 4 12:
 [move Dinner with bibbi · Tue Dec 1 7:00 PM–8:00 PM] wed 9 in the morning | * | Wed Dec 2 9:00 AM–10:00 AM | *
 [move Dinner with bibbi · Tue Dec 1 7:00 PM–8:00 PM] wed brunch 11 | * | Wed Dec 2 11:00 AM–12:00 PM | *
 [move Dinner with bibbi · Tue Dec 1 7:00 PM–8:00 PM] wed 0:30    | * | Wed Dec 2 12:30 AM–1:30 AM | *
+
+# Milestone 6: repeating events (owner, 2026-12-03). A set of days repeats: runs (mwf, tth, MW), days joined by
+# "/", "&" or "and", ranges (Mon–Fri, M–F), weekdays, daily, every …, every other week. "or" and a single day don't.
+# End: "until …" / "for N weeks" as written; class-like titles (lecture, discussion, lab, section, class, LEC/DIS,
+# a course code) end after 10 weeks from the first one, as a guess (on its last day); anything else has no end.
+# The first one is the first matching day from now (or from "starting …").
+[now Thu Dec 3 2026 12:00 PM] math 61 lecture mwf 10–10:50 | Math 61 lecture | Fri Dec 4 10:00 AM–10:50 AM | - | weekly Mon Wed Fri until Wed Feb 10 2027 (guess)
+math 61 lecture mwf 10–10:50            | Math 61 lecture        | Wed Dec 2 10:00 AM–10:50 AM          | -  | weekly Mon Wed Fri until Mon Feb 8 2027 (guess)
+cs 35l lecture tue/thu 2-3:50pm boelter 3400 | Cs 35l lecture    | Tue Dec 1 2:00 PM–3:50 PM            | Boelter 3400 | weekly Tue Thu until Thu Feb 4 2027 (guess)
+chem 14a discussion MW 4pm              | Chem 14a discussion    | Wed Dec 2 4:00 PM–5:00 PM            | -  | weekly Mon Wed until Mon Feb 8 2027 (guess)
+physics lab tth 2pm for 8 weeks         | Physics lab            | Tue Dec 1 2:00 PM–3:00 PM            | -  | weekly Tue Thu until Thu Jan 21 2027
+chem 14a lecture mwf 9am starting jan 4 | Chem 14a lecture       | Mon Jan 4 2027 9:00 AM–10:00 AM      | -  | weekly Mon Wed Fri until Fri Mar 12 2027 (guess)
+gym every friday 7am                    | Gym                    | Fri Dec 4 7:00 AM–8:00 AM            | -  | weekly Fri no end
+yoga mon & wed 6pm                      | Yoga                   | Wed Dec 2 6:00 PM–7:00 PM            | -  | weekly Mon Wed no end
+piano lesson monday and thursday 4pm    | Piano lesson           | Thu Dec 3 4:00 PM–5:00 PM            | -  | weekly Mon Thu no end
+standup daily 9am until dec 11          | Standup                | Tue Dec 1 9:00 AM–10:00 AM           | -  | every day until Fri Dec 11
+journal daily 10pm                      | Journal                | Mon Nov 30 10:00 PM–11:00 PM         | -  | every day no end
+standup weekdays 9am                    | Standup                | Tue Dec 1 9:00 AM–10:00 AM           | -  | weekly Mon Tue Wed Thu Fri no end
+standup every weekday 9am               | Standup                | Tue Dec 1 9:00 AM–10:00 AM           | -  | weekly Mon Tue Wed Thu Fri no end
+standup mon–fri 9:30am                  | Standup                | Tue Dec 1 9:30 AM–10:30 AM           | -  | weekly Mon Tue Wed Thu Fri no end
+standup M-F 9:30am                      | Standup                | Tue Dec 1 9:30 AM–10:30 AM           | -  | weekly Mon Tue Wed Thu Fri no end
+team sync every other week tue 3pm      | Team sync              | Tue Dec 1 3:00 PM–4:00 PM            | -  | every 2 weeks Tue no end
+water plants every sunday               | Water plants           | all-day Sun Dec 6                    | -  | weekly Sun no end
+hw due every fri 11:59pm                | Hw                     | deadline Fri Dec 4 ending 11:59 PM   | -  | weekly Fri no end
+office hours tue or thu 3pm             | *                      | *                                    | -  | -
+math 61 discussion fri 1pm              | Math 61 discussion     | Fri Dec 4 1:00 PM–2:00 PM            | -  | -
+dinner with sam tmr 7pm                 | Dinner with sam        | Tue Dec 1 7:00 PM–8:00 PM            | -  | -
+# A day range that spans the weekend is one trip, not a schedule; commas alone aren't a set (Claude's choice, 2026-12-03).
+camping trip fri-sun                    | *                      | *                                    | *  | -
+road trip sat–mon                       | *                      | *                                    | *  | -
+review mon, wed 3pm                     | *                      | *                                    | *  | -
+tutoring tues/thurs 4pm                 | Tutoring               | Tue Dec 1 4:00 PM–5:00 PM            | -  | weekly Tue Thu no end
+discussion T/Th 9am                     | Discussion             | Tue Dec 1 9:00 AM–10:00 AM           | -  | weekly Tue Thu until Thu Feb 4 2027 (guess)
+office hours every tue and thu 3pm      | Office hours           | Tue Dec 1 3:00 PM–4:00 PM            | -  | weekly Tue Thu no end
+standup mon-thu 9am                     | Standup                | Tue Dec 1 9:00 AM–10:00 AM           | -  | weekly Mon Tue Wed Thu no end
+coffee w/ alex sat 10am                 | Coffee w/ alex         | Sat Dec 5 10:00 AM–11:00 AM          | *  | -
+# Found by the milestone 6 review (2026-12-03): short words made of day letters aren't class days ("mr", "ft", "tw",
+# "mt"); only schedule codes are (mw, mwf, wf, mf, tth, tuth, tr, mtwr, mtwrf, mtwthf). Before, "mr …"/"ft …" crashed the date reading.
+mr smith meeting fri 3pm                | Mr smith meeting       | Fri Dec 4 3:00 PM–4:00 PM            | *  | -
+meet mr kim tmr 2pm                     | Meet mr kim            | Tue Dec 1 2:00 PM–3:00 PM            | *  | -
+tw shift tomorrow 5pm                   | Tw shift               | Tue Dec 1 5:00 PM–6:00 PM            | *  | -
+ft meeting fri 2pm                      | Ft meeting             | Fri Dec 4 2:00 PM–3:00 PM            | *  | -
+wtf party sat 9pm                       | Wtf party              | Sat Dec 5 9:00 PM–10:00 PM           | *  | -
+mt whitney hike sat                     | Mt whitney hike        | all-day Sat Dec 5                    | *  | -
+fw email reminder tmr                   | Fw email reminder      | all-day Tue Dec 1                    | *  | -
+call mtw recruiter fri 2pm              | Call mtw recruiter     | Fri Dec 4 2:00 PM–3:00 PM            | *  | -
+# Re-review 2026-12-03: other real codes still count: with R, Tu or Th (3+ letters), and WR, TF.
+music 15 MWR 11am                       | Music 15               | Wed Dec 2 11:00 AM–12:00 PM          | -  | weekly Mon Wed Thu until Mon Feb 8 2027 (guess)
+lab WR 3pm                              | Lab                    | Wed Dec 2 3:00 PM–4:00 PM            | -  | weekly Wed Thu until Thu Feb 4 2027 (guess)
+seminar TWR 4pm                         | Seminar                | Tue Dec 1 4:00 PM–5:00 PM            | -  | weekly Tue Wed Thu no end
+tutoring TF 5pm                         | Tutoring               | Tue Dec 1 5:00 PM–6:00 PM            | -  | weekly Tue Fri no end
+chem 20a lecture MTuWThF 8am            | Chem 20a lecture       | Tue Dec 1 8:00 AM–9:00 AM            | -  | weekly Mon Tue Wed Thu Fri until Mon Feb 8 2027 (guess)
+# Day ranges that start the week (Sun/Mon) or stay within Mon–Fri repeat; "to" works except after "from" (a span).
+gym mon-sat 7am                         | Gym                    | Tue Dec 1 7:00 AM–8:00 AM            | -  | weekly Mon Tue Wed Thu Fri Sat no end
+standup mon to fri 9am                  | Standup                | Tue Dec 1 9:00 AM–10:00 AM           | -  | weekly Mon Tue Wed Thu Fri no end
+conference from mon to wed              | *                      | *                                    | *  | -
+trip thu-sat                            | *                      | *                                    | *  | -
+lecture tth 10am until 11:15am          | Lecture                | Tue Dec 1 10:00 AM–11:15 AM          | -  | weekly Tue Thu until Thu Feb 4 2027 (guess)
 
 ## open
 # Known limit (owner chose not to fix, 2026-12-02): more words after the hour, so no default for it.

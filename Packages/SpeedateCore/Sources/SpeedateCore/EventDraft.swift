@@ -23,6 +23,9 @@ public struct EventDraft: Codable, Equatable, Sendable {
     public var location: String = ""
     public var locationConfidence: Confidence = .unknown
 
+    /// Repeating ("Mon, Wed, Fri until Feb 10"); nil = happens once.
+    public var repeats: Repeat?
+
     /// Always the full source text plus where it came from (never lose information).
     public var notes: String = ""
 
