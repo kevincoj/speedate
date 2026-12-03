@@ -71,10 +71,9 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     }
 
     func show(prefill: String? = nil, draft restored: EventDraft? = nil) {
-        if isReading && !fillingCapture {
-            onReadingCancelled?()  // ⇧⌘D while "Reading…": quick-add takes over; the capture's result isn't shown
+        if !fillingCapture {
+            onOpenedByHand?()  // ⇧⌘D while a capture is being read: quick-add takes over; the capture's result isn't shown
         }
-        endReadingState()  // filled in where "Reading…" was
         if let done = editDone {  // reopened for something else: the checklist row edit is dropped with the list
             editDone = nil
             done(nil, true)
@@ -136,33 +135,10 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     /// Called when the popup closes without saving (Esc, or clicking elsewhere).
     var onCancel: (() -> Void)?
 
-    // MARK: "Reading…" (a capture that takes over 250 ms to read)
-
-    /// The popup is up but the capture is still being read: nothing to edit yet.
-    private(set) var isReading = false
     /// The capture's own result is filling the popup (not a different use of it, like ⇧⌘D).
     private var fillingCapture = false
-    /// Esc or a click elsewhere while it says "Reading…".
-    var onReadingCancelled: (() -> Void)?
-
-    func showReading(near point: NSPoint) {
-        showCaptured(EventDraft(), summary: "", info: "Reading…", near: point)
-        isReading = true
-        for field in [query, titleField, whenField, locationField] { field.isEditable = false }
-    }
-
-    private func endReadingState() {
-        guard isReading else { return }
-        isReading = false
-        for field in [query, titleField, whenField, locationField] { field.isEditable = true }
-    }
-
-    /// The read finished with something other than a single event (a list, no text, an error): the popup goes quietly.
-    func dismissReading() {
-        guard isReading else { return }
-        endReadingState()
-        panel.orderOut(nil)
-    }
+    /// Quick-add opened for something other than a capture's result.
+    var onOpenedByHand: (() -> Void)?
     private var submitting = false
     /// Set while a checklist row is open here (⌘E): Enter hands the edited event back (nil = Esc), nothing is saved.
     private var editDone: ((EventDraft?, _ clickedAway: Bool) -> Void)?
@@ -292,12 +268,6 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     }
 
     private func hide() {
-        if isReading {
-            endReadingState()
-            panel.orderOut(nil)
-            onReadingCancelled?()
-            return
-        }
         let wasVisible = panel.isVisible
         panel.orderOut(nil)
         if let slash {  // whatever a "/" search found is forgotten whenever the popup closes
@@ -460,7 +430,6 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     }
 
     private func submit() {
-        guard !isReading else { return }
         if needsTime {
             message.stringValue = Self.noTimeMessage
             panel.makeFirstResponder(whenField)
@@ -489,7 +458,7 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
 
     /// Hands the top box to the command session when it starts with "/". Returns true while a command is shown.
     private func handleSlash() -> Bool {
-        guard let slash, editDone == nil, !keepNotes, !isReading else { return false }
+        guard let slash, editDone == nil, !keepNotes else { return false }
         slash.textChanged(query.stringValue)
         let active = slash.state != .inactive
         setCommandMode(active)
