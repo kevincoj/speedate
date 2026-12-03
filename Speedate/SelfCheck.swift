@@ -186,7 +186,7 @@ enum SelfCheck {
         capture.checklist = checklist
         let point = NSPoint(x: 400, y: 700)
 
-        // The owner's Math 47 exam times, as if captured on Tue Dec 1 2026 at 9 AM, at the text size of the real capture
+        // A Math 47 exam list, as if captured on Tue Dec 1 2026 at 9 AM, at the text size of the real capture
         // (about 12–13 pt on screen; the real 1010 × 174 px capture reads and finds its events in about 120 ms).
         guard let picture = CaptureController.picture(["Midterm 1: 9:00 am - 9:50 am Friday, October 9",
                                                        "Midterm 2: 9:00 am - 9:50 am Friday, November 6",
