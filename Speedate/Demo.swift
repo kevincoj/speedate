@@ -112,12 +112,19 @@ final class Demo {
         do {
             let scene1 = out.appendingPathComponent("speedate-scene1-syllabus.mp4")
             let scene2 = out.appendingPathComponent("speedate-scene2-quickadd.mp4")
-            try await recordScene(to: scene1, name: "scene1") { await self.sceneSyllabus() }
-            backToStage()
+            // Each scene's title card is up before its first frame (nothing from another scene flashes first).
+            stageView.scene = .syllabus
+            stageView.showTitle(Self.title1)
             await wait(0.3)
+            try await recordScene(to: scene1, name: "scene1") { await self.sceneSyllabus() }
+            stageView.scene = .chat
+            stageView.showTitle(Self.title2)
+            backToStage()
+            await wait(0.4)
             try await recordScene(to: scene2, name: "scene2") { await self.sceneQuickAdd() }
             stage.orderOut(nil)
             overlay?.orderOut(nil)
+            calendarLabel?.orderOut(nil)
 
             let both = out.appendingPathComponent("speedate-demo.mp4")
             try await Self.join([scene1, scene2], into: both)
@@ -126,9 +133,18 @@ final class Demo {
             try await saveStills(scene1, name: "scene1")
             try await saveStills(scene2, name: "scene2")
             // The demo account's address must not be readable anywhere in the videos (the GIF is made from them).
-            for video in [scene1, scene2] {
-                let hits = await addressSightings(in: video)
+            for (video, title) in [(scene1, Self.title1), (scene2, Self.title2)] {
+                let frames = await frameTexts(in: video)
+                let hits = addressSightings(frames)
                 expect(hits.isEmpty, "Recording, \(video.lastPathComponent): the demo account's address never readable (checked every 0.2 s\(hits.isEmpty ? "" : "; seen at " + hits.joined(separator: ", ")))")
+                // The first frame is the title card, not a flash of something else.
+                let first = frames.first?.text ?? ""
+                expect(first.contains(title.lowercased()), "Recording, \(video.lastPathComponent): first frame is the title card “\(title)” (text reader saw: \(first.prefix(80)))")
+                // “In Google Calendar” only ever shows over Google Calendar (its “Today” button in view too).
+                let caption = Self.calendarCaption.lowercased()
+                let early = frames.filter { $0.text.contains(caption) && !$0.text.contains("today") }.map { String(format: "%.1f s", $0.time) }
+                let shownOnCalendar = frames.contains { $0.text.contains(caption) && $0.text.contains("today") }
+                expect(early.isEmpty && shownOnCalendar, "Recording, \(video.lastPathComponent): “\(Self.calendarCaption)” shows only over Google Calendar\(early.isEmpty ? "" : " (also at " + early.joined(separator: ", ") + ")")")
             }
             // What a viewer can actually read in the recording (the page can hold names it doesn't show).
             for (still, wanted) in [("scene1 October", ["Midterm 1"]), ("scene1 November", ["Midterm 2"]),
@@ -216,6 +232,9 @@ final class Demo {
     }
 
     static let calendarName = "Speedate"
+    static let title1 = "Syllabus → calendar in 3 seconds"
+    static let title2 = "Quick-add from anywhere"
+    static let calendarCaption = "In Google Calendar"
 
     /// The window must show the demo account, never your normal one (its page names the signed-in account).
     private func requireDemoAccountOnly(_ window: DemoChrome) async throws {
@@ -300,46 +319,98 @@ final class Demo {
 
     static func calendarURL(_ view: String) -> URL { URL(string: "https://calendar.google.com/calendar/u/0/r/\(view)")! }
 
-    /// Cuts from the stage to the calendar window once `wanted` shows there, and back afterwards.
-    /// Times (s) where the text reader sees the demo address, its name part, or "gmail" in a video frame.
-    private func addressSightings(in video: URL) async -> [String] {
-        let local = demoEmail.split(separator: "@").first.map { String($0).lowercased() } ?? demoEmail.lowercased()
-        let needles = [demoEmail.lowercased(), local, "gmail", "@g"].filter { !$0.isEmpty }
+    /// Every 0.2 s of a video: what the text reader reads there (lowercased).
+    private func frameTexts(in video: URL) async -> [(time: Double, text: String)] {
         let asset = AVURLAsset(url: video)
-        guard let duration = try? await asset.load(.duration).seconds else { return ["(couldn't open the video)"] }
+        guard let duration = try? await asset.load(.duration).seconds else { return [] }
         let generator = AVAssetImageGenerator(asset: asset)
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = .zero
-        var hits: [String] = []
+        var frames: [(time: Double, text: String)] = []
         var t = 0.0
         while t < duration {
             if let image = try? await generator.image(at: CMTime(seconds: t, preferredTimescale: 600)).image {
-                let text = ((try? TextReader.read(image)) ?? []).map(\.text).joined(separator: " ").lowercased()
-                if needles.contains(where: { text.contains($0) }) { hits.append(String(format: "%.1f s", t)) }
+                frames.append((t, ((try? TextReader.read(image)) ?? []).map(\.text).joined(separator: " ").lowercased()))
             } else {
-                hits.append(String(format: "%.1f s (frame unreadable)", t))
+                frames.append((t, "(frame unreadable)"))
             }
             t += 0.2
         }
-        return hits
+        return frames
     }
 
-    private func showCalendar(_ view: String, waitingFor wanted: [String], scene: String, what: String) async -> Bool {
+    /// Times where the text reader sees the demo address, its name part, or "gmail".
+    private func addressSightings(_ frames: [(time: Double, text: String)]) -> [String] {
+        let local = demoEmail.split(separator: "@").first.map { String($0).lowercased() } ?? demoEmail.lowercased()
+        let needles = [demoEmail.lowercased(), local, "gmail", "@g"].filter { !$0.isEmpty }
+        return frames.filter { f in f.text == "(frame unreadable)" || needles.contains { f.text.contains($0) } }
+            .map { String(format: "%.1f s", $0.time) }
+    }
+
+    /// Loads a Google Calendar view in the demo window, still hidden behind the stage; true once `wanted` shows.
+    private func loadCalendar(_ view: String, waitingFor wanted: [String]) async -> Bool {
         do { try await chrome.navigate(Self.calendarURL(view)) } catch { return false }
         let shown = await chrome.waitForText(wanted, timeout: 15)
         _ = await chrome.dismissPrompts()
-        await chrome.bringToFront()
-        await wait(0.2)
-        stage.orderOut(nil)
-        overlay?.orderOut(nil)
-        mark(scene, what)
         return shown
     }
 
+    /// Cross-fades (0.4 s) from the stage to the calendar window, then shows “In Google Calendar” on the calendar.
+    private func crossFadeToCalendar(scene: String, what: String) async {
+        await chrome.bringToFront()
+        await wait(0.25)
+        let fading = [stage, overlay].compactMap { $0 }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.4
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            for w in fading { w.animator().alphaValue = 0 }
+        }, completionHandler: nil)
+        await wait(0.45)
+        for w in fading { w.orderOut(nil); w.alphaValue = 1 }
+        mark(scene, what)
+        calendarLabel?.alphaValue = 0
+        calendarLabel?.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.25
+            self.calendarLabel?.animator().alphaValue = 1
+        }, completionHandler: nil)
+        await wait(0.25)
+    }
+
     private func backToStage() {
+        calendarLabel?.orderOut(nil)
         NSApp.activate(ignoringOtherApps: true)
+        stage.alphaValue = 1
         stage.orderFrontRegardless()
+        overlay?.alphaValue = 1
         overlay?.order(.above, relativeTo: stage.windowNumber)
+    }
+
+    /// “In Google Calendar”, bottom left, over the calendar window.
+    private var calendarLabel: NSWindow?
+    private func makeCalendarLabel(in frame: NSRect) {
+        let label = NSTextField(labelWithString: Self.calendarCaption)
+        label.font = .systemFont(ofSize: 24, weight: .medium)
+        label.textColor = .white
+        label.alignment = .center
+        label.sizeToFit()
+        let size = NSSize(width: label.frame.width + 36, height: 46)
+        let window = NSWindow(contentRect: NSRect(x: frame.minX + 18, y: frame.minY + 16, width: size.width, height: size.height),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = false
+        window.ignoresMouseEvents = true
+        window.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue - 1)
+        window.isReleasedWhenClosed = false
+        let pill = NSView(frame: NSRect(origin: .zero, size: size))
+        pill.wantsLayer = true
+        pill.layer?.backgroundColor = NSColor(calibratedWhite: 0.1, alpha: 0.88).cgColor
+        pill.layer?.cornerRadius = 10
+        label.frame = NSRect(x: 0, y: (size.height - label.frame.height) / 2, width: size.width, height: label.frame.height)
+        pill.addSubview(label)
+        window.contentView = pill
+        calendarLabel = window
     }
 
     private func readBack() async -> [CalendarEvent] {
@@ -414,6 +485,7 @@ final class Demo {
         usable.size.height -= StageView.menuBarHeight
         quickAdd.placementBounds = usable
         checklist.placementBounds = usable
+        makeCalendarLabel(in: frame)
         model.bubble.panel.hasShadow = false  // its shadow edge records as stray lines
         model.bubble.anchor = { [weak self] in
             guard let self else { return nil }
@@ -434,8 +506,7 @@ final class Demo {
     // MARK: Scene 1: syllabus → calendar
 
     private func sceneSyllabus() async {
-        stageView.scene = .syllabus
-        await stageView.titleCard("Syllabus → calendar in 3 seconds", hold: 1.5)
+        await stageView.fadeTitle(after: 1.5)
         await wait(0.5)
 
         stageView.caption("⇧⌘E")
@@ -477,14 +548,17 @@ final class Demo {
         stageView.caption(nil)
         await wait(0.7)
 
+        // The calendar loads behind the stage while the bubble shows.
+        let october = Task { await self.loadCalendar("month/2026/10/1", waitingFor: ["October 2026", "Midterm 1"]) }
         let saved = await readBack()
         note("Scene 1 read back from the demo account: " + saved.map { "\($0.title) · \(Self.when($0))" }.joined(separator: " | "))
         expect(saved.map(\.title) == ["Midterm 1", "Midterm 2", "Project", "Final exam"], "Scene 1: the 4 events are really in the demo account's Google Calendar")
 
         // Ending: the demo account's Google Calendar, month by month, Oct → Dec.
+        let oct = await october.value
         model.bubble.hide()
-        stageView.caption("In Google Calendar")
-        let oct = await showCalendar("month/2026/10/1", waitingFor: ["October 2026", "Midterm 1"], scene: "scene1", what: "October")
+        await wait(0.2)
+        await crossFadeToCalendar(scene: "scene1", what: "October")
         expect(oct, "Scene 1: Google Calendar's October shows “Midterm 1”")
         await wait(1.4)
         let nov = await nextMonth(["November 626", "Midterm 2"])
@@ -495,7 +569,6 @@ final class Demo {
         mark("scene1", "December")
         expect(dec, "Scene 1: Google Calendar's December shows “Project” and “Final exam”")
         await wait(1.8)
-        stageView.caption(nil)
     }
 
     /// Google Calendar's own "next period" key, so the month changes the way it does by hand.
@@ -530,8 +603,7 @@ final class Demo {
     // MARK: Scene 2: quick-add
 
     private func sceneQuickAdd() async {
-        stageView.scene = .chat
-        await stageView.titleCard("Quick-add from anywhere", hold: 1.1)
+        await stageView.fadeTitle(after: 1.1)
         await wait(0.2)
         stageView.caption("⇧⌘D")
         mark("scene2", "⇧⌘D")
@@ -556,6 +628,7 @@ final class Demo {
         await wait(0.15)
         mark("scene2", "bubble")
         expect(added && model.bubble.shownTitle == "Added “Dinner with sam”", "Scene 2: bubble “Added “Dinner with sam”” (got “\(model.bubble.shownTitle)”)")
+        let oct7 = Task { await self.loadCalendar("day/2026/10/7", waitingFor: ["October 7", "Dinner with sam"]) }
         await wait(0.6)
         stageView.caption(nil)
         await wait(0.4)
@@ -564,12 +637,12 @@ final class Demo {
         let saved = await readBack().filter { $0.title == "Dinner with sam" }
         note("Scene 2 read back from the demo account: " + saved.map { "\($0.title) · \(Self.when($0))" }.joined(separator: " | "))
         expect(saved.count == 1 && Self.when(saved[0]) == "Wed Oct 7, 7:00–8:00 PM", "Scene 2: “Dinner with sam” is really in the demo account's Google Calendar, Wed Oct 7, 7–8 PM")
+        let day = await oct7.value
         model.bubble.hide()
-        stageView.caption("In Google Calendar")
-        let day = await showCalendar("day/2026/10/7", waitingFor: ["October 7", "Dinner with sam"], scene: "scene2", what: "Oct 7")
+        await wait(0.2)
+        await crossFadeToCalendar(scene: "scene2", what: "Oct 7")
         expect(day, "Scene 2: Google Calendar's Wed Oct 7 shows “Dinner with sam”")
         await wait(2.2)
-        stageView.caption(nil)
     }
 
     // MARK: Helpers
@@ -892,12 +965,18 @@ final class StageView: NSView {
     }
     required init?(coder: NSCoder) { nil }
 
-    func titleCard(_ text: String, hold: Double) async {
+    /// The title card, fully up at once (before recording starts).
+    func showTitle(_ text: String) {
         titleLabel.stringValue = text
         titleCardView.alphaValue = 1
+        display()
+    }
+
+    /// Holds the title card, then fades it (0.4 s) into the scene.
+    func fadeTitle(after hold: Double) async {
         try? await Task.sleep(nanoseconds: UInt64(hold * 1e9))
-        NSAnimationContext.runAnimationGroup({ $0.duration = 0.35; self.titleCardView.animator().alphaValue = 0 }, completionHandler: nil)
-        try? await Task.sleep(nanoseconds: 350_000_000)
+        NSAnimationContext.runAnimationGroup({ $0.duration = 0.4; self.titleCardView.animator().alphaValue = 0 }, completionHandler: nil)
+        try? await Task.sleep(nanoseconds: 400_000_000)
     }
 
     /// Key captions sit at the bottom left, clear of the popups.
