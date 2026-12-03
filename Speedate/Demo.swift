@@ -117,7 +117,6 @@ final class Demo {
             stageView.showTitle(Self.title1)
             await wait(0.3)
             try await recordScene(to: scene1, name: "scene1") { await self.sceneSyllabus() }
-            await scheduleStill()
             stageView.scene = .chat
             stageView.showTitle(Self.title2)
             backToStage()
@@ -148,8 +147,7 @@ final class Demo {
                 expect(early.isEmpty && shownOnCalendar, "Recording, \(video.lastPathComponent): “\(Self.calendarCaption)” shows only over Google Calendar\(early.isEmpty ? "" : " (also at " + early.joined(separator: ", ") + ")")")
             }
             // What a viewer can actually read in the recording (the page can hold names it doesn't show).
-            for (still, wanted) in [("scene1 October", ["Midterm 1"]), ("scene1 November", ["Midterm 2"]),
-                                    ("scene1 December", ["Project", "Final exam"]), ("scene2 Oct 7", ["Dinner with sam"])] {
+            for (still, wanted) in [("scene1 Schedule", ["Midterm 1", "Midterm 2", "Project", "Final exam"]), ("scene2 Oct 7", ["Dinner with sam"])] {
                 let lines = stills[still].flatMap { try? TextReader.read($0) }?.map(\.text) ?? []
                 let all = lines.joined(separator: " ").lowercased()
                 expect(wanted.allSatisfy { all.contains($0.lowercased()) },
@@ -346,25 +344,6 @@ final class Demo {
         let needles = [demoEmail.lowercased(), local, "gmail", "@g"].filter { !$0.isEmpty }
         return frames.filter { f in f.text == "(frame unreadable)" || needles.contains { f.text.contains($0) } }
             .map { String(format: "%.1f s", $0.time) }
-    }
-
-    /// A still (not in the videos) for the README's social preview: the four syllabus events in Google's
-    /// Schedule view, taken after scene 1 (before scene 2 adds dinner). Checked like the videos: names readable, no address.
-    private func scheduleStill() async {
-        let shown = await loadCalendar("agenda/2026/10/1", waitingFor: ["Midterm 1", "Midterm 2", "Project", "Final exam"])
-        await wait(0.8)
-        guard shown, let image = try? await chrome.screenshot() else {
-            expect(false, "Schedule still: Google's Schedule view showed the four events")
-            return
-        }
-        let folder = out.appendingPathComponent("frames")
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        Self.writePNG(image, folder.appendingPathComponent("schedule.png"))
-        let text = ((try? TextReader.read(image)) ?? []).map(\.text).joined(separator: " ").lowercased()
-        let wanted = ["midterm 1", "midterm 2", "project", "final exam"]
-        expect(wanted.allSatisfy { text.contains($0) }, "Schedule still: all four names readable (text reader saw: \(text.prefix(160)))")
-        let hits = addressSightings([(0, text)])
-        expect(hits.isEmpty, "Schedule still: the demo account's address not readable")
     }
 
     /// Loads a Google Calendar view in the demo window, still hidden behind the stage; true once `wanted` shows.
@@ -569,33 +548,18 @@ final class Demo {
         await wait(0.7)
 
         // The calendar loads behind the stage while the bubble shows.
-        let october = Task { await self.loadCalendar("month/2026/10/1", waitingFor: ["October 2026", "Midterm 1"]) }
+        let schedule = Task { await self.loadCalendar("agenda/2026/10/1", waitingFor: ["Midterm 1", "Midterm 2", "Project", "Final exam"]) }
         let saved = await readBack()
         note("Scene 1 read back from the demo account: " + saved.map { "\($0.title) · \(Self.when($0))" }.joined(separator: " | "))
         expect(saved.map(\.title) == ["Midterm 1", "Midterm 2", "Project", "Final exam"], "Scene 1: the 4 events are really in the demo account's Google Calendar")
 
-        // Ending: the demo account's Google Calendar, month by month, Oct → Dec.
-        let oct = await october.value
+        // Ending: the demo account's Google Calendar, Schedule view: all four (Oct 23 → Dec 7) on one screen.
+        let listed = await schedule.value
         model.bubble.hide()
         await wait(0.2)
-        await crossFadeToCalendar(scene: "scene1", what: "October")
-        expect(oct, "Scene 1: Google Calendar's October shows “Midterm 1”")
-        await wait(1.4)
-        let nov = await nextMonth(["November 626", "Midterm 2"])
-        mark("scene1", "November")
-        expect(nov, "Scene 1: Google Calendar's November shows “Midterm 2”")
-        await wait(1.4)
-        let dec = await nextMonth(["December 2026", "Project", "Final exam"])
-        mark("scene1", "December")
-        expect(dec, "Scene 1: Google Calendar's December shows “Project” and “Final exam”")
-        await wait(1.8)
-    }
-
-    /// Google Calendar's own "next period" key, so the month changes the way it does by hand.
-    private func nextMonth(_ wanted: [String]) async -> Bool {
-        _ = await chrome.dismissPrompts()
-        try? await chrome.press("n", code: "KeyN", keyCode: 78)
-        return await chrome.waitForText(wanted, timeout: 6)
+        await crossFadeToCalendar(scene: "scene1", what: "Schedule")
+        expect(listed, "Scene 1: Google Calendar's Schedule view lists all four events")
+        await wait(2.5)
     }
 
     private func animateDrag(_ box: NSRect) async {
