@@ -702,12 +702,12 @@ text:
 Course | Section | Days | Time | Location
 CS 31 | LEC 1 | MW | 2:00pm-3:50pm | Boelter 3400
 CS 31 | DIS 3A | F | 10:00am-11:50am | Royce 156
-MATH 32A | LEC 2 | TR | 9:30am-10:45am | MS 4000A
+MATH 32A | LEC 2 | TR | 9:30am-10:45am | Bunche 1209B
 expect:
 events: 3
 best: CS 31 LEC 1 | Mon Dec 7 2:00 PM–3:50 PM | Boelter 3400 | weekly Mon Wed until Wed Feb 10 2027 (guess) · start (guess)
 event 2: CS 31 DIS 3A | Fri Dec 4 10:00 AM–11:50 AM | Royce 156 | weekly Fri until Fri Feb 5 2027 (guess) · start (guess)
-event 3: MATH 32A LEC 2 | Tue Dec 8 9:30 AM–10:45 AM | MS 4000A | weekly Tue Thu until Thu Feb 11 2027 (guess) · start (guess)
+event 3: MATH 32A LEC 2 | Tue Dec 8 9:30 AM–10:45 AM | Bunche 1209B | weekly Tue Thu until Thu Feb 11 2027 (guess) · start (guess)
 
 === Schedule: prose ("Lectures meet Tuesdays and Thursdays from 2 to 3:15 …")
 now: Thu Dec 3 2026 10:00 AM
@@ -758,9 +758,9 @@ Final exam: Mon Mar 15, 8:00–11:00 AM, Royce 190
 expect:
 events: 3
 best: STATS 10 Lecture | Thu Dec 3 11:00 AM–12:15 PM | Birch 1340 | weekly Tue Thu until Tue Feb 9 2027 (guess) · start (guess)
-event 2: Midterm | Thu Feb 4 2027 11:00 AM–12:15 PM | Birch 1340 | -
+event 2: STATS 10 Midterm | Thu Feb 4 2027 11:00 AM–12:15 PM | Birch 1340 | -
 # (A room after a comma with no "in" and an unknown building name isn't read as a place on exam lines yet.)
-event 3: Final exam | Mon Mar 22 2027 8:00 AM–11:00 AM | * | -
+event 3: STATS 10 Final exam | Mon Mar 22 2027 8:00 AM–11:00 AM | * | -
 
 === Schedule: club flyer, "every Wednesday … starting Jan 7" (Jan 7 2027 is a Thursday: first meeting Wed Jan 13)
 now: Thu Dec 3 2026 10:00 AM
@@ -877,4 +877,90 @@ text:
 Dinner: Friday 7pm
 expect:
 events: 1
+repeating: 0
+
+=== Study list with the course name on two lines ("Linguistics" / "20 - …"), status columns, a final exam and a "check back" note (owner 2026-12-03)
+now: Thu Dec 3 2026 10:00 AM
+text:
+[20] Linguistics
+[20] 20 - Introduction to Language
+Grade Type: Letter Grade
+Final Exam: Tuesday March 16, 2027 8am-11am
+Room posted on 02/22/2027 (Monday of 8th week)
+
+Section | Status | Waitlist Status | Days | Time | Location
+Lec 1 | Enrolled | Not Applicable | TR | 9:30am-10:45am | Knudsen 1220
+Dis 1B | Enrolled | Not Applicable | W | 3pm-3:50pm | Knudsen 4134
+expect:
+events: 3
+event 1: Linguistics 20 Final Exam | Tue Mar 16 2027 8:00 AM–11:00 AM | - | -
+event 2: Linguistics 20 Lec 1 | Tue Dec 8 9:30 AM–10:45 AM | Knudsen 1220 | weekly Tue Thu until Thu Feb 11 2027 (guess) · start (guess)
+event 3: Linguistics 20 Dis 1B | Wed Dec 9 3:00 PM–3:50 PM | Knudsen 4134 | weekly Wed until Wed Feb 10 2027 (guess) · start (guess)
+
+# ── Review 2026-12-03 (second): exam titles take only a real course name; wrapped cells don't swallow chats or emails ──
+=== Review: a "Page 2 of 3" toolbar above an exam list isn't a course name
+now: Tue Dec 1 2026 10:00 AM
+text:
+Page 2 of 3
+Exact times of exams
+Midterm 1: 9:00 am - 9:50 am Friday, October 9
+Final exam: 3:00 pm - 6:00 pm Monday, December 14
+expect:
+event 1: Midterm 1 | * | * | -
+event 2: Final exam | * | * | -
+
+=== Review: a numbered step ("Next Steps" / "2 - Submit the form") isn't a course name
+now: Tue Dec 1 2026 10:00 AM
+text:
+Next Steps
+2 - Submit the form
+Final: Fri Dec 11 at 3pm
+expect:
+events: 1
+best: Final | Fri Dec 11 3:00 PM* | * | -
+
+=== Review: a sentence that mentions a course isn't its heading
+now: Tue Dec 1 2026 10:00 AM
+text:
+CS 31 is great
+Notes
+Final: Fri Dec 11, 3pm
+expect:
+events: 1
+best: Final | Fri Dec 11 3:00 PM* | * | -
+
+=== Review: chat lines stay separate messages (overlapping lines: CaptureScheduleTests)
+now: Tue Dec 1 2026 10:00 AM
+text:
+Sam | 9:41 PM
+lunch tomorrow at noon?
+Alex | 9:45 PM
+sure, or dinner Friday at 7
+expect:
+# (Each message keeps its own date; drawn as an image, the names come out largest and win the title, as before.)
+events: 4
+event 2: * | Wed Dec 2 12:00 PM* | * | -
+event 4: * | Fri Dec 4 7:00 PM* | * | -
+
+=== Review: "Check back on …" is a note only on a class schedule; elsewhere it's still a date
+now: Tue Dec 1 2026 10:00 AM
+text:
+Check back on Dec 10 for the results
+expect:
+events: 1
+
+=== Review: a schedule line with no label (a drag that missed "Office hours:") has no junk title
+now: Thu Dec 3 2026 1:03 AM
+text:
+Boelter 2444; Tuesday 1:00pm–1:50pm, Thursday 4:00pm–5:00pm
+expect:
+events: 2
+best: - | Tue Dec 8 1:00 PM–1:50 PM | Boelter 2444 | weekly Tue until Tue Feb 9 2027 (guess) · start (guess)
+event 2: - | Thu Dec 3 4:00 PM–5:00 PM | Boelter 2444 | weekly Thu until Thu Feb 4 2027 (guess) · start (guess)
+
+=== Review: two weekdays with times in a question or with "or" stay one-off
+now: Thu Dec 3 2026 10:00 AM
+text:
+can we meet Monday 3pm or Friday 2pm?
+expect:
 repeating: 0

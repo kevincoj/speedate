@@ -404,6 +404,8 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
     var cursor: Int { list.cursor }
     /// What each row shows on screen: "☑ Mon Dec 14, 3:00 PM–6:00 PM · Final exam · <tag>".
     var shownRows: [String] { rowViews.map(\.summary) }
+    /// Self-check: where each row's date column starts (the same on every row; a long Repeats line can't push it).
+    var whenColumnX: [CGFloat] { panel.layoutIfNeeded(); return rowViews.map { $0.when.convert(NSPoint.zero, to: nil).x } }
     /// The editing row is drawn differently (a box under it with the cursor in it, an "editing" tag).
     var editingRowLooksEdited: Bool {
         guard let row = list.editing, rowViews.indices.contains(row) else { return false }
@@ -605,6 +607,11 @@ final class RowView: NSView, NSGestureRecognizerDelegate {
         row.edgeInsets = NSEdgeInsets(top: 0, left: 6, bottom: 0, right: 8)
         row.translatesAutoresizingMaskIntoConstraints = false
         repeatsLabel.lineBreakMode = .byTruncatingTail
+        // A long Repeats line is cut short; it never pushes the row's date and title aside.
+        repeatsLabel.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+        repeatsLabel.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+        editBox.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+        editBox.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         repeatsLabel.isHidden = true
         repeatsLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
@@ -627,7 +634,9 @@ final class RowView: NSView, NSGestureRecognizerDelegate {
             repeatsLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             repeatsLabel.topAnchor.constraint(equalTo: row.bottomAnchor, constant: -6),
         ])
-        title.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        // The title takes the spare width, so the date column sits right after the tick box on every row.
+        row.distribution = .fill
+        title.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let click = NSClickGestureRecognizer(target: self, action: #selector(clicked(_:)))
         let double = NSClickGestureRecognizer(target: self, action: #selector(doubleClicked(_:)))

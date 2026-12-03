@@ -83,6 +83,7 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         query.stringValue = prefill ?? ""
         edited = []
         message.stringValue = ""
+        needsTime = false
         info.stringValue = ""
         // Captured text is never replaced, also when a captured event is reopened with Edit.
         keepNotes = restored?.notes.contains(CaptureExtractor.capturedMarker) ?? false
@@ -172,6 +173,8 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         showCaptured(row, summary: summary, info: "Editing one event from the list · ⏎ back to the list · Esc to discard changes", near: point)
         editDone = done
         editingOriginal = row
+        needsTime = false  // a checklist row goes back to the list; its row stays unticked until you tick it
+        message.stringValue = ""
         panel.makeFirstResponder(titleField)
     }
 
@@ -203,7 +206,23 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         } else if let target = fields.first(where: { $0.1 != .confident })?.0 {
             panel.makeFirstResponder(target)
         }
+        // A captured schedule with days but no time ("Lectures meet Mon/Wed/Fri"): the time is left for you to type,
+        // and Enter waits for it (or "all day"), like the unticked no-time rows in the checklist.
+        needsTime = captured.repeats != nil && captured.isAllDay
+        if needsTime, let start = captured.start {
+            whenField.stringValue = WhenFormatter.string(for: When(start: start, end: start, isAllDay: true, isDeadline: false, confidence: .guess))
+                .replacingOccurrences(of: ", all day", with: ", ")
+            whenField.font = .systemFont(ofSize: NSFont.systemFontSize + 1)
+            message.stringValue = Self.noTimeMessage
+            panel.makeFirstResponder(whenField)
+            if let editor = whenField.currentEditor() {
+                editor.selectedRange = NSRange(location: (whenField.stringValue as NSString).length, length: 0)
+            }
+        }
     }
+    static let noTimeMessage = "No time: type one (or “all day”)"
+    /// A captured no-time schedule is waiting for a time.
+    private(set) var needsTime = false
 
     /// What the self-check reads back.
     var shownTitle: String { titleField.stringValue }
@@ -243,6 +262,12 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     /// Self-check: the Repeats line as shown, nil when its row is hidden.
     var shownRepeats: String? { grid.row(at: 2).isHidden ? nil : repeatsLabel.attributedStringValue.string }
     func close() { hide() }
+    /// Self-check: the message line, and typing in the When field.
+    var shownMessage: String { message.stringValue }
+    func typeInWhen(_ text: String) {
+        whenField.stringValue = text
+        controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: whenField))
+    }
     /// Self-check: as if you typed this in the Title field.
     func typeInTitle(_ text: String) {
         titleField.stringValue = text
@@ -381,6 +406,11 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         case whenField:
             edited.insert(.when)
             draft.apply(parser.parseWhen(whenField.stringValue, now: clock()))
+            if needsTime, draft.start != nil,
+               !draft.isAllDay || whenField.stringValue.range(of: #"(?i)\ball[\s-]*day\b"#, options: .regularExpression) != nil {
+                needsTime = false
+                message.stringValue = ""
+            }
         case locationField:
             edited.insert(.location)
             draft.location = locationField.stringValue
@@ -431,6 +461,11 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
 
     private func submit() {
         guard !isReading else { return }
+        if needsTime {
+            message.stringValue = Self.noTimeMessage
+            panel.makeFirstResponder(whenField)
+            return
+        }
         guard draft.canSave else {
             message.stringValue = edited.contains(.when) && !whenField.stringValue.isEmpty
                 ? "Couldn't read that date. Try “fri 3pm” or “Dec 4”."

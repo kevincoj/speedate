@@ -200,7 +200,8 @@ public enum CaptureCases {
     /// "Title | when | place" with * for "any"; when uses the phrase table's notation (with (guess)/(sure)).
     static func matches(_ spec: String, _ d: EventDraft) -> String? {
         let parts = spec.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
-        if parts.count > 0, parts[0] != "*", !CaseTable.glob(parts[0], d.title) { return "title" }
+        if parts.count > 0, parts[0] == "-" { if !d.title.isEmpty { return "title" } }  // "-" = no title
+        else if parts.count > 0, parts[0] != "*", !CaseTable.glob(parts[0], d.title) { return "title" }
         if parts.count > 1, parts[1] != "*", !CaseTable.whenMatches(expected: parts[1], got: CaseTable.describe(d)) { return "when" }
         if parts.count > 2, parts[2] != "*" {
             let want = parts[2] == "-" ? "" : parts[2]
