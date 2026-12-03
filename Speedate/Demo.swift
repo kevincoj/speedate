@@ -117,6 +117,7 @@ final class Demo {
             stageView.showTitle(Self.title1)
             await wait(0.3)
             try await recordScene(to: scene1, name: "scene1") { await self.sceneSyllabus() }
+            await scheduleStill()
             stageView.scene = .chat
             stageView.showTitle(Self.title2)
             backToStage()
@@ -345,6 +346,25 @@ final class Demo {
         let needles = [demoEmail.lowercased(), local, "gmail", "@g"].filter { !$0.isEmpty }
         return frames.filter { f in f.text == "(frame unreadable)" || needles.contains { f.text.contains($0) } }
             .map { String(format: "%.1f s", $0.time) }
+    }
+
+    /// A still (not in the videos) for the README's social preview: the four syllabus events in Google's
+    /// Schedule view, taken after scene 1 (before scene 2 adds dinner). Checked like the videos: names readable, no address.
+    private func scheduleStill() async {
+        let shown = await loadCalendar("agenda/2026/10/1", waitingFor: ["Midterm 1", "Midterm 2", "Project", "Final exam"])
+        await wait(0.8)
+        guard shown, let image = try? await chrome.screenshot() else {
+            expect(false, "Schedule still: Google's Schedule view showed the four events")
+            return
+        }
+        let folder = out.appendingPathComponent("frames")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        Self.writePNG(image, folder.appendingPathComponent("schedule.png"))
+        let text = ((try? TextReader.read(image)) ?? []).map(\.text).joined(separator: " ").lowercased()
+        let wanted = ["midterm 1", "midterm 2", "project", "final exam"]
+        expect(wanted.allSatisfy { text.contains($0) }, "Schedule still: all four names readable (text reader saw: \(text.prefix(160)))")
+        let hits = addressSightings([(0, text)])
+        expect(hits.isEmpty, "Schedule still: the demo account's address not readable")
     }
 
     /// Loads a Google Calendar view in the demo window, still hidden behind the stage; true once `wanted` shows.

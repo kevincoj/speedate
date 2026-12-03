@@ -87,69 +87,60 @@ func arrow(center c: NSPoint, size: CGFloat) {
 
 // MARK: Hero (before → after)
 
-let syllabus = load("syllabus.png")
-let oct = load("scene1-6-october.png"), nov = load("scene1-7-november.png"), dec = load("scene1-8-december.png")
-// Each calendar strip: the day numbers and the event line, three days wide.
-let strips: [(String, NSImage, NSRect)] = [
-    ("October 2026", oct, NSRect(x: 686, y: 512, width: 507, height: 62)),
-    ("November 2026", nov, NSRect(x: 686, y: 374, width: 507, height: 62)),
-    ("December 2026", dec, NSRect(x: 686, y: 100, width: 507, height: 62)),
-    ("", dec, NSRect(x: 10, y: 236, width: 507, height: 62)),  // same month: no second label
+// The three moments, each a real crop of a recorded frame (frame pixels: 1280×800 stills, the schedule still at 2×).
+let checklistFrame = load("scene1-3-checklist.png")
+let panels: [(label: String, image: NSImage, crop: NSRect)] = [
+    ("SYLLABUS", checklistFrame, NSRect(x: 163, y: 150, width: 560, height: 200)),       // the table (left 3 columns), above the popup
+    ("SPEEDATE", checklistFrame, NSRect(x: 255, y: 382, width: 720, height: 296)),      // "4 events found" and the 4 ticked rows
+    ("GOOGLE CALENDAR", load("schedule.png"), NSRect(x: 112, y: 170, width: 760, height: 294)),  // Schedule view rows
 ]
-let tableCrop = NSRect(x: 160, y: 150, width: 775, height: 200)
 
-func hero(_ w: Int, _ h: Int, _ name: String, titled: Bool = true) {
+/// Syllabus → checklist → Google Calendar: three panels of one height in a row, small arrows between them.
+func hero(_ w: Int, _ h: Int, _ name: String) {
     canvas(w, h, name) {
-        let m: CGFloat = 60
-        let compact = h < 700
-        if titled {
-            text("Speedate", serif(compact ? 60 : 68), ink, at: NSPoint(x: m, y: compact ? 36 : 52), kern: -1.4)
-            text("Drag over a syllabus. The dates land in your calendar.", sans(compact ? 24 : 26), muted,
-                 at: NSPoint(x: m, y: compact ? 112 : 138))
+        let tall = h > 700
+        let m: CGFloat = 36, arrowGap: CGFloat = 48
+        let headSize: CGFloat = tall ? 78 : 70, subSize: CGFloat = tall ? 31 : 28
+        let aspects = panels.map { $0.crop.width / $0.crop.height }
+        let ph = (CGFloat(w) - 2 * m - 2 * arrowGap) / aspects.reduce(0, +)
+        // Headline, subline, labels and panels as one block, centred vertically.
+        let headH = headSize * 1.15, subH = subSize * 1.5, before: CGFloat = tall ? 70 : 52, labelH: CGFloat = 28
+        let block = headH + subH + before + labelH + ph
+        var y = (CGFloat(h) - block) / 2
+        text("Syllabus to calendar in 3 seconds.", serif(headSize), ink, at: NSPoint(x: m - 2, y: y - headSize * 0.08), kern: -1.5)
+        y += headH
+        text("Drag over any dates on your screen. Speedate adds them for you.", sans(subSize), muted, at: NSPoint(x: m, y: y))
+        y += subH + before
+        var x = m
+        for (i, p) in panels.enumerated() {
+            let pw = ph * aspects[i]
+            text(p.label, sans(14, bold: true), muted, at: NSPoint(x: x, y: y), kern: 1.5)
+            crop(p.image, p.crop, NSRect(x: x, y: y + labelH, width: pw, height: ph), radius: 8)
+            x += pw
+            if i < panels.count - 1 {
+                arrow(center: NSPoint(x: x + arrowGap / 2, y: y + labelH + ph / 2), size: 34)
+                x += arrowGap
+            }
         }
-        let stripW: CGFloat = titled ? (compact ? 480 : 540) : 560
-        let gap: CGFloat = compact ? 10 : 18
-        func labelH(_ l: String) -> CGFloat { l.isEmpty ? 8 - gap : 24 }
-        let column = strips.reduce(CGFloat(0)) { $0 + labelH($1.0) + stripW * $1.2.height / $1.2.width + gap } - gap
-        // Untitled: the two columns sit in the middle of the image.
-        let top: CGFloat = titled ? (compact ? 186 : 236) : (CGFloat(h) - column - 34) / 2
-        // Left: the syllabus table, level with the middle of the calendar column.
-        let leftW: CGFloat = titled ? 540 : 490
-        let tableH = leftW * tableCrop.height / tableCrop.width
-        let tableY = top + 34 + (column - tableH) / 2
-        text("SYLLABUS", sans(14, bold: true), muted, at: NSPoint(x: m, y: tableY - 30), kern: 1.6)
-        crop(syllabus, tableCrop, NSRect(x: m, y: tableY, width: leftW, height: tableH), radius: 8)
-        // Right: Google Calendar strips.
-        let rightX = CGFloat(w) - m - stripW
-        text("GOOGLE CALENDAR", sans(14, bold: true), muted, at: NSPoint(x: rightX, y: top), kern: 1.6)
-        var y = top + 34
-        for (label, img, r) in strips {
-            if !label.isEmpty { text(label, sans(15, bold: true), ink, at: NSPoint(x: rightX, y: y)) }
-            y += labelH(label)
-            let sh = stripW * r.height / r.width
-            crop(img, r, NSRect(x: rightX, y: y, width: stripW, height: sh), radius: 6)
-            y += sh + gap
-        }
-        arrow(center: NSPoint(x: (m + leftW + rightX) / 2, y: tableY + tableH / 2), size: 58)
     }
 }
-hero(1280, 800, "hero-1280x800.png")
 hero(1280, 640, "social-1280x640.png")
-hero(1280, 800, "card-1280x800.png", titled: false)
+hero(1280, 800, "card-1280x800.png")
 
 // MARK: Step-by-step panels
 
 // phone: one panel per row and bigger captions, for narrow screens (the portfolio swaps it in under 700 px).
-func steps(_ title: String, _ panels: [(String, String)], _ name: String, phone: Bool = false) {
+// titled: false for pages that already have the heading above the picture (the portfolio).
+func steps(_ title: String, _ panels: [(String, String)], _ name: String, phone: Bool = false, titled: Bool = true) {
     let cols = phone ? 1 : 2
     let w = phone ? 760 : 1320, m: CGFloat = phone ? 20 : 40, gap: CGFloat = 40
     let pw = (CGFloat(w) - 2 * m - gap * CGFloat(cols - 1)) / CGFloat(cols), ph = pw * 800 / 1280
     let capH: CGFloat = phone ? 92 : 74, badgeD: CGFloat = phone ? 50 : 38, capSize: CGFloat = phone ? 32 : 22
-    let top: CGFloat = phone ? 100 : 110
+    let top: CGFloat = titled ? (phone ? 100 : 110) : 8
     let rows = (panels.count + cols - 1) / cols
     let h = Int(top + CGFloat(rows) * (ph + capH) + CGFloat(rows - 1) * gap / 2 + m / 2)
     canvas(w, h, name) {
-        text(title, serif(phone ? 50 : 46), ink, at: NSPoint(x: m, y: phone ? 22 : 30), kern: -0.8)
+        if titled { text(title, serif(phone ? 50 : 46), ink, at: NSPoint(x: m, y: phone ? 22 : 30), kern: -0.8) }
         for (i, (file, caption)) in panels.enumerated() {
             let col = CGFloat(i % cols), row = CGFloat(i / cols)
             let x = m + col * (pw + gap), y = top + row * (ph + capH + gap / 2)
@@ -176,5 +167,8 @@ let quickAddSteps = [
 ]
 steps("Syllabus → calendar", syllabusSteps, "steps-syllabus.png")
 steps("Quick-add from anywhere", quickAddSteps, "steps-quickadd.png")
-steps("Syllabus → calendar", syllabusSteps, "steps-syllabus-phone.png", phone: true)
-steps("Quick-add from anywhere", quickAddSteps, "steps-quickadd-phone.png", phone: true)
+// Portfolio versions (its "Project details" already has these headings): no title, plus one column for phones.
+steps("Syllabus → calendar", syllabusSteps, "steps-syllabus-plain.png", titled: false)
+steps("Quick-add from anywhere", quickAddSteps, "steps-quickadd-plain.png", titled: false)
+steps("Syllabus → calendar", syllabusSteps, "steps-syllabus-phone.png", phone: true, titled: false)
+steps("Quick-add from anywhere", quickAddSteps, "steps-quickadd-phone.png", phone: true, titled: false)
