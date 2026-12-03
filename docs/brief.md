@@ -181,6 +181,6 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 2026-12-02 (end of session 4):
 - Milestone 5 (/move and /delete) is done and pushed, after two hand-test rounds. Final shape: Google searches only calendars you own (shared ones never requested); Apple warns only on events organized by someone else; calendar names on results; started events last; bubble clicks open the event. /move hours: context and meal words first, in any word order and with minutes ("fri dinner 8:30" → 8:30 PM), else the event's evening keeps 8–11 PM, else the normal default; never midnight–6 AM unless typed; "Couldn't read “2”: type 2am or 2pm" when no rule fits ("wed evening 2"). Counts after of/with/for stay in titles. Phrase table: 223 strict rows, all passing.
 - Privacy policy (site) pushed: "calendars you own".
-- Repo prepared for going public (visibility not changed; owner decides when). Older commits contain a real course list until the history rewrite (owner asked 2026-12-02).
+- Repo prepared for going public (visibility not changed; owner decides when). History rewritten 2026-12-02 so no commit contains a real course list (made-up courses throughout).
 - Next: milestone 4 work: more real wide screenshots into tests/private-fixtures; whether large captures over 300 ms need work.
 - Open/fragile: titles ending in Hall/Center/Gym typed on a row are read as places; click-away and ⇧⌘E behaviour only checked by imitation; "Mon/Wed/Fri" in a paragraph read as dates; the two meal-word gaps in known limits.
