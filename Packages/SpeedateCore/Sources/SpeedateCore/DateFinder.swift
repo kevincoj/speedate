@@ -109,7 +109,7 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
     /// A bare range right after a day ("wed 10-11").
     private static let bareRangeAfterDay = Patterns.regex(#"^\s+(\d{1,2})\s*(?:-|–|—|to)\s*(\d{1,2})\b\#(bareEnd)"#)
     /// A bare number or range right before a day ("standup 7 tmr", "dinner 7-9 sat"). Only used with a context word.
-    private static let bareBeforeDay = Patterns.regex(#"(?<![\w/:.-])(\d{1,2})(?:\s*(?:-|–|—|to)\s*(\d{1,2}))?\s+$"#)
+    private static let bareBeforeDay = Patterns.regex(#"(?<![\w/:.-])(?<!\b(?:of|with|for)\s)(\d{1,2})(?:\s*(?:-|–|—|to)\s*(\d{1,2}))?\s+$"#)
 
     private static let timeRange = Patterns.regex(
         #"(?<![\d/:.-])\b(\d{1,2})(?::(\d{2}))?\#(meridiem)?\s*(?:-|–|—|\bto\b|\buntil\b|\btill\b)\s*(\d{1,2})(?::(\d{2}))?\#(meridiem)?(?![a-z\d])"#
@@ -357,7 +357,9 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         }
         for m in timeWithColon.allMatches(in: text) where free(m.range) {
             guard let h = int(m, 1), let mi = int(m, 2), h <= 23, mi < 60 else { continue }
-            let (hour, sure) = ambiguous(h)
+            var (hour, sure) = ambiguous(h)
+            // "dinner fri 8:30" → 8:30 PM: a meal or context word decides with minutes too (owner, 2026-12-02).
+            if !sure, (1...11).contains(h), TimeContext.kind(in: text) != nil { hour = TimeContext.hour(forBare: h, in: text) }  // 12:30 stays 12:30 PM
             add(TimeMatch(range: m.range, hour: hour, minute: mi, end: nil, confidence: sure ? .confident : .guess, vague: false, removeFromTitle: true))
         }
         for m in noonMidnight.allMatches(in: text) where free(m.range) {
@@ -399,7 +401,8 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
             }
             // Before the day: needs a context word, and not before a calendar date ("midterm 2 dec 8").
             if case .absolute = day.kind { continue }
-            guard hasContext, day.range.location > 0,
+            // Not when a clear time was already typed ("movie 2 sat 7pm": 2 stays in the title).
+            guard hasContext, day.range.location > 0, !found.contains(where: { $0.confidence == .confident }),
                   let m = bareBeforeDay.firstMatch(in: ns.substring(to: day.range.location)) else { continue }
             let r = m.range
             let numbers = NSRange(location: r.location, length: (m.range(at: 2).location == NSNotFound ? NSMaxRange(m.range(at: 1)) : NSMaxRange(m.range(at: 2))) - r.location)
@@ -417,7 +420,20 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
             let first = m.range(at: 2).location != NSNotFound
             let num = first ? m.range(at: 2) : m.range(at: 3)
             let word = text.substring(first ? m.range(at: 1) : m.range(at: 4))
-            guard free(num), let h = Int(text.substring(num)), let hour = TimeContext.clearHour(h, word: word) else { continue }
+            // The word's rule if it covers the hour, else (word first) the normal default (1–7 PM, 8–11 AM, 12 noon).
+            guard free(num), !found.contains(where: { $0.confidence == .confident }), let h = Int(text.substring(num)), (1...12).contains(h)
+            else { continue }
+            // The default only for "coffee 2" ending the phrase or before a day ("wed coffee 2"); "2 coffee", "movie 2 night"
+            // keep their numbers unless the word's own rule covers it.
+            var hour = TimeContext.clearHour(h, word: word)
+            if hour == nil, first {
+                let tail = ns.substring(from: NSMaxRange(num)).trimmingCharacters(in: .whitespaces)
+                if tail.isEmpty || days.contains(where: { $0.range.location >= NSMaxRange(num)
+                    && ns.substring(with: NSRange(location: NSMaxRange(num), length: $0.range.location - NSMaxRange(num))).trimmingCharacters(in: .whitespaces).isEmpty }) {
+                    hour = TimeContext.hour(forBare: h, in: "")
+                }
+            }
+            guard let hour else { continue }
             // "8 dinner" only at the start or right after a day ("fri 8 dinner"): in "room 7 dinner" or "top 5 movie
             // picks" the number belongs to the word before it.
             if !first {

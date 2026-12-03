@@ -220,7 +220,7 @@ public enum MovePlanner {
         }
         for m in looseNumber.matches(in: rest, range: NSRange(location: 0, length: ns.length)) {
             // "week 2", "in 3 hours", "next 2 weeks": counts, not hours.
-            if ns.substring(to: m.range.location).range(of: #"(?i)\b(?:week|wk|in|next|every|the)\s+$"#, options: .regularExpression) != nil { continue }
+            if ns.substring(to: m.range.location).range(of: #"(?i)\b(?:week|wk|in|next|every|the|of|with|for)\s+$"#, options: .regularExpression) != nil { continue }
             guard let h = Int(ns.substring(with: m.range(at: 1))), (1...12).contains(h) else { continue }
             // A time was read: this number was dropped only if it sits right after a part-of-day or meal word that used
             // its own time instead ("evening 2" → 6 PM). "wed at 3 room 2" or "brunch 11" (its own 11 AM) are fine.

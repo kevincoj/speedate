@@ -254,6 +254,28 @@ top 5 movie picks fri                   | Top 5 movie picks      | all-day Fri D
 fri dinner 12                           | Dinner                 | Sat Dec 5 12:00 AM–1:00 AM (guess)   | -
 [move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed 5 dinner | * | Wed Dec 2 5:00 PM–6:00 PM (guess) | *
 [move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed dinner 12 | * | none | *
+# Owner 2026-12-02: meal/context words apply with minutes; a number right after of/with/for is a count; a stray
+# number before a day+time stays in the title.
+fri dinner 8:30                         | Dinner                 | Fri Dec 4 8:30 PM–9:30 PM (guess)    | -
+dinner fri 8:30                         | Dinner                 | Fri Dec 4 8:30 PM–9:30 PM (guess)    | -
+breakfast 7:30 tmr                      | Breakfast              | Tue Dec 1 7:30 AM–8:30 AM (guess)    | -
+movie 2 sat 7pm                         | Movie 2                | Sat Dec 5 7:00 PM–8:00 PM (sure)     | -
+party of 6 sat                          | Party of 6             | all-day Sat Dec 5                    | -
+dinner with 8 fri                       | Dinner with 8          | Fri Dec 4 7:00 PM–8:00 PM (guess)    | -
+lunch for 2 wed                         | Lunch for 2            | Wed Dec 2 12:00 PM–1:00 PM (guess)   | -
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed dinner 8:30 | * | Wed Dec 2 8:30 PM–9:30 PM (guess) | *
+# Review: a count before or inside a title isn't the default hour; 12:30 with dinner stays 12:30 PM.
+2 coffee fri                            | 2 coffee               | all-day Fri Dec 4                    | -
+movie 2 night fri                       | Movie 2 night          | all-day Fri Dec 4                    | -
+dinner 12:30 fri                        | Dinner                 | Fri Dec 4 12:30 PM–1:30 PM (guess)   | -
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed dinner 12:30 | * | Wed Dec 2 12:30 PM–1:30 PM (guess) | *
+# /move: a meal/context word whose rule doesn't cover the hour uses the normal default, as a guess (as quick-add does).
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed coffee 2 | * | Wed Dec 2 2:00 PM–3:00 PM (guess) | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed show 2  | * | Wed Dec 2 2:00 PM–3:00 PM (guess) | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed party 2 | * | Wed Dec 2 2:00 PM–3:00 PM (guess) | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed lunch 3 | * | Wed Dec 2 3:00 PM–4:00 PM (guess) | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed dinner 2 | * | Wed Dec 2 2:00 PM–3:00 PM (guess) | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed evening 2 | * | none | *
 # No meal/context word and no rule: still said.
 [move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed morning 3 | * | none | *
 [move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed brunch 11 | * | Wed Dec 2 11:00 AM–12:00 PM | *
