@@ -73,6 +73,13 @@ final class AppleCalendarProvider: CalendarEditing {
             event.endDate = end
             event.location = draft.location.isEmpty ? nil : draft.location
             event.notes = draft.notes
+            if let r = draft.repeats {
+                event.addRecurrenceRule(EKRecurrenceRule(
+                    recurrenceWith: r.isDaily ? .daily : .weekly, interval: r.interval,
+                    daysOfTheWeek: r.isDaily ? nil : r.weekdays.compactMap { EKWeekday(rawValue: $0).map(EKRecurrenceDayOfWeek.init) },
+                    daysOfTheMonth: nil, monthsOfTheYear: nil, weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: nil,
+                    end: r.lastMoment(calendar: .current).map { EKRecurrenceEnd(end: $0) }))
+            }
             try store.save(event, span: .thisEvent, commit: true)
             return .sent(eventID: event.eventIdentifier ?? "")
         } catch {
@@ -83,7 +90,8 @@ final class AppleCalendarProvider: CalendarEditing {
 
     func delete(eventID: String) throws {
         guard let event = store.event(withIdentifier: eventID) else { return }
-        try store.remove(event, span: .thisEvent, commit: true)
+        // A repeating event Speedate added goes as a whole series (Undo).
+        try store.remove(event, span: event.hasRecurrenceRules ? .futureEvents : .thisEvent, commit: true)
     }
 
     // MARK: /move and /delete

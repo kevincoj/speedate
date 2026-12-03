@@ -31,6 +31,11 @@ public enum GoogleEventJSON {
             body["start"] = ["dateTime": f.string(from: start), "timeZone": timeZone.identifier]
             body["end"] = ["dateTime": f.string(from: end), "timeZone": timeZone.identifier]
         }
+        if let repeats = draft.repeats {
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = timeZone
+            body["recurrence"] = [repeats.rrule(allDay: draft.isAllDay, calendar: cal)]
+        }
         return body
     }
 }

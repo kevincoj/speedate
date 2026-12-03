@@ -481,6 +481,14 @@ enum SelfCheck {
         func waitFor(_ condition: () -> Bool) { let end = Date().addingTimeInterval(3); while !condition() && Date() < end { settle(0.05) } }
 
         quickAdd.show()
+        // Repeating (milestone 6): the Repeats line shows only for a repeating event.
+        quickAdd.typeInTopBox("math 47 lecture mwf 10–10:50")
+        settle()
+        print("      repeats: \(quickAdd.shownRepeats ?? "hidden")")
+        check(quickAdd.shownRepeats?.hasPrefix("Mon, Wed, Fri · until ") == true, "Repeating: “math 47 lecture mwf 10–10:50” shows “Repeats: Mon, Wed, Fri · until …”")
+        quickAdd.typeInTopBox("dinner tmr 7pm")
+        settle()
+        check(quickAdd.shownRepeats == nil, "Repeating: a one-off event has no Repeats line")
         quickAdd.typeInTopBox("/")
         settle()
         print("      /: \(quickAdd.shownCommandLines)")

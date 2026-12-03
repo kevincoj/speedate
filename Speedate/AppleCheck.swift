@@ -227,5 +227,20 @@ final class AppleCheck {
         back = readBack(allDay)
         expect(back.count == 1 && cal.startOfDay(for: back[0].startDate) == day(3) && cal.startOfDay(for: back[0].endDate) == day(4), "All-day Undo: back on its two days")
         _ = deleted
+
+        // Quick-add of a repeating event (milestone 6): saved as one repeating event, and Undo removes the whole series.
+        let typed = "\(Self.prefix) class mwf 10am for 2 weeks"
+        let draft = QuickAddParser().parse(typed, now: Date())
+        let classTitle = draft.title
+        expect(draft.repeats?.weekdays == [2, 4, 6], "Repeating add: “\(typed)” reads as Mon, Wed, Fri")
+        let item = OutboxItem(draft: draft, sourceText: typed,
+                              destination: Destination(provider: .apple, calendarID: Self.calendarName, calendarName: Self.calendarName))
+        guard case .sent(let eventID) = await apple.send(item) else { throw Stop("the repeating event couldn't be saved") }
+        back = readBack(classTitle)
+        let days = Set(back.map { cal.component(.weekday, from: $0.startDate) })
+        expect(back.count == 6 && days == [2, 4, 6] && back.allSatisfy { cal.component(.hour, from: $0.startDate) == 10 } && back[0].hasRecurrenceRules,
+               "Repeating add: 6 classes over 2 weeks, all Mon/Wed/Fri at 10 AM, one repeating event (\(back.map(when)))")
+        try apple.delete(eventID: eventID)
+        expect(readBack(classTitle).isEmpty, "Repeating add Undo: the whole series is gone")
     }
 }

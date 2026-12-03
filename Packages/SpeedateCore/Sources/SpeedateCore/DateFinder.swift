@@ -236,8 +236,16 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         return found.sorted { $0.range.location < $1.range.location }
     }
 
-    /// "mwf" → [Mon, Wed, Fri]; nil if the letters aren't a day code (each day once, at least two days).
+    /// Class-schedule codes people write. Other words made of day letters ("mr", "ft", "tw", "mt", "wtf") aren't days
+    /// (review 2026-12-03).
+    /// Also counted: 3+ letters with R, Tu or Th in them ("MWR", "TWR", "MTuWThF"), letters only schedules use.
+    static let scheduleCodes: Set<String> = ["mw", "mf", "wf", "mwf", "tth", "tuth", "tr", "wr", "tf", "mtwr", "mtwrf", "mtwthf", "mtwth"]
+
+    /// "mwf" → [Mon, Wed, Fri]; nil if the letters aren't a schedule code.
     static func classDays(_ code: String) -> [Int]? {
+        let code = code.lowercased()
+        guard scheduleCodes.contains(code)
+            || (code.count >= 3 && (code.contains("r") || code.contains("tu") || code.contains("th"))) else { return nil }
         var rest = Substring(code)
         var days: [Int] = []
         let units: [(String, Int)] = [("th", 5), ("tu", 3), ("m", 2), ("t", 3), ("w", 4), ("r", 5), ("f", 6)]
@@ -507,7 +515,9 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
 
             guard let (date, dayConfidence) = resolve(day.kind, time: time, now: now, calendar: calendar) else { continue }
             var hit = makeHit(day: date, dayRange: day.keepInTitle ? nil : day.range, dayConfidence: dayConfidence, time: time, calendar: calendar)
-            if day.keepInTitle, hit.ranges.isEmpty || hit.ranges == [day.range] { hit.ranges = time.map { [$0.range] } ?? [] }
+            // Letters kept in the title: the hit sits at its time, or at the letters when there's no time (never empty:
+            // every hit has a place in the text; an empty one crashed sorting, review 2026-12-03).
+            if day.keepInTitle, hit.ranges.isEmpty || hit.ranges == [day.range] { hit.ranges = time.map { [$0.range] } ?? [day.range] }
             if case .absolute = day.kind {} else { hit.isRelative = true }
 
             // "tonight" said after 7 PM: the next full hour.
@@ -541,7 +551,7 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
             hit.isRelative = true
             hits.append(hit)
         }
-        return hits.sorted { $0.ranges[0].location < $1.ranges[0].location }
+        return hits.sorted { ($0.ranges.first?.location ?? .max) < ($1.ranges.first?.location ?? .max) }
     }
 
     private func makeHit(day: Date, dayRange: NSRange?, dayConfidence: Confidence, time: TimeMatch?, calendar: Calendar) -> DateHit {
