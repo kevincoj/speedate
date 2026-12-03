@@ -289,6 +289,9 @@ dinner 12:30 fri                        | Dinner                 | Fri Dec 4 12:
 [move Dinner with bibbi · Tue Dec 1 7:00 PM–8:00 PM] wed 0:30    | * | Wed Dec 2 12:30 AM–1:30 AM | *
 
 ## open
+# Known limit (owner chose not to fix, 2026-12-02): more words after the hour, so no default for it.
+dinner 2 dodd hall fri                  | * | * | *
+[move Office hours · Tue Dec 1 9:00 AM–10:00 AM] wed coffee 2 room 4 | * | * | *
 # Results are shown, not checked. Each needs a rule decision.
 # Found by the final milestone 1 review (2026-11-30):
 meeting tmr 3 a lot of people
