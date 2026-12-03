@@ -125,6 +125,11 @@ final class Demo {
             try await Self.makeGIF(from: both, to: gif)
             try await saveStills(scene1, name: "scene1")
             try await saveStills(scene2, name: "scene2")
+            // The demo account's address must not be readable anywhere in the videos (the GIF is made from them).
+            for video in [scene1, scene2] {
+                let hits = await addressSightings(in: video)
+                expect(hits.isEmpty, "Recording, \(video.lastPathComponent): the demo account's address never readable (checked every 0.2 s\(hits.isEmpty ? "" : "; seen at " + hits.joined(separator: ", ")))")
+            }
             // What a viewer can actually read in the recording (the page can hold names it doesn't show).
             for (still, wanted) in [("scene1 October", ["Midterm 1"]), ("scene1 November", ["Midterm 2"]),
                                     ("scene1 December", ["Project", "Final exam"]), ("scene2 Oct 7", ["Dinner with sam"])] {
@@ -180,20 +185,61 @@ final class Demo {
         if let normal = UserDefaults.standard.string(forKey: "googleEmail"), normal.lowercased() == email.lowercased() {
             throw Stop("The demo's sign-in is the account Speedate normally uses, so it stopped before saving anything. Run scripts/demo-sign-in.sh and pick the demo account.")
         }
-        demoCalendar = primary
         demoEmail = email
-        note("Google demo account: \(email) · saving to “\(primary.name)” (normal sign-in not used)")
+
+        // A calendar named “Speedate” in the demo account, so the popups show “Google · Speedate”, not the address.
+        // Speedate's Google access can't create calendars, so the first run fills in Google Calendar's own
+        // “Create new calendar” form in the demo Chrome window, as you would by hand.
+        var speedate = calendars.first { !$0.isPrimary && $0.name == Self.calendarName }
+        if speedate == nil {
+            speedate = try await createCalendarInDemoChrome()
+            note("Created the calendar “\(Self.calendarName)” in the demo account (Google Calendar's own form, in the demo Chrome window)")
+        }
+        guard let speedate else { throw Stop("No “\(Self.calendarName)” calendar in the demo account.") }
+        demoCalendar = speedate
+        note("Google demo account: \(email) · saving to “\(speedate.name)” (normal sign-in not used)")
 
         if let old = try? String(contentsOf: eventsFile, encoding: .utf8) {
             let ids = old.split(separator: "\n").map(String.init)
-            for id in ids { try await demoGoogle.delete(eventID: id, calendarID: primary.id) }
+            for id in ids {  // runs before 2026-12-03 saved to the main calendar
+                try await demoGoogle.delete(eventID: id, calendarID: speedate.id)
+                try await demoGoogle.delete(eventID: id, calendarID: primary.id)
+            }
             try? FileManager.default.removeItem(at: eventsFile)
             note("Deleted \(ids.count) event(s) left in the demo account by an interrupted run")
         }
-        let existing = try await demoGoogle.upcoming(Self.window).filter { $0.destination.calendarID == primary.id }
+        // Every calendar the account owns shows in the month view, so all must be empty in those months.
+        let existing = try await demoGoogle.upcoming(Self.window)
         guard existing.isEmpty else {
-            throw Stop("The demo account's calendar already has \(existing.count) event(s) between Oct and Dec 2026 that the demo didn't make; the demo won't delete them. Remove them in that account's Google Calendar, then record again.")
+            throw Stop("The demo account already has \(existing.count) event(s) between Oct and Dec 2026 that the demo didn't make; the demo won't delete them. Remove them in that account's Google Calendar, then record again.")
         }
+    }
+
+    static let calendarName = "Speedate"
+
+    private func createCalendarInDemoChrome() async throws -> CalendarInfo {
+        let window = DemoChrome(dataFolder: DemoSignIn.chromeFolder(out))
+        let result: String
+        do {
+            try await window.start(Self.calendarURL("settings/createcalendar"), frame: CGRect(x: 80, y: 80, width: 900, height: 700))
+            guard await window.waitForText(["Create new calendar"], timeout: 20) else {
+                throw Stop("Google Calendar's “Create new calendar” page didn't open in the demo Chrome window.")
+            }
+            _ = await window.dismissPrompts()
+            result = try await window.createCalendar(named: Self.calendarName)
+        } catch {
+            await window.quit()
+            throw error
+        }
+        for _ in 0..<40 {
+            if let c = try await demoGoogle.listCalendars().calendars.first(where: { !$0.isPrimary && $0.name == Self.calendarName }) {
+                await window.quit()
+                return c
+            }
+            try await Task.sleep(nanoseconds: 500_000_000)
+        }
+        await window.quit()
+        throw Stop("Couldn't create the “\(Self.calendarName)” calendar in the demo account (\(result)). Create it by hand in the demo Chrome window (scripts/demo-sign-in.sh opens it), then record again.")
     }
 
     private func recordSaved(_ id: String) {
@@ -250,6 +296,29 @@ final class Demo {
     static func calendarURL(_ view: String) -> URL { URL(string: "https://calendar.google.com/calendar/u/0/r/\(view)")! }
 
     /// Cuts from the stage to the calendar window once `wanted` shows there, and back afterwards.
+    /// Times (s) where the text reader sees the demo address, its name part, or "gmail" in a video frame.
+    private func addressSightings(in video: URL) async -> [String] {
+        let local = demoEmail.split(separator: "@").first.map { String($0).lowercased() } ?? demoEmail.lowercased()
+        let needles = [demoEmail.lowercased(), local, "gmail", "@g"].filter { !$0.isEmpty }
+        let asset = AVURLAsset(url: video)
+        guard let duration = try? await asset.load(.duration).seconds else { return ["(couldn't open the video)"] }
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        var hits: [String] = []
+        var t = 0.0
+        while t < duration {
+            if let image = try? await generator.image(at: CMTime(seconds: t, preferredTimescale: 600)).image {
+                let text = ((try? TextReader.read(image)) ?? []).map(\.text).joined(separator: " ").lowercased()
+                if needles.contains(where: { text.contains($0) }) { hits.append(String(format: "%.1f s", t)) }
+            } else {
+                hits.append(String(format: "%.1f s (frame unreadable)", t))
+            }
+            t += 0.2
+        }
+        return hits
+    }
+
     private func showCalendar(_ view: String, waitingFor wanted: [String], scene: String, what: String) async -> Bool {
         do { try await chrome.navigate(Self.calendarURL(view)) } catch { return false }
         let shown = await chrome.waitForText(wanted, timeout: 15)

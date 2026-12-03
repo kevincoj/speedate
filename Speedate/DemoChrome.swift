@@ -186,6 +186,27 @@ final class DemoChrome {
 
     func pageZoom() async -> Double { (try? await number("Math.round(window.outerWidth / window.innerWidth * 100)")) ?? 0 }
 
+    /// Fills in Google Calendar's "Create new calendar" form (settings/createcalendar) and presses its button.
+    func createCalendar(named name: String) async throws -> String {
+        try await string("""
+        (() => {
+          const visible = e => e.offsetParent !== null;
+          const field = [...document.querySelectorAll('input[type=text],input:not([type])')].filter(visible)[0];
+          if (!field) return 'name field not found';
+          field.focus();
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+          setter.call(field, \(String(reflecting: name)));
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+          field.dispatchEvent(new Event('change', { bubbles: true }));
+          const button = [...document.querySelectorAll('button,[role=button]')].filter(visible)
+            .find(e => /^create calendar$/i.test((e.innerText || '').trim()));
+          if (!button) return 'button not found';
+          button.click();
+          return 'submitted';
+        })()
+        """)
+    }
+
     func html() async throws -> String { try await string("document.documentElement.outerHTML") }
     func text() async throws -> String { try await string("document.body ? document.body.innerText : ''") }
 
