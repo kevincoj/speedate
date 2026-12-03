@@ -4,7 +4,7 @@ import XCTest
 
 /// Milestone 3 step 2: the checklist (keys, editing mode, already added) and the batch summary.
 final class ChecklistTests: XCTestCase {
-    /// The owner's Math 61 exam times, captured on Tue Dec 1 2026: both midterms past, the final upcoming.
+    /// A Math 61 exam list, as captured on Tue Dec 1 2026: both midterms past, the final upcoming.
     private func exams() -> [CapturedEvent] {
         let lines = CaptureCases.layout([
             "Midterm 1:    11:00 am – 11:50 am Friday, October 23",

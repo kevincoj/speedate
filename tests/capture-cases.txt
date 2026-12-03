@@ -173,7 +173,7 @@ events: 1
 best: Final exam | Sat Dec 12 8:00 AM–9:00 AM (sure) | -
 reference: none
 
-=== Exam times list: time before the date on each line (Math 61 syllabus; each line is its own event)
+=== Exam times list: time before the date on each line (a Math 61 exam list; each line is its own event)
 now: Tue Dec 1 2026 4:55 AM
 text:
 Midterm 1:    11:00 am – 11:50 am Friday, October 23
