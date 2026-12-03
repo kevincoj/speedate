@@ -186,6 +186,6 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 - Privacy policy (site) pushed: "calendars you own".
 - Repo made public by the owner (2026-12-02), after the history rewrite so no commit contains a real course list.
 - README demo now ends in a throwaway Google account's Google Calendar (real saves, deleted afterwards); see the demo decision.
-- Demo polished (title cards from the first frame, 0.4 s cross-fades, the calendar label only over the calendar); visuals made from its frames (three-panel social preview and portfolio cover, step strips in the README and the portfolio's "Project details"). Speedate pushed except the latest commit; portfolio changes committed locally, waiting on the owner's OK to push. The social preview is uploaded by hand in GitHub's settings.
+- Demo polished (title cards from the first frame, 0.4 s cross-fades, the calendar label only over the calendar); visuals made from its frames (three-panel social preview and portfolio cover, step strips in the README and the portfolio's "Project details"). Both pushed 2026-12-02 (portfolio deploy checked live). Left for the owner: upload docs/social-preview.png in the repo's Settings → Social preview.
 - Next: milestone 4 work: more real wide screenshots into tests/private-fixtures; whether large captures over 300 ms need work.
 - Open/fragile: titles ending in Hall/Center/Gym typed on a row are read as places; click-away and ⇧⌘E behaviour only checked by imitation; "Mon/Wed/Fri" in a paragraph read as dates; the two meal-word gaps in known limits.
