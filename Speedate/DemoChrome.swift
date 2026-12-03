@@ -208,14 +208,6 @@ final class DemoChrome {
     }
 
     func html() async throws -> String { try await string("document.documentElement.outerHTML") }
-    /// The page as shown (Chrome's own screenshot of the window's page, at the screen's scale).
-    func screenshot() async throws -> CGImage {
-        let r = try await page!.call("Page.captureScreenshot", ["format": "png"])
-        guard let b64 = r["data"] as? String, let data = Data(base64Encoded: b64),
-              let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw Problem("Chrome: screenshot unreadable") }
-        return image
-    }
     func text() async throws -> String { try await string("document.body ? document.body.innerText : ''") }
 
     /// Waits until every string shows on the page; false if they don't within `timeout` seconds.

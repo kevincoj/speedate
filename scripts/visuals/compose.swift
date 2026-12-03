@@ -87,12 +87,12 @@ func arrow(center c: NSPoint, size: CGFloat) {
 
 // MARK: Hero (before → after)
 
-// The three moments, each a real crop of a recorded frame (frame pixels: 1280×800 stills, the schedule still at 2×).
+// The three moments, each a real crop of a recorded frame (1280×800 stills).
 let checklistFrame = load("scene1-3-checklist.png")
 let panels: [(label: String, image: NSImage, crop: NSRect)] = [
     ("SYLLABUS", checklistFrame, NSRect(x: 163, y: 150, width: 560, height: 200)),       // the table (left 3 columns), above the popup
     ("SPEEDATE", checklistFrame, NSRect(x: 255, y: 382, width: 720, height: 296)),      // "4 events found" and the 4 ticked rows
-    ("GOOGLE CALENDAR", load("schedule.png"), NSRect(x: 112, y: 170, width: 760, height: 294)),  // Schedule view rows
+    ("GOOGLE CALENDAR", load("scene1-6-schedule.png"), NSRect(x: 90, y: 130, width: 608, height: 235)),  // scene 1 ending: Schedule view rows
 ]
 
 /// Syllabus → checklist → Google Calendar: three panels of one height in a row, small arrows between them.
@@ -157,7 +157,7 @@ let syllabusSteps = [
     ("drag.png", "Press ⇧⌘E and drag over the dates"),
     ("scene1-3-checklist.png", "Check the list: every row is editable"),
     ("scene1-5-bubble.png", "Press Enter: 4 events added"),
-    ("scene1-8-december.png", "They're in your Google Calendar"),
+    ("scene1-6-schedule.png", "They're in your Google Calendar"),
 ]
 let quickAddSteps = [
     ("scene2-2-d.png", "Press ⇧⌘D in any app"),

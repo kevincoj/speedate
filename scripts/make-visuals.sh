@@ -10,7 +10,7 @@ work=$(mktemp -d)
 swiftc -O -o "$work/grab" scripts/visuals/grab-frame.swift
 swiftc -O -o "$work/compose" scripts/visuals/compose.swift
 mkdir -p "$work/frames" evidence/visuals
-cp demo/frames/scene*.png demo/frames/schedule.png "$work/frames/"
+cp demo/frames/scene*.png "$work/frames/"
 # Scene 1 moments not saved as stills: the clean syllabus (before the drag) and the full drag selection.
 "$work/grab" demo/speedate-scene1-syllabus.mp4 ${SYLLABUS_AT:-2.4} "$work/frames/syllabus.png"
 "$work/grab" demo/speedate-scene1-syllabus.mp4 ${DRAG_AT:-3.6} "$work/frames/drag.png"
