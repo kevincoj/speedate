@@ -1,0 +1,109 @@
+import XCTest
+@testable import SpeedateCore
+import SpeedateCases
+
+/// Captured schedules (milestone 6 step 2): typing on a repeating checklist row changes only the schedule,
+/// and a schedule with no time starts unticked.
+final class CaptureScheduleTests: XCTestCase {
+    var cal: Calendar { CaseTable.calendar }
+    let parser = QuickAddParser()
+
+    func at(_ text: String) -> Date {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = CaseTable.timeZone
+        f.dateFormat = "EEE MMM d yyyy h:mm a"
+        return f.date(from: text)!
+    }
+    var now: Date { at("Thu Dec 3 2026 10:00 AM") }
+
+    func captured(_ lines: [String]) -> [CapturedEvent] {
+        CaptureExtractor().extract(CaptureCases.layout(lines), now: now, calendar: cal).events
+    }
+    var lecture: EventDraft { captured(["Lecture: TR 2:00–3:15 PM, Royce 190"])[0].draft }
+    func day(_ d: Date?) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = CaseTable.timeZone
+        f.dateFormat = "EEE MMM d yyyy h:mm a"
+        return d.map(f.string) ?? "-"
+    }
+
+    func testCapturedLectureStartsAsAGuess() {
+        let d = lecture
+        XCTAssertEqual(d.title, "Lecture")
+        XCTAssertEqual(d.location, "Royce 190")
+        XCTAssertEqual(d.repeats?.startConfidence, .guess)
+        XCTAssertEqual(day(d.start), "Thu Dec 3 2026 2:00 PM")
+    }
+
+    func testStartingMovesTheStartAndAGuessedEnd() {
+        let d = parser.edit(lecture, with: "starting jan 5", now: now, calendar: cal)
+        XCTAssertEqual(day(d.start), "Tue Jan 5 2027 2:00 PM")
+        XCTAssertEqual(day(d.end), "Tue Jan 5 2027 3:15 PM")
+        XCTAssertEqual(d.repeats?.startConfidence, .confident)
+        XCTAssertEqual(day(d.repeats?.until), "Thu Mar 11 2027 12:00 AM")  // 10 weeks from Jan 5, still a guess
+        XCTAssertEqual(d.repeats?.endConfidence, .guess)
+        XCTAssertEqual(d.title, "Lecture")
+        XCTAssertEqual(d.location, "Royce 190")
+    }
+
+    func testUntilChangesOnlyTheEnd() {
+        let d = parser.edit(lecture, with: "until mar 12", now: now, calendar: cal)
+        XCTAssertEqual(day(d.start), "Thu Dec 3 2026 2:00 PM")
+        XCTAssertEqual(day(d.repeats?.until), "Fri Mar 12 2027 12:00 AM")  // as typed, like quick-add
+        XCTAssertEqual(d.repeats?.endConfidence, .confident)
+        XCTAssertEqual(d.repeats?.startConfidence, .guess)
+        XCTAssertEqual(d.repeats?.weekdays, [3, 5])
+    }
+
+    func testForWeeks() {
+        let d = parser.edit(lecture, with: "for 8 weeks", now: now, calendar: cal)
+        XCTAssertEqual(day(d.repeats?.until), "Tue Jan 26 2027 12:00 AM")
+        XCTAssertEqual(d.repeats?.endConfidence, .confident)
+    }
+
+    func testNewDaysAndTime() {
+        let d = parser.edit(lecture, with: "mwf 9am", now: now, calendar: cal)
+        XCTAssertEqual(d.repeats?.weekdays, [2, 4, 6])
+        XCTAssertEqual(day(d.start), "Fri Dec 4 2026 9:00 AM")
+        XCTAssertEqual(d.title, "Lecture")
+    }
+
+    /// Review 2026-12-03: a day typed without "starting" left the row half-changed; a new time cut the class to an hour.
+    func testAWeekdayChangesTheDaysAndKeepsTheLength() {
+        let d = parser.edit(lecture, with: "fri 3pm", now: now, calendar: cal)
+        XCTAssertEqual(d.repeats?.weekdays, [6])
+        XCTAssertEqual(day(d.start), "Fri Dec 4 2026 3:00 PM")
+        XCTAssertEqual(day(d.end), "Fri Dec 4 2026 4:15 PM")
+    }
+
+    func testADateIsTheNewStart() {
+        let d = parser.edit(lecture, with: "jan 5", now: now, calendar: cal)
+        XCTAssertEqual(day(d.start), "Tue Jan 5 2027 2:00 PM")
+        XCTAssertEqual(d.repeats?.weekdays, [3, 5])
+        XCTAssertEqual(d.repeats?.startConfidence, .confident)
+        XCTAssertEqual(day(d.repeats?.until), "Thu Mar 11 2027 12:00 AM")
+        XCTAssertEqual(d.repeats?.endConfidence, .guess)
+    }
+
+    func testNewDaysWithATimeKeepTheLength() {
+        let d = parser.edit(lecture, with: "tue/thu 3pm", now: now, calendar: cal)
+        XCTAssertEqual(day(d.start), "Thu Dec 3 2026 3:00 PM")
+        XCTAssertEqual(day(d.end), "Thu Dec 3 2026 4:15 PM")
+    }
+
+    func testOneOffRowsAreUnchangedByThis() {
+        var one = parser.parse("dentist fri 3pm", now: now, calendar: cal)
+        one = parser.edit(one, with: "sat 4pm", now: now, calendar: cal)
+        XCTAssertNil(one.repeats)
+        XCTAssertEqual(day(one.start), "Sat Dec 5 2026 4:00 PM")
+    }
+
+    func testNoTimeStartsUnticked() {
+        let events = captured(["Lectures meet Mon/Wed/Fri", "", "Midterm: Thu Feb 4, 11:00 AM–12:15 PM"])
+        XCTAssertEqual(events.count, 2)
+        let list = Checklist(events: events, now: now, calendar: cal)
+        XCTAssertEqual(list.rows.map(\.ticked), [false, true])
+    }
+}

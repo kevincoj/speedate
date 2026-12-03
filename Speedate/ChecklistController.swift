@@ -350,7 +350,7 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
             v.widthAnchor.constraint(equalTo: rowsStack.widthAnchor).isActive = true
             return v
         }
-        scrollHeight.constant = CGFloat(min(list.rows.count, Self.visibleRows)) * Self.rowHeight
+        scrollHeight.constant = list.rows.prefix(Self.visibleRows).reduce(CGFloat(0)) { $0 + Self.rowHeight + ($1.draft.repeats == nil ? 0 : RowView.repeatsHeight) }
     }
 
     private func render() {
@@ -361,7 +361,8 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
             rowViews[r].editBox.stringValue = list.editText  // keys that came through the list (not the box itself)
         }
         // The row being edited is taller (its box sits under it); the list grows downwards, its top stays put.
-        let height = CGFloat(min(list.rows.count, Self.visibleRows)) * Self.rowHeight + (list.editing != nil ? RowView.boxHeight : 0)
+        let height = list.rows.prefix(Self.visibleRows).reduce(CGFloat(0)) { $0 + Self.rowHeight + ($1.draft.repeats == nil ? 0 : RowView.repeatsHeight) }
+            + (list.editing != nil ? RowView.boxHeight : 0)
         if scrollHeight.constant != height {
             let top = panel.frame.maxY
             scrollHeight.constant = height
@@ -569,6 +570,8 @@ final class RowView: NSView, NSGestureRecognizerDelegate {
     let when = NSTextField(labelWithString: "")
     let title = NSTextField(labelWithString: "")
     let tagLabel = NSTextField(labelWithString: "")
+    /// "Repeats: Tue, Thu · from Thu Dec 3 (guess) · until Tue Feb 9 (guess)", under a repeating row.
+    let repeatsLabel = NSTextField(labelWithString: "")
     let editBox = NSTextField(string: "")
     var onToggle: (() -> Void)?
     /// A click on the row; true when it landed on the title.
@@ -576,6 +579,8 @@ final class RowView: NSView, NSGestureRecognizerDelegate {
     var onDoubleClickTitle: (() -> Void)?
     private var height: NSLayoutConstraint!
     static let boxHeight: CGFloat = 30
+    static let repeatsHeight: CGFloat = 20
+    private var editTop: NSLayoutConstraint!
 
     init() {
         super.init(frame: .zero)
@@ -599,8 +604,13 @@ final class RowView: NSView, NSGestureRecognizerDelegate {
         row.spacing = 10
         row.edgeInsets = NSEdgeInsets(top: 0, left: 6, bottom: 0, right: 8)
         row.translatesAutoresizingMaskIntoConstraints = false
+        repeatsLabel.lineBreakMode = .byTruncatingTail
+        repeatsLabel.isHidden = true
+        repeatsLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
+        addSubview(repeatsLabel)
         addSubview(editBox)
+        editTop = editBox.topAnchor.constraint(equalTo: row.bottomAnchor)
         height = heightAnchor.constraint(equalToConstant: ChecklistController.rowHeight)
         NSLayoutConstraint.activate([
             height,
@@ -612,7 +622,10 @@ final class RowView: NSView, NSGestureRecognizerDelegate {
             tagLabel.widthAnchor.constraint(equalToConstant: 96),
             editBox.leadingAnchor.constraint(equalTo: when.leadingAnchor),
             editBox.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            editBox.topAnchor.constraint(equalTo: row.bottomAnchor),
+            editTop,
+            repeatsLabel.leadingAnchor.constraint(equalTo: when.leadingAnchor),
+            repeatsLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            repeatsLabel.topAnchor.constraint(equalTo: row.bottomAnchor, constant: -6),
         ])
         title.setContentHuggingPriority(.defaultLow, for: .horizontal)
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -659,13 +672,26 @@ final class RowView: NSView, NSGestureRecognizerDelegate {
         let italic = NSFontManager.shared.convert(.systemFont(ofSize: size), toHaveTrait: .italicFontMask)
         box.state = row.ticked ? .on : .off
         when.stringValue = WhenFormatter.string(for: d.when)
-        when.font = d.dateConfidence == .guess ? italic : .systemFont(ofSize: size)
+        if d.repeats != nil, d.isAllDay {
+            // "Lectures meet Mon/Wed/Fri": no time was given, so the row says so (and starts unticked).
+            when.stringValue = when.stringValue.replacingOccurrences(of: ", all day", with: ", no time")
+        }
+        when.font = d.dateConfidence == .guess || (d.repeats != nil && d.isAllDay) ? italic : .systemFont(ofSize: size)
         title.stringValue = d.location.isEmpty ? d.title : "\(d.title) · \(d.location)"
         title.placeholderString = "No title"
         title.font = d.titleConfidence == .guess && !isEditing ? italic : .systemFont(ofSize: size)
 
         editBox.isHidden = !isEditing
-        height.constant = ChecklistController.rowHeight + (isEditing ? Self.boxHeight : 0)
+        let small = NSFont.systemFontSize - 1
+        if let r = d.repeats {
+            let line = NSMutableAttributedString(string: "Repeats: ", attributes: [.font: NSFont.systemFont(ofSize: small), .foregroundColor: NSColor.secondaryLabelColor])
+            line.append(QuickAddController.repeatsLine(r, first: d.start, now: Date(), size: small))
+            repeatsLabel.attributedStringValue = line
+        }
+        repeatsLabel.isHidden = d.repeats == nil
+        let extra = d.repeats == nil ? 0 : Self.repeatsHeight
+        editTop.constant = extra
+        height.constant = ChecklistController.rowHeight + extra + (isEditing ? Self.boxHeight : 0)
 
         let dim = (row.isPast || row.alreadyAdded) && !isEditing
         when.textColor = dim ? .tertiaryLabelColor : .labelColor
@@ -684,5 +710,6 @@ final class RowView: NSView, NSGestureRecognizerDelegate {
         }
         layer?.backgroundColor = isCursor ? NSColor.selectedContentBackgroundColor.withAlphaComponent(0.22).cgColor : nil
         summary = "\(row.ticked ? "☑" : "☐") \(when.stringValue) · \(title.stringValue)\(tagLabel.stringValue.isEmpty ? "" : " · " + tagLabel.stringValue)"
+            + (repeatsLabel.isHidden ? "" : " · " + repeatsLabel.stringValue)
     }
 }

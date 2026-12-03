@@ -35,6 +35,8 @@ public struct CapturedEvent: Equatable, Sendable {
     public var isPast: Bool
     /// nil = read relative to the time of the capture.
     public var reference: ReferenceTime?
+    /// Shown unticked in the checklist even though it's upcoming: a schedule line with days but no time.
+    public var startsUnticked = false
 }
 
 public struct CaptureResult: Sendable {
@@ -77,6 +79,9 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         // Walk top to bottom: standalone timestamps ("Yesterday 9:41 PM", "Sent: …") separate blocks and set
         // the reference for what follows; other rows are grouped into blocks by the gaps between them.
         var blocks: [Block] = []
+        var term = Term()
+        // "Classes begin … / Last day of instruction …" only frame a schedule: without one they're ordinary dates.
+        let hasSchedule = rows.contains { RepeatFinder.find(in: Shorthand.expand(Self.expandDayLetters($0.text))) != nil }
         var allTimestamps: [ReferenceTime] = []
         var lastTimestamp: ReferenceTime?
         var current: Block?
@@ -91,6 +96,11 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             let inline = inlineTimestamps(in: row.text, now: now, calendar: calendar)
             row.clean = row.text.blanking(inline.ranges)
             allTimestamps += inline.stamps
+            // "Classes begin Jan 5 · Last day of instruction Mar 13": the schedule's first and last day, not events.
+            let written = hasSchedule ? termDates(in: row.clean, now: now, calendar: calendar) : (ranges: [], start: nil, end: nil)
+            row.clean = Self.expandDayLetters(row.clean.blanking(written.ranges))
+            term.start = term.start ?? written.start
+            term.end = term.end ?? written.end
 
             if var c = current, let prev = c.rows.last,
                row.y - prev.maxY <= 0.75 * typicalHeight,  // close enough to belong together
@@ -202,7 +212,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         var events: [CapturedEvent] = []
         var listText: [String?] = []
         for block in blocks {
-            for event in self.events(in: block, allText: allText, now: now, calendar: calendar)
+            for event in self.events(in: block, allRows: blocks.flatMap(\.rows), allText: allText, term: term, now: now, calendar: calendar)
             where !events.contains(where: { $0.draft.start == event.draft.start && $0.draft.title == event.draft.title }) {
                 events.append(event)
                 // The list's heading: a big heading, else the email's subject, else a heading-like line just above the list.
@@ -455,7 +465,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
 
     // MARK: Events in a block
 
-    private func events(in block: Block, allText: String, now: Date, calendar: Calendar) -> [CapturedEvent] {
+    private func events(in block: Block, allRows: [Row], allText: String, term: Term, now: Date, calendar: Calendar) -> [CapturedEvent] {
         let reference = block.reference
         let readAt = reference?.date ?? now
         let text = Shorthand.expand(block.text)
@@ -463,7 +473,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         let allDateRanges = hits.flatMap(\.ranges)
         let blanked = text.blanking(allDateRanges)
 
-        return hits.map { hit in
+        return scheduleHits(hits, in: text, block: block, now: readAt, calendar: calendar).map { hit, schedule in
             let sentenceRange = Self.part(of: Self.sentence(containing: hit.ranges[0], in: text), for: hit, among: hits, in: text)
             let sentence = text.substring(sentenceRange)
             // The block's line the date is on ("Due Date: …"): a label line takes its title from the nearest line above.
@@ -525,9 +535,39 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             }
             draft.notes = Self.notes(allText, now: now, reference: reference)
 
+            var startsUnticked = false
+            if let schedule {
+                // A schedule line: one repeating event, titled "<course> <label>", placed from its own line.
+                let row = block.rows[rowIndex]
+                if let title = scheduleTitle(row: row, block: block, allRows: allRows, now: readAt, calendar: calendar) {
+                    draft.title = title
+                    draft.titleConfidence = .confident
+                }
+                let rowText = Shorthand.expand(row.clean)
+                let rowBlanked = rowText.blanking(finder.find(in: rowText, now: readAt, calendar: calendar).flatMap(\.ranges))
+                if let place = LocationFinder.find(in: rowBlanked) {
+                    draft.location = place.value
+                    draft.locationConfidence = place.confidence
+                } else if let room = Self.scheduleRoom(row: row, blanked: rowBlanked) {
+                    draft.location = room
+                    draft.locationConfidence = .guess
+                } else if hits.count > 1 {
+                    draft.location = ""
+                }
+                let tied = parser.repeating(schedule, in: text, hit: hit, title: draft.title, now: readAt, calendar: calendar,
+                                            captured: true, termStart: term.start, termEnd: term.end)
+                var w = QuickAddParser.when(from: tied.hit, isDeadline: false, calendar: calendar)
+                w.confidence = tied.repeats.startConfidence == .guess ? .guess : .confident
+                draft.apply(w)
+                draft.repeats = tied.repeats
+                startsUnticked = !hit.hasTime  // "Lectures meet Mon/Wed/Fri": no time, so only if you tick it
+            }
+
             let end = draft.end ?? draft.start ?? now
-            let isPast = when.isAllDay ? end < calendar.startOfDay(for: now) : end < now
-            return CapturedEvent(draft: draft, isPast: isPast, reference: reference)
+            // A repeating event is past only when its last day has gone (a finished term's schedule).
+            let isPast = draft.repeats.map { r in r.until.map { $0 < calendar.startOfDay(for: now) } ?? false }
+                ?? (draft.isAllDay ? end < calendar.startOfDay(for: now) : end < now)
+            return CapturedEvent(draft: draft, isPast: isPast, reference: reference, startsUnticked: startsUnticked)
         }
     }
 
@@ -582,6 +622,160 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             if b <= range.location { start = b } else if b >= NSMaxRange(range) { end = b; break }
         }
         return NSRange(location: start, length: end - start)
+    }
+
+    // MARK: Schedules (milestone 6)
+
+    /// The course's first and last day, when the capture says so.
+    struct Term { var start: Date?; var end: Date? }
+
+    private static let termStartWords = Patterns.regex(#"\b(?:(?:classes|class|instruction|lectures?|(?:the\s+)?(?:quarter|semester|term))\s+(?:begins?|starts?)|first\s+day\s+of\s+(?:instruction|classes|class))\s*(?:on\s*)?:?\s*"#)
+    private static let termEndWords = Patterns.regex(#"\b(?:last\s+day\s+of\s+(?:instruction|classes|class)|(?:classes|instruction|lectures?|(?:the\s+)?(?:quarter|semester|term))\s+ends?)\s*(?:on\s*)?:?\s*"#)
+
+    /// "Classes begin Jan 5", "Last day of instruction: Mar 13": the dates, and the text to remove (so they aren't events).
+    func termDates(in text: String, now: Date, calendar: Calendar) -> (ranges: [NSRange], start: Date?, end: Date?) {
+        var ranges: [NSRange] = []
+        var found: [Date?] = [nil, nil]
+        let hits = finder.find(in: text, now: now, calendar: calendar)
+        for (k, pattern) in [Self.termStartWords, Self.termEndWords].enumerated() {
+            for m in pattern.allMatches(in: text) {
+                let end = NSMaxRange(m.range)
+                guard let hit = hits.first(where: { h in
+                    let start = h.ranges.map(\.location).min() ?? 0
+                    return h.hasDay && start >= end && start <= end + 2
+                }) else { continue }
+                ranges.append(m.range)
+                ranges += hit.ranges
+                found[k] = found[k] ?? calendar.startOfDay(for: hit.start)
+            }
+        }
+        return (ranges, found[0], found[1])
+    }
+
+    /// Registrar day letters on their own before a time ("F 10:00–10:50 AM", a table's "R" cell): R = Thursday.
+    /// Capital letters only, so words aren't touched.
+    private static let dayLetter = try! NSRegularExpression(pattern: #"(?<![A-Za-z0-9])(Tu|Th|Sa|Su|M|T|W|R|F)(?![A-Za-z0-9])(?=\s+\d{1,2}(?::\d{2})?\s*(?:[aApP]\.?[mM]\.?|[–—-]|to\b))"#)
+    static func expandDayLetters(_ text: String) -> String {
+        let names = ["M": "Mon", "T": "Tue", "Tu": "Tue", "W": "Wed", "R": "Thu", "Th": "Thu", "F": "Fri", "Sa": "Sat", "Su": "Sun"]
+        var out = text as NSString
+        for m in dayLetter.matches(in: text, range: NSRange(location: 0, length: out.length)).reversed() {
+            out = out.replacingCharacters(in: m.range, with: names[out.substring(with: m.range)] ?? "") as NSString
+        }
+        return out as String
+    }
+
+    /// One-time things: a single day next to these stays one-off ("Midterm: Monday 3pm").
+    private static let oneTime = Patterns.regex(#"\b(?:exams?|midterms?|finals?|quiz(?:zes)?|review(?:\s+session)?|due|deadline|presentations?|make-?ups?)\b"#)
+    /// A line that starts with a label: "Lecture:", "Office hours:", "Time of lecture:".
+    private static let lineLabel = Patterns.regex(#"^\s*([^:\n]{2,40}?)\s*:"#)
+    /// Labels of things that meet every week.
+    private static let scheduleWord = Patterns.regex(#"\b(?:lectures?|lec|discussions?|disc?|labs?|sections?|sec|seminars?|sem|recitations?|rec|tutorials?|tut|studio|office\s+hours?|oh|tutoring|class(?:es)?|practicum|clinic)\b"#)
+    /// "Tue or Thu": one of them, never both.
+    private static let dayOrDay = Patterns.regex(#"\b(?:\#(Patterns.weekdayNames))s?\s+or\s+(?:\#(Patterns.weekdayNames))s?\b"#)
+    /// "Thursdays": every Thursday.
+    private static let pluralDay = Patterns.regex(#"\b(?:mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays)\b"#)
+    static let weekdayWord = Patterns.regex(#"\b(?:\#(Patterns.weekdayNames))s?\b"#)
+    static let notJustAWeekday = Patterns.regex(#"\b(?:today|tonight|tomorrow|tmrw?|next|this|last|week|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december)\b|\d{1,2}/\d{1,2}|\d{1,2}-[a-z]{3}"#)
+
+    /// Which hits are schedule lines, as repeat phrases: a set of days ("TR", "Tue/Thu", "Tuesdays and Thursdays",
+    /// "every Wednesday"), or a single weekday with a time on a labelled line or table row ("Office hours: Mon 3–4 PM")
+    /// unless the label is a one-time thing. Hits inside the same set become one; "starting Jan 7" isn't an event.
+    func scheduleHits(_ hits: [DateHit], in text: String, block: Block, now: Date, calendar: Calendar) -> [(DateHit, RepeatMatch?)] {
+        let matches = RepeatFinder.findAll(in: text)
+        func overlaps(_ a: [NSRange], _ b: [NSRange]) -> Bool { a.contains { x in b.contains { NSIntersectionRange(x, $0).length > 0 } } }
+        let ns = text as NSString
+        /// The days and the time side by side ("TR 2:00–3:15 PM", "Tuesdays and Thursdays from 2 to 3:15").
+        func near(_ a: [NSRange], _ b: [NSRange]) -> Bool {
+            overlaps(a, b) || a.contains { x in b.contains { y in
+                let (lo, hi) = NSMaxRange(x) <= y.location ? (NSMaxRange(x), y.location) : (NSMaxRange(y), x.location)
+                return hi >= lo && hi - lo <= 8 && Self.dayTimeGap.matches(in: ns.substring(with: NSRange(location: lo, length: hi - lo)))
+            } }
+        }
+        // Each set's hit: the first one with a time ("Mon, Wed and Fri 3pm": the time sits next to Fri), else the first.
+        var chosen: [Int: Int] = [:]
+        for (k, m) in matches.enumerated() {
+            let own = hits.indices.filter { near(hits[$0].ranges, m.ranges) }
+            if let pick = own.first(where: { hits[$0].hasTime }) ?? own.first { chosen[k] = pick }
+        }
+        var used = Set<Int>()
+        var out: [(DateHit, RepeatMatch?)] = []
+        for (index, hit) in hits.enumerated() {
+            if matches.contains(where: { m in overlaps(hit.ranges, [m.startRange, m.untilRange].compactMap { $0 }) }) { continue }
+            let dayText = hit.ranges.map { text.substring($0) }.joined(separator: " ")
+            let weekdayOnly = hit.hasDay && Self.weekdayWord.matches(in: dayText) && !Self.notJustAWeekday.matches(in: dayText)
+            let row = block.rows[min(block.rows.count - 1, (text as NSString).substring(to: hit.ranges.first?.location ?? 0).filter { $0 == "\n" }.count)]
+            let label = Self.lineLabel.firstMatch(in: row.clean).map { row.clean.substring($0.range(at: 1)) }
+            let oneTime = Self.oneTime.matches(in: label ?? row.clean)
+            if let k = matches.indices.first(where: { near(hit.ranges, matches[$0].ranges) }), !oneTime {
+                if used.insert(k).inserted, let pick = chosen[k] { out.append((hits[pick], matches[k])) }
+                _ = index
+                continue
+            }
+            // One day repeats only on a class-like line ("Office hours: Mon 3–4 PM", "Lab | R | 2–4:50 PM", a course
+            // code): a chat's "Alex: dinner Saturday at 7?" or a due-date table stays one-off (review 2026-12-03).
+            let rowLabel = row.isTable ? tableLabel(row, now: now, calendar: calendar) : label.flatMap { Self.isLabel($0 + ":") ? nil : $0 }
+            let classLike = rowLabel.map { Self.scheduleWord.matches(in: $0) || Self.courseCode.firstMatch(in: $0) != nil } ?? false
+            let saysOr = Self.dayOrDay.matches(in: row.clean)
+            if weekdayOnly, !oneTime, !saysOr, hit.hasTime && classLike || Self.pluralDay.matches(in: dayText) {
+                var m = RepeatMatch()
+                m.weekdays = [Calendar(identifier: .gregorian).component(.weekday, from: hit.start)]
+                out.append((hit, m))
+                continue
+            }
+            out.append((hit, nil))
+        }
+        return out
+    }
+
+    private static let dayTimeGap = Patterns.regex(#"^[\s,:;·–—-]*(?:(?:from|at|on|@)\s*)?$"#)
+    /// "CS 101", "PHYS 2B", "COM SCI 31", "Math 32A"; not a section ("LEC 1", "Dis 1A") or "Week 9", "Room 12".
+    private static let courseCode = Patterns.regex(#"\b(?!(?i:lec|lecture|dis|disc|discussion|lab|sec|section|sem|seminar|rec|tut|week|wk|room|rm|hall|unit|units|ch|chapter|ps|hw|set|midterm|final|quiz|exam|fall|winter|spring|summer|grade|step|part|level|floor|suite|bldg)\b)[A-Z][A-Za-z]{1,7}(?:\s+[A-Z][A-Za-z]{1,7})?\s?\d{1,3}[A-Z]{0,2}\b"#, caseInsensitive: false)
+    private static let proseLabel = Patterns.regex(#"^\s*((?:[A-Za-z0-9]+\s+){0,2}[A-Za-z0-9]+)\s+(?:meet|meets|are\s+held|is\s+held|take\s+place|takes\s+place)\b"#)
+    private static let labelLead = Patterns.regex(#"^(?:(?:meeting\s+)?times?|days?|schedule)\s+(?:of|for)\s+"#)
+    private static let plurals = ["lectures": "lecture", "discussions": "discussion", "labs": "lab", "sections": "section",
+                                  "classes": "class", "seminars": "seminar", "recitations": "recitation"]
+
+    /// "CS 101 Lecture": the nearest course code above (a heading, the block's big line) plus the line's label
+    /// ("Lecture:", a table's first cells, "Lectures meet …"). nil when the line has no label.
+    func scheduleTitle(row: Row, block: Block, allRows: [Row], now: Date, calendar: Calendar) -> String? {
+        var label: String?
+        if row.isTable {
+            label = tableLabel(row, now: now, calendar: calendar)
+        } else if let m = Self.lineLabel.firstMatch(in: row.clean), !Self.isLabel(row.clean) {
+            label = row.clean.substring(m.range(at: 1))
+        } else if let m = Self.proseLabel.firstMatch(in: row.clean) {
+            label = row.clean.substring(m.range(at: 1))
+        }
+        guard var label = label?.trimmingCharacters(in: .whitespaces), label.contains(where: \.isLetter) else { return nil }
+        if let m = Self.labelLead.firstMatch(in: label) { label = (label as NSString).replacingCharacters(in: m.range, with: "") }
+        label = label.split(separator: " ").map { w -> String in Self.plurals[w.lowercased()] ?? String(w) }.joined(separator: " ")
+        label = label.prefix(1).uppercased() + label.dropFirst()
+        if Self.courseCode.firstMatch(in: label) != nil { return label }
+        // The nearest line above with a course code and no date of its own (a heading, the block's big line, a title row).
+        let above = allRows.filter { $0.y < row.y }.reversed().map(\.clean)
+            .filter { finder.find(in: Shorthand.expand($0), now: now, calendar: calendar).isEmpty }
+        let code = ([block.heading?.clean].compactMap { $0 } + above + [block.context].compactMap { $0 }).lazy
+            .compactMap { h in Self.courseCode.firstMatch(in: h).map { h.substring($0.range) } }.first
+        return code.map { "\($0) \(label)" } ?? label
+    }
+
+    /// "Royce 190", "Royce Hall 156": a capitalised name and a room number, in its own table cell or after a comma.
+    private static let room = Patterns.regex(#"^[A-Z][A-Za-z.&'-]*(?:\s+[A-Z][A-Za-z.&'-]*){0,4}\s+[A-Z]?\d{1,4}[A-Z]?$"#, caseInsensitive: false)
+    static func scheduleRoom(row: Row, blanked: String) -> String? {
+        let pieces = row.isTable ? row.cells.map(\.text) : blanked.components(separatedBy: CharacterSet(charactersIn: ",;"))
+        return pieces.map { $0.trimmingCharacters(in: .whitespaces) }.last { room.matches(in: $0) }
+    }
+
+    /// A table row's name: its text cells before the days or time ("CS 31 | LEC 1 | MW | …" → "CS 31 LEC 1").
+    func tableLabel(_ row: Row, now: Date, calendar: Calendar) -> String? {
+        var parts: [String] = []
+        for cell in row.cells {
+            let t = Self.expandDayLetters(cell.text.trimmingCharacters(in: .whitespaces))
+            if !finder.find(in: Shorthand.expand(t), now: now, calendar: calendar).isEmpty || RepeatFinder.find(in: t) != nil
+                || DateFinder.classDays(t) != nil || t.count <= 2 { break }
+            if t.contains(where: \.isLetter) { parts.append(t.trimmingCharacters(in: CharacterSet(charactersIn: ": "))) }
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
 
     // MARK: Titles

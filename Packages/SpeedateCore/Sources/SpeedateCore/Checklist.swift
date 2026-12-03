@@ -62,7 +62,7 @@ public struct Checklist: Equatable {
                 parser: QuickAddParser = QuickAddParser(), alreadyAdded: @escaping (EventDraft) -> Bool = { _ in false }) {
         rows = events.map { e in
             let added = alreadyAdded(e.draft)
-            return Row(draft: e.draft, isPast: e.isPast, alreadyAdded: added, ticked: !e.isPast && !added)
+            return Row(draft: e.draft, isPast: e.isPast, alreadyAdded: added, ticked: !e.isPast && !added && !e.startsUnticked)
         }
         originals = events.map(\.draft)
         cursor = min(max(start ?? 0, 0), max(rows.count - 1, 0))

@@ -435,6 +435,28 @@ enum SelfCheck {
         check(checklist.rows.map(\.alreadyAdded) == [false, false, true], "Checklist: after Undo, those events are no longer “already added”")
         checklist.close()
         model.bubble.hide()
+
+        // A captured class schedule (milestone 6): repeating rows with a Repeats line; typing "starting jan 5" moves the start.
+        if let schedule = CaptureController.picture(["CS 101", "Lecture: TR 2:00–3:15 PM, Royce 190", "Office hours: Mon 3–4 PM, Boelter 4532"]) {
+            let found = extractor.extract((try? TextReader.read(schedule)) ?? [], now: now)
+            capture.present(found, near: point)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+            for row in checklist.shownRows { print("        \(row)") }
+            check(checklist.isShown && checklist.rows.count == 2 && checklist.rows.allSatisfy { $0.ticked && $0.draft.repeats != nil }
+                  && checklist.shownRows[0].contains("CS 101 Lecture") && checklist.shownRows[0].contains("Repeats: Tue, Thu · from Tue Dec 1 (guess) · until "),
+                  "Schedule: captured class lines are ticked repeating rows titled “CS 101 Lecture”, with “Repeats: Tue, Thu · from … (guess) · until …”")
+            checklist.press(.character("s"))
+            checklist.typeInBox("tarting jan 5")
+            let moved = checklist.rows[0].draft
+            print("      Schedule: “starting jan 5” → \(checklist.shownRows[0])")
+            check(moved.title == "CS 101 Lecture" && moved.location == "Royce 190" && checklist.shownRows[0].contains("Tue Jan 5")
+                  && checklist.shownRows[0].contains("from Tue Jan 5, 2027 ·") && moved.repeats?.weekdays == [3, 5],
+                  "Schedule: “starting jan 5” on a row moves only its first day (title, place, days kept)")
+            checklist.press(.escape)
+            checklist.close()
+        } else {
+            check(false, "Schedule: couldn't draw the stand-in schedule")
+        }
     }
 
     /// Stands in for your calendars: nothing real is searched or changed.

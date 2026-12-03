@@ -9,6 +9,12 @@ public extension QuickAddParser {
         guard !typed.isEmpty else { return original }
         let input = Shorthand.expand(typed)
         var draft = original
+        if let repeated = editRepeat(original, with: input, now: now, calendar: calendar) {
+            // Anything typed besides the schedule ("starting jan 5 Royce 190") goes through the usual rules.
+            let rest = repeated.rest.trimmingCharacters(in: .whitespaces)
+            return rest.isEmpty || rest == input.trimmingCharacters(in: .whitespaces)
+                ? repeated.draft : edit(repeated.draft, with: repeated.rest, now: now, calendar: calendar)
+        }
 
         let hit = finder.find(in: input, now: now, calendar: calendar).first
         let saysDeadline = Patterns.deadline.matches(in: input)
@@ -38,6 +44,57 @@ public extension QuickAddParser {
             draft.titleConfidence = .confident
         }
         return draft
+    }
+
+    /// On a repeating row: "starting jan 5", "until mar 12", "for 8 weeks", "tue/thu 3pm" change only the schedule's
+    /// first day, end, days or time; the rest stays (a written end stays written, a guessed one moves with the start).
+    func editRepeat(_ original: EventDraft, with input: String, now: Date, calendar: Calendar) -> (draft: EventDraft, rest: String)? {
+        guard let old = original.repeats, let start = original.start else { return nil }
+        var m: RepeatMatch
+        var dayHit: DateHit?
+        if let found = RepeatFinder.find(in: input, requireDays: false) {
+            m = found
+        } else if let hit = finder.find(in: input, now: now, calendar: calendar).first(where: \.hasDay) {
+            // A day typed on its own: a weekday ("fri 3pm") becomes the day it meets; a date ("jan 5") the new start.
+            let dayText = hit.ranges.map { input.substring($0) }.joined(separator: " ")
+            m = RepeatMatch()
+            dayHit = hit
+            if CaptureExtractor.weekdayWord.matches(in: dayText), !CaptureExtractor.notJustAWeekday.matches(in: dayText) {
+                m.weekdays = [calendar.component(.weekday, from: hit.start)]
+            } else {
+                m.startRange = hit.ranges.dropFirst().reduce(hit.ranges[0]) { NSUnionRange($0, $1) }
+            }
+        } else {
+            return nil
+        }
+        let daysTyped = m.weekdays != nil || m.isDaily
+        if !daysTyped {
+            m.weekdays = old.isDaily ? nil : old.weekdays
+            m.isDaily = old.isDaily
+            m.interval = old.interval
+        }
+        var rest = input.blanking(m.ranges + [m.startRange, m.untilRange].compactMap { $0 })
+        let timeHit = dayHit.flatMap { $0.hasTime ? $0 : nil } ?? finder.find(in: rest, now: now, calendar: calendar).first { $0.hasTime }
+        if let dayHit { rest = rest.blanking(dayHit.ranges) }
+        if let timeHit { rest = rest.blanking(timeHit.ranges) }
+        let length = original.end.map { $0.timeIntervalSince(start) } ?? Self.defaultEventLength
+        var typedTime = timeHit
+        if typedTime?.duration == 0, !original.isAllDay { typedTime?.duration = length }  // "3pm": the class keeps its length
+        let hit = typedTime ?? DateHit(ranges: [], start: start, duration: original.isAllDay ? 0 : length,
+                                     hasTime: !original.isAllDay, hasDay: true, confidence: Confidence.confident)
+        var tied = repeating(m, in: input, hit: hit, title: original.title, now: now, calendar: calendar, captured: true,
+                             termStart: m.startRange == nil ? calendar.startOfDay(for: start) : nil)
+        if m.startRange == nil { tied.repeats.startConfidence = old.startConfidence }
+        if m.untilRange == nil, m.forWeeks == nil, old.endConfidence == .confident {
+            tied.repeats.until = old.until.map { tied.repeats.lastDay(onOrBefore: $0, first: tied.hit.start, calendar: calendar) }
+            tied.repeats.endConfidence = .confident
+        }
+        var draft = original
+        var when = Self.when(from: tied.hit, isDeadline: false, calendar: calendar)
+        when.confidence = .confident
+        draft.apply(when)
+        draft.repeats = tied.repeats
+        return (draft, rest)
     }
 
     /// The new date and time: what the phrase names, the rest from the event as it was.
