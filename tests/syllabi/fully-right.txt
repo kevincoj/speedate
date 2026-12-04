@@ -7,6 +7,8 @@
 07-lecture-discussion-lab
 08-three-course-study-list
 10-split-office-hours
+11-appointment-only
+12-days-no-times
 13-exam-range-punctuation
 16-lms-december-deadline
 17-deadline-wording

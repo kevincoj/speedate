@@ -361,6 +361,17 @@ conference from mon to wed              | *                      | *            
 trip thu-sat                            | *                      | *                                    | *  | -
 lecture tth 10am until 11:15am          | Lecture                | Tue Dec 1 10:00 AM–11:15 AM          | -  | weekly Tue Thu until Thu Feb 4 2027 (guess)
 
+# Review 2026-12-04 (syllabus round): "at" before the time still lets the place after it count; "mwf 9" is days and an hour.
+dinner at 7pm Sunset Grill sat          | Dinner                 | Sat Dec 5 7:00 PM–8:00 PM             | Sunset Grill
+coffee fri at 3pm Starbucks             | Coffee                 | Fri Dec 4 3:00 PM–4:00 PM*            | Starbucks
+meet sam tmr at 10:30am Peet's Coffee   | Meet sam               | Tue Dec 1 10:30 AM–*                  | Peet's Coffee
+# (A bare hour after a day code isn't read as a time yet: as before 2026-12-04, it repeats all day.)
+gym mwf 9                               | Gym 9                  | all-day Mon Nov 30                    | -  | weekly Mon Wed Fri no end
+yoga tth 7                              | Yoga 7                 | all-day Tue Dec 1                     | -  | weekly Tue Thu no end
+study group tr 4                        | Study group 4          | all-day Tue Dec 1                     | -  | weekly Tue Thu no end
+read Cities of Tomorrow fri             | Read Cities of Tomorrow | all-day Fri Dec 4                    | -
+agenda for today: standup 9:30am        | *                      | Mon Nov 30 9:30 AM–*                  | *
+
 ## open
 # Known limit (owner chose not to fix, 2026-12-02): more words after the hour, so no default for it.
 dinner 2 dodd hall fri                  | * | * | *

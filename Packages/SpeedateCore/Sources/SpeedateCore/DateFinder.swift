@@ -213,10 +213,10 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
             found.append(DayMatch(range: m.range, kind: .relative(days: unit.hasPrefix("week") ? n * 7 : n)))
         }
         for m in relativeWord.allMatches(in: text) where free(m.range) {
-            // "Cities of Tomorrow", "Leaders of Today": a name, not a day.
+            // "Cities of Tomorrow", "Leaders of Today": a name, not a day ("Agenda for Today" still is one).
             let word = text.substring(m.range(at: 1))
             if word.first?.isUppercase == true, m.range.location >= 3,
-               (text as NSString).substring(to: m.range.location).range(of: #"\b(?:of|for)\s+(?:the\s+)?$"#, options: [.regularExpression, .caseInsensitive]) != nil { continue }
+               (text as NSString).substring(to: m.range.location).range(of: #"\bof\s+(?:the\s+)?$"#, options: [.regularExpression, .caseInsensitive]) != nil { continue }
             switch text.substring(m.range(at: 1)).lowercased() {
             case "today": found.append(DayMatch(range: m.range, kind: .relative(days: 0)))
             case "tomorrow": found.append(DayMatch(range: m.range, kind: .tomorrow))
@@ -243,7 +243,7 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         return found.sorted { $0.range.location < $1.range.location }
     }
 
-    private static let courseNumberAfter = Patterns.regex(#"^\s+[a-z]?\d{1,3}(?!\s*[ap]\.?m)[a-z]{0,2}\s*(?:[•·|,;]|$)"#)
+    private static let courseNumberAfter = Patterns.regex(#"^\s+(?:[a-z]\d{1,3}[a-z]{0,2}|\d{1,3}(?![ap]\.?m\b)[a-z]{1,2}|1[3-9]|[2-9]\d|\d{3})\s*(?:[•·|,;]|$)"#)
 
     /// Class-schedule codes people write. Other words made of day letters ("mr", "ft", "tw", "mt", "wtf") aren't days
     /// (review 2026-12-03).
