@@ -103,7 +103,10 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         var allTimestamps: [ReferenceTime] = []
         var lastTimestamp: ReferenceTime?
         var current: Block?
+        // A weekly topic table (Date | Topic | Due) under a sentence giving the meeting and due times: its own events.
+        let topic = topicTable(rows: rows, allText: allText, now: now, calendar: calendar)
         for row in rows {
+            if topic.skip.contains(row.y) { continue }
             if let stamp = standaloneTimestamp(row.text, now: now, calendar: calendar) {
                 if let c = current { blocks.append(c); current = nil }
                 lastTimestamp = stamp
@@ -248,6 +251,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                 listText.append(block.isListItem ? ([heading].compactMap { $0 } + [block.originalText]).joined(separator: "\n") : nil)
             }
         }
+        for event in topic.events { events.append(event); listText.append(nil) }
         // Holidays and "no class" days come off each repeating class they fall on.
         if !term.skips.isEmpty {
             for i in events.indices {
@@ -842,6 +846,94 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         }
         return NSRange(location: start, length: end - start)
     }
+
+    // MARK: Weekly topic tables (syllabi 2026-12-04)
+
+    /// "Week | Date | Topic | Due" under "… meet 1:00–2:00 PM in Ledger 7. … due at 11:59 PM on the date shown.":
+    /// each row is a session (topic, its date at the meeting time, in that room) and a deadline (the Due cell's date at
+    /// the due time, titled by the cell's own words, else "<topic> due"). The time sentences and the table's rows aren't
+    /// read again. Only when the table has Date and Due columns and the page gives a meeting time with no day.
+    func topicTable(rows: [Row], allText: String, now: Date, calendar: Calendar) -> (events: [CapturedEvent], skip: Set<Double>) {
+        func cellText(_ c: OCRLine) -> String { c.text.trimmingCharacters(in: .whitespaces) }
+        guard let header = rows.first(where: { r in
+            r.cells.contains { Self.dateHeader.matches(in: cellText($0)) } && r.cells.contains { Self.dueHeader.matches(in: cellText($0)) }
+        }), let dateX = header.cells.first(where: { Self.dateHeader.matches(in: cellText($0)) })?.x,
+              let dueX = header.cells.first(where: { Self.dueHeader.matches(in: cellText($0)) })?.x else { return ([], []) }
+        let topicX = header.cells.first(where: { Self.topicHeader.matches(in: cellText($0)) })?.x
+        // The time sentences above the table: times with no day.
+        let above = rows.filter { $0.y < header.y }
+        var timeRows: [Row] = []
+        var meeting: DateHit?, due: DateHit?, place: String?
+        for (i, r) in above.enumerated() {
+            // A sentence can wrap onto the next line ("… due at 11:59" / "PM on the date shown.").
+            let joined = r.clean + (i + 1 < above.count ? " " + above[i + 1].clean : "")
+            let hits = finder.find(in: joined, now: now, calendar: calendar)
+            guard !hits.isEmpty, hits.allSatisfy({ $0.hasTime && !$0.hasDay }) || hits.contains(where: { $0.hasTime && !$0.hasDay }) && !hits.contains(where: \.hasDay) else { continue }
+            // Only times that start on this line (the next one is there just to finish a wrapped time).
+            for h in hits where h.hasTime && h.ranges[0].location < (r.clean as NSString).length {
+                let clause = joined.substring(Self.clause(around: h.ranges[0], in: joined))
+                let sentence = joined.substring(Self.sentence(containing: h.ranges[0], in: joined))
+                if Self.dueWordsAnywhere.matches(in: clause) || Self.dueWordsAnywhere.matches(in: sentence) && !Self.meetWords.matches(in: clause) {
+                    due = due ?? h
+                } else if Self.meetWords.matches(in: sentence), h.duration > 0 {
+                    meeting = meeting ?? h
+                    place = place ?? LocationFinder.find(in: sentence.blanking(hits.flatMap(\.ranges).filter { NSLocationInRange($0.location, Self.sentence(containing: h.ranges[0], in: joined)) }.map {
+                        NSRange(location: $0.location - Self.sentence(containing: h.ranges[0], in: joined).location, length: $0.length) }))?.value
+                }
+            }
+            timeRows.append(r)
+            if i + 1 < above.count, finder.find(in: r.clean, now: now, calendar: calendar).allSatisfy({ !$0.hasDay }) { timeRows.append(above[i + 1]) }
+        }
+        guard let meeting else { return ([], []) }
+        // The course: the page's biggest line with a code.
+        let typical = Self.median(rows.map(\.size))
+        let course = above.filter { r in r.size >= 1.15 * min(typical, Self.median(above.filter { $0.y != r.y }.map(\.size))) }.sorted { $0.size > $1.size }.compactMap { r in Self.courseCode.firstMatch(in: r.clean).map { r.clean.substring($0.range) } }.first
+        func titled(_ t: String) -> String { course.map { "\($0) \(t)" } ?? t }
+        let cal = calendar
+        func at(_ day: Date, _ time: DateHit) -> Date {
+            let c = cal.dateComponents([.hour, .minute], from: time.start)
+            return cal.date(bySettingHour: c.hour ?? 0, minute: c.minute ?? 0, second: 0, of: day) ?? day
+        }
+        var out: [CapturedEvent] = []
+        var skip = Set(timeRows.map(\.y))
+        skip.insert(header.y)
+        for r in rows where r.y > header.y {
+            func cell(near x: Double) -> String? { r.cells.first(where: { abs($0.x - x) < 40 }).map(cellText) }
+            guard let dateCell = cell(near: dateX), let day = finder.find(in: dateCell, now: now, calendar: calendar).first(where: \.hasDay)
+            else { if out.isEmpty { continue } else { break } }
+            skip.insert(r.y)
+            let topicText = topicX.flatMap(cell(near:)).flatMap(cleanedTitle) ?? ""
+            var session = EventDraft()
+            session.title = titled(topicText)
+            session.titleConfidence = .confident
+            session.start = at(day.start, meeting)
+            session.end = session.start!.addingTimeInterval(meeting.duration)
+            session.dateConfidence = .confident
+            session.location = place ?? ""
+            session.locationConfidence = place == nil ? .unknown : .confident
+            session.notes = Self.notes(allText, now: now, reference: nil)
+            out.append(CapturedEvent(draft: session, isPast: session.end! < now, reference: nil))
+            if let dueCell = cell(near: dueX), let dueHit = finder.find(in: dueCell, now: now, calendar: calendar).first(where: \.hasDay) {
+                let words = cleanedTitle(dueCell.blanking(dueHit.ranges).trimmingCharacters(in: CharacterSet(charactersIn: " •·|,-–—")))
+                var d = EventDraft()
+                d.title = titled(words ?? (topicText.isEmpty ? "Due" : "\(topicText) due"))
+                d.titleConfidence = .confident
+                let when = due.map { at(dueHit.start, $0) } ?? cal.date(bySettingHour: 23, minute: 59, second: 0, of: dueHit.start)!
+                d.start = when.addingTimeInterval(-QuickAddParser.deadlineLength)
+                d.end = when
+                d.isDeadline = true
+                d.dateConfidence = due == nil ? .guess : .confident
+                d.notes = session.notes
+                out.append(CapturedEvent(draft: d, isPast: when < now, reference: nil))
+            }
+        }
+        return out.isEmpty ? ([], []) : (out, skip)
+    }
+    private static let dateHeader = Patterns.regex(#"^(?:date|day|when)s?$"#)
+    private static let dueHeader = Patterns.regex(#"^(?:due|deadline|due\s+date|assignment\s+due|hw\s+due)$"#)
+    private static let topicHeader = Patterns.regex(#"^(?:topic|topics|subject|reading|session|title)(?:\s*/.*)?$"#)
+    private static let dueWordsAnywhere = Patterns.regex(#"\b(?:due|close|closes|submit|submissions?|deadline)\b"#)
+    private static let meetWords = Patterns.regex(#"\b(?:meet|meets|session|sessions|class|classes|lecture|lectures|workshop|workshops|seminar)\b"#)
 
     // MARK: Schedules (milestone 6)
 
