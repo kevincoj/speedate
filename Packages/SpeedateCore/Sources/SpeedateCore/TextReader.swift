@@ -20,11 +20,12 @@ public enum TextReader {
         try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
 
         let w = Double(image.width), h = Double(image.height)
-        return (request.results ?? []).compactMap { obs in
+        let lines: [OCRLine] = (request.results ?? []).compactMap { obs in
             guard let text = obs.topCandidates(1).first?.string else { return nil }
             let box = obs.boundingBox  // normalized, origin at the bottom left
             return OCRLine(text: text, x: box.minX * w, y: (1 - box.maxY) * h, width: box.width * w, height: box.height * h)
         }
+        return level == .accurate ? DayCells.fill(lines, image: image) : lines
     }
 
     /// What the app does with a capture: load the image, then delete the file at once (the image is never kept).
