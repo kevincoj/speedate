@@ -311,12 +311,20 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         // Midterm 2 | MS 6229") the first column is a label like "Week 9" and the usual rules pick the title.
         let others = row.cells.dropFirst().map { $0.text.trimmingCharacters(in: .whitespaces) }
         let hasOtherText = others.contains { cell in
-            cell.contains(where: \.isLetter)
+            cell.contains(where: \.isLetter) && !Self.notAPlace.matches(in: cell) && !Self.allDayCell.matches(in: cell)
                 && finder.find(in: Shorthand.expand(cell), now: now, calendar: calendar).isEmpty
                 && LocationFinder.find(in: cell, afterDate: nil) == nil && LocationFinder.placeName(cell) == nil
         }
         return hasOtherText ? nil : cleanedTitle(first)
     }
+
+    /// "Online", "TBA", "In class": where it happens isn't a place (and isn't part of the title).
+    /// "Points 10", "Grade 4": a word and a number that aren't a room.
+    static let dueWords = Patterns.regex(#"^\s*(?:due|submit|available|until|by)\b"#)
+    static let notARoom = Patterns.regex(#"^(?:points?|pts|marks?|grade|score|questions?|attempts?|weight|version|v|week|unit|chapter|page|part)\b"#)
+    static let notAPlace = Patterns.regex(#"^\s*(?:online|on\s*line|remote|virtual|tba|tbd|n/?a|canvas|gradescope|in\s+class)\s*\.?$"#)
+    /// "All day • Pebble Garden": all-day, at the place after the dot.
+    static let allDayCell = Patterns.regex(#"^\s*all[\s-]?day\b\s*(?:[•·|,–—-]\s*(.+))?$"#)
 
     /// A short line with no date that can head a list: "Exact times and rules of exams".
     static func isHeadingLike(_ text: String) -> Bool {
@@ -406,6 +414,8 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                        // first cell, and the message under it is its own line), and reaching into the row.
                        c.x != rows[t].map(\.x).min() && abs(c.x - lone.x) < 8
                            && rows[t].contains { min($0.maxY, lone.maxY) - max($0.y, lone.y) > 2 }
+                       // "CSE" / "M51A": a course cell's number on the line under its subject.
+                       || abs(c.x - lone.x) < 8 && Self.courseSplit(c.text, lone.text) && lone.y >= c.maxY - 4 && lone.y - c.maxY < c.height
                    }
                }) {
                 rows[t].append(lone)
@@ -419,7 +429,8 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             // A cell that wraps onto a second line ("Engineering Hall" / "2100B") is one cell, read top to bottom.
             for cell in cells.sorted(by: { $0.x < $1.x }) {
                 // Never the first column: a chat name or "From:" with its message tucked underneath stays two cells.
-                if let i = sorted.firstIndex(where: { abs($0.x - cell.x) < 8 && (cell.y >= $0.maxY - 4 || cell.maxY <= $0.y + 4) }), i > 0 {
+                if let i = sorted.firstIndex(where: { abs($0.x - cell.x) < 8 && (cell.y >= $0.maxY - 4 || cell.maxY <= $0.y + 4) }),
+                   i > 0 || Self.courseSplit(sorted[i].text, cell.text) || Self.courseSplit(cell.text, sorted[i].text) {
                     let (top, bottom) = sorted[i].y <= cell.y ? (sorted[i], cell) : (cell, sorted[i])
                     sorted[i] = OCRLine(text: top.text.trimmingCharacters(in: .whitespaces) + " " + bottom.text.trimmingCharacters(in: .whitespaces),
                                         x: min(top.x, bottom.x), y: top.y, width: max(top.width, bottom.width), height: bottom.maxY - top.y)
@@ -432,6 +443,26 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                        height: sorted.map(\.height).max()!)
         }.sorted { $0.y < $1.y }
     }
+
+    /// "Lecture • LEC 1", "LEC 1 · Lecture", "CSE M51A LEC 1 • Lecture": the section code goes when a word says what it is
+    /// (owner 2026-12-04: "CSE 175 Lecture"; just "CSE 175 LEC 1" when there's no word).
+    static func dropSectionCode(_ label: String) -> String {
+        guard scheduleWordOnly.firstMatch(in: label) != nil else { return label }
+        let kept = sectionCode.stringByReplacingMatches(in: label, range: NSRange(location: 0, length: (label as NSString).length), withTemplate: " ")
+        let tidy = kept.replacingOccurrences(of: #"\s*[•·/|]\s*(?=[•·/|]|$)|^\s*[•·/|]\s*"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\s*[•·/|]\s*"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        return tidy.contains(where: \.isLetter) ? tidy : label
+    }
+    private static let sectionCode = Patterns.regex(#"\b(?:lec|dis|disc|lab|sec|sem|rec|tut|sect)\s*\d{1,3}[A-Z]?\b"#)
+    private static let scheduleWordOnly = Patterns.regex(#"\b(?:lectures?|discussions?|labs?|laboratory|seminars?|sections?|recitations?|tutorials?|studio)\b"#)
+
+    /// A course cell split over two lines: the subject ("CSE") over its number ("M51A", "22B", "61").
+    static func courseSplit(_ top: String, _ bottom: String) -> Bool {
+        courseSubject.matches(in: top.trimmingCharacters(in: .whitespaces)) && courseNumber.matches(in: bottom.trimmingCharacters(in: .whitespaces))
+    }
+    private static let courseSubject = Patterns.regex(#"^[A-Z]{2,6}(?:\s[A-Z]{2,6})?$"#, caseInsensitive: false)
+    private static let courseNumber = Patterns.regex(#"^[A-Z]?\d{1,3}[A-Z]{0,2}$"#, caseInsensitive: false)
 
     static func median(_ values: [Double]) -> Double {
         guard !values.isEmpty else { return 16 }
@@ -618,6 +649,52 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                 }
             }
 
+            if schedule == nil {
+                let row = block.rows[rowIndex]
+                // "Midterm 1 is Tue Jan 26, …": the exam word in the event's own part names it (not the page heading).
+                if !row.isTable, let m = Self.examWord.firstMatch(in: blankedSentence),
+                   !draft.title.lowercased().contains(blankedSentence.substring(m.range).lowercased()) {
+                    draft.title = blankedSentence.substring(m.range).prefix(1).uppercased() + String(blankedSentence.substring(m.range).dropFirst())
+                    draft.titleConfidence = .confident
+                }
+                // "Problem Set 8" / "Due Date: Sat Dec 5 8:00 AM": the line above a due date names it, over the page heading.
+                if draft.isDeadline, !row.isTable, Self.dueLabel.matches(in: row.clean),
+                   let above = allRows.filter({ $0.y < row.y }).max(by: { $0.y < $1.y }),
+                   !Self.isLabel(above.clean), finder.find(in: above.clean, now: readAt, calendar: calendar).isEmpty,
+                   let t = cleanedTitle(above.clean),
+                   above.size < 1.2 * row.size {
+                    draft.title = t
+                    draft.titleConfidence = .confident
+                }
+                if row.isTable {
+                    // A table's own place: its Location cell after the time, or "All day • Pebble Garden".
+                    if let room = row.cells.lazy.compactMap({ c -> String? in
+                        Self.allDayCell.firstMatch(in: c.text).flatMap { m in
+                            m.range(at: 1).location == NSNotFound ? nil : c.text.substring(m.range(at: 1)).trimmingCharacters(in: .whitespaces)
+                        }
+                    }).first(where: { !Self.notAPlace.matches(in: $0) }) {
+                        draft.location = room
+                        draft.locationConfidence = .confident
+                    } else if draft.location.isEmpty,
+                              // A row that starts with its name or date ("Midterm 1 | Tue Jan 26 | … | Prism 201"), not a
+                              // sentence that runs into another column ("Due Thu Dec 3 by 11:59pm | Points 10").
+                              !(row.cells.first.map { Self.dueWords.matches(in: $0.text) } ?? false),
+                              let room = Self.scheduleRoom(row: row, blanked: row.clean), !Self.notARoom.matches(in: room) {
+                        draft.location = room
+                        draft.locationConfidence = .confident
+                    }
+                }
+                if Self.notAPlace.matches(in: draft.location) { draft.location = "" }
+                // On a course's page, exams and deadlines take its code ("PHY 216 Midterm 1", "MTH 61 Problem Set 8").
+                let named = Self.examTitle.matches(in: draft.title) || draft.isDeadline || (row.isTable && rowNameCell(row, now: readAt, calendar: calendar) != nil)
+                if named, !draft.title.isEmpty,
+                   let course = course(above: row, block: block, allRows: allRows, now: readAt, calendar: calendar, headingsOnly: true),
+                   course.lowercased() != draft.title.lowercased(),
+                   !draft.title.lowercased().replacingOccurrences(of: " ", with: "").contains(course.lowercased().replacingOccurrences(of: " ", with: "")) {
+                    draft.title = "\(course) \(draft.title)"
+                }
+            }
+
             var startsUnticked = false
             if let schedule {
                 // A schedule line: one repeating event, titled "<course> <label>", placed from its own line.
@@ -640,6 +717,12 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                     draft.locationConfidence = .guess
                 } else if hits.count > 1 {
                     draft.location = ""
+                }
+                // "Office hours: Mon 3–3:50pm, Fri 2–3pm" / "Both in Paper Hall 212.": the next line gives the place.
+                if draft.location.isEmpty, let next = allRows.filter({ $0.y > row.y }).min(by: { $0.y < $1.y }),
+                   let m = Self.sharedPlaceLine.firstMatch(in: next.clean) {
+                    draft.location = next.clean.substring(m.range(at: 1)).trimmingCharacters(in: .whitespaces)
+                    draft.locationConfidence = .confident
                 }
                 if scheduleName == nil {
                     // Only the place, days, times and short bits left ("Room 210; Monday 3"): no title, so you type one.
@@ -670,6 +753,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
 
     private static let sentenceBreak = Patterns.regex(#"[.!?](?=\s|$)"#)
     private static let sharedPlace = Patterns.regex(#"\b(?:both|all|each)\s+((?:in|at)\b)"#)
+    private static let sharedPlaceLine = Patterns.regex(#"^\s*(?:both|all|each)(?:\s+(?:are|meet|held))?\s+(?:in|at)\s+([A-Z][^.;,\n]{1,40}?\d{0,4}[A-Z]?)\s*(?:[.;,]|$)"#)
     private static let clauseBreak = Patterns.regex(#"[;,]|\band\b"#)
 
     private static let dateListGap = Patterns.regex(#"^(?:\s|[,;&/+]|\band\b|\bor\b|\bthen\b)*$"#)
@@ -959,7 +1043,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
 
     private static let dayTimeGap = Patterns.regex(#"^[\s,:;·•|–—-]*(?:(?:from|at|on|@)\s*)?$"#)
     /// "CS 101", "PHYS 2B", "COM SCI 31", "Math 32A"; not a section ("LEC 1", "Dis 1A") or "Week 9", "Room 12".
-    private static let courseCode = Patterns.regex(#"\b(?!(?i:page|pg|lec|lecture|dis|disc|discussion|lab|sec|section|sem|seminar|rec|tut|week|wk|room|rm|hall|unit|units|ch|chapter|ps|hw|set|midterm|final|quiz|exam|fall|winter|spring|summer|grade|step|part|level|floor|suite|bldg)\b)[A-Z][A-Za-z]{1,7}(?:\s+[A-Z][A-Za-z]{1,7})?\s?\d{1,3}[A-Z]{0,2}\b"#, caseInsensitive: false)
+    private static let courseCode = Patterns.regex(#"\b(?!(?i:page|pg|lec|lecture|dis|disc|discussion|lab|sec|section|sem|seminar|rec|tut|week|wk|room|rm|hall|unit|units|ch|chapter|ps|hw|set|midterm|final|quiz|exam|fall|winter|spring|summer|grade|step|part|level|floor|suite|bldg)\b)[A-Z][A-Za-z]{1,7}(?:\s+[A-Z][A-Za-z]{1,7})?(?:\s?\d{1,3}|\s[A-Z]\d{1,3})[A-Z]{0,2}\b"#, caseInsensitive: false)
     private static let dotLabel = Patterns.regex(#"^\s*([A-Za-z][A-Za-z ]{1,30}?)\s*[·•|—]\s"#)
     private static let proseLabel = Patterns.regex(#"^\s*((?:[A-Za-z0-9]+\s+){0,2}[A-Za-z0-9]+)\s+(?:meet|meets|are\s+held|is\s+held|take\s+place|takes\s+place)\b"#)
     private static let labelLead = Patterns.regex(#"^(?:(?:meeting\s+)?times?|days?|schedule)\s+(?:of|for)\s+"#)
@@ -980,6 +1064,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             label = row.clean.substring(m.range(at: 1))
         }
         guard var label = label?.trimmingCharacters(in: .whitespaces), label.contains(where: \.isLetter) else { return nil }
+        label = Self.dropSectionCode(label)
         if let m = Self.labelLead.firstMatch(in: label) { label = (label as NSString).replacingCharacters(in: m.range, with: "") }
         label = label.split(separator: " ").map { w -> String in Self.plurals[w.lowercased()] ?? String(w) }.joined(separator: " ")
         label = label.prefix(1).uppercased() + label.dropFirst()
@@ -993,7 +1078,11 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
     static func scheduleRoom(row: Row, blanked: String) -> String? {
         // In a table, only the cells after the time ("Lec 1" before it is the section, not a room).
         let cells = row.cells.map(\.text)
-        let afterTime = cells.firstIndex { timeLike.matches(in: $0) }.map { Array(cells[($0 + 1)...]) } ?? cells
+        var afterTime = cells.firstIndex { timeLike.matches(in: $0) }.map { Array(cells[($0 + 1)...]) } ?? cells
+        if afterTime.isEmpty, let timeCell = cells.last(where: { timeLike.matches(in: $0) }) {
+            let bits = timeCell.components(separatedBy: CharacterSet(charactersIn: "•·|,;"))
+            if let t = bits.firstIndex(where: { timeLike.matches(in: $0) }) { afterTime = Array(bits[(t + 1)...]) }
+        }
         let pieces = row.isTable ? afterTime : blanked.replacingOccurrences(of: #"(?<=\d)\.\s+"#, with: ";", options: .regularExpression)
             .components(separatedBy: CharacterSet(charactersIn: ",;"))
         guard let found = pieces.map({ $0.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "."))) })
@@ -1027,6 +1116,10 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
     private static let numberedCourse = Patterns.regex(#"^(\d{1,3}[A-Z]{0,3})\s*[-–—:]\s+[A-Z][A-Za-z]*(?:\s+(?:[A-Z][A-Za-z]*|and|of|to|the|in|for|&|-))*\s*$"#, caseInsensitive: false)
     private static let subjectName = Patterns.regex(#"^[A-Z][A-Za-z&.]*(?:\s+(?:[A-Z][A-Za-z&.]*|and|of|&)){0,4}$"#, caseInsensitive: false)
     /// "Final Exam:", "Midterm 2:": one-time labels that take the course name too ("Linguistics 20 Final Exam").
+    /// A title that is an exam ("Midterm 1", "Practical exam", "Final").
+    static let examTitle = Patterns.regex(#"^(?:final(?:\s+exam)?|midterm(?:\s+exam)?(?:\s*\d)?|quiz(?:\s*\d+)?|(?:practical|oral|lab|written)\s+exam|exam(?:\s*\d)?)$"#)
+    static let examWord = Patterns.regex(#"\b(?:midterm(?:\s+exam)?(?:\s*\d+)?|final\s+exam|quiz\s*\d+|(?:practical|oral)\s+exam)\b(?=\s+(?:is|will\s+be|on|takes?\s+place)\b)"#)
+    static let dueLabel = Patterns.regex(#"^\s*(?:due(?:\s+date)?|deadline|submit\s+by)\s*:"#)
     static let examLabel = Patterns.regex(#"^(?:final(?:\s+exam)?|midterm(?:\s+exam)?(?:\s*\d)?|quiz(?:\s*\d+)?)$"#)
 
     /// The nearest course above a row: a heading, a line with a code ("CS 101 · Fall 2026"), or a two-line name
@@ -1048,7 +1141,9 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                Self.subjectName.matches(in: subject) {
                 return subject + " " + first.substring(m.range(at: 1))
             }
-            if let c = code(r.clean), !headingsOnly || r.size >= 1.2 * typical { return c }
+            // A heading: clearly bigger than the other lines (Vision's sizes wobble a little, so 1.15×).
+            if let c = code(r.clean), !headingsOnly || r.size >= 1.15 * typical
+                || r.size >= 1.15 * Self.median(allRows.filter { $0.y != r.y }.map(\.size)) { return c }
         }
         return headingsOnly ? nil : block.context.flatMap(code)
     }

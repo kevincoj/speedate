@@ -45,7 +45,8 @@ expect:
 events: 3
 past: 1
 best: Final review | all-day Tue Dec 8 | MS 6229
-event 3: Final exam | all-day Mon Dec 14 | Royce Hall 190
+# Exams on a course's page take its code (owner's syllabi, 2026-12-04).
+event 3: CS 35L Final exam | all-day Mon Dec 14 | Royce Hall 190
 
 === Event flyer (largest line is the title; date and time on separate lines are joined)
 now: Tue Dec 1 2026 10:00 AM
@@ -1261,3 +1262,129 @@ Spring semester 2027 • Jan 19-May 7. Studio: MWF 9:00-9:50 AM, Delta 20. No ex
 expect:
 events: 1
 best: GLS 240 Studio | Wed Jan 20 2027 9:00 AM–9:50 AM | Delta 20 | weekly Mon Wed Fri until Fri May 7 2027
+
+=== Course pages: exam table rows take the page's course and their Location cell (syllabi 2026-12-04)
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 216 • Signals
+Winter 2027 - Scheduled assessments
+Assessment | Date | Time | Location
+Midterm 1 | Tuesday, Jan 26, 2027 | 9:00-10:15 AM | Pine 201
+Practical exam | Friday, Mar 5, 2027 | 10:00-11:30 AM | Optic Lab 4
+Final | Wednesday, Mar 17, 2027 | 1:00 PM to 3:00 PM | Pine 300
+expect:
+events: 3
+event 1: GLS 216 Midterm 1 | Tue Jan 26 2027 9:00 AM–10:15 AM | Pine 201 | -
+event 2: GLS 216 Practical exam | Fri Mar 5 2027 10:00 AM–11:30 AM | Optic Lab 4 | -
+event 3: GLS 216 Final | Wed Mar 17 2027 1:00 PM–3:00 PM | Pine 300 | -
+
+=== Course pages: deadline rows take the course; "Online" is neither title nor place
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 71B • Small Things
+Item | Date | Time / due | Location
+Design memo | Fri Jan 22 | Submit by 5pm | Online
+Prototype report | Mon Mar 8 | Due 11:59 PM | Online
+expect:
+events: 2
+event 1: GLS 71B Design memo | deadline Fri Jan 22 2027 ending 5:00 PM | - | -
+event 2: GLS 71B Prototype report | deadline Mon Mar 8 2027 ending 11:59 PM | - | -
+
+=== Course pages: "All day • Pebble Garden" makes an all-day event there
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 182 - Field Journal
+Item | Date | Details
+Field observation day | Saturday, Jan 23, 2027 | All day • Pebble Garden
+Journal PDF | Sunday, Feb 28, 2027 | Due 11:59 PM • online
+expect:
+events: 2
+event 1: GLS 182 Field observation day | all-day Sat Jan 23 2027 | Pebble Garden | -
+event 2: GLS 182 Journal PDF | deadline Sun Feb 28 2027 ending 11:59 PM | - | -
+
+=== Course pages: class table "Lecture • LEC 1" is titled "<course> Lecture"
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 71B • Small Things
+WINTER 2027 • Classes begin Jan 4 • Last day of instruction Mar 12
+Type | Days | Time | Location
+Lecture • LEC 1 | MWF | 10:00-10:50 AM | Vale 190
+Discussion • DIS 1A | R | 1:00-1:50 PM | Thread 24
+expect:
+events: 2
+event 1: GLS 71B Lecture | Mon Jan 4 2027 10:00 AM–10:50 AM | Vale 190 | weekly Mon Wed Fri until Fri Mar 12 2027
+event 2: GLS 71B Discussion | Thu Jan 7 2027 1:00 PM–1:50 PM | Thread 24 | weekly Thu until Thu Mar 11 2027
+
+=== Course pages: a sentence of exams takes the course ("Midterm 1 is Tue Jan 26, … both in Mosaic 190")
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 152 • Objects
+Winter 2027: Midterm 1 is Tue Jan 26, 10-11 AM and Midterm 2 is Thu Feb 25, 1-2 PM, both in Mosaic 190.
+expect:
+events: 2
+event 1: GLS 152 Midterm 1 | Tue Jan 26 2027 10:00 AM–11:00 AM | Mosaic 190 | -
+event 2: GLS 152 Midterm 2 | Thu Feb 25 2027 1:00 PM–2:00 PM | Mosaic 190 | -
+
+=== Course pages: an LMS deadline takes the course ("Problem Set 8 / Due Date: …")
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 61 • Assignment details
+Problem Set 8
+Due Date: Saturday, December 5, 2026 8:00 AM
+expect:
+events: 1
+best: GLS 61 Problem Set 8 | deadline Sat Dec 5 ending 8:00 AM | - | -
+
+=== Course pages: "Final · 11:00 AM–1:00 PM · Reason 8" in a dated row takes the course and room
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 161 · Arguments
+Lecture: MW 11:00–11:50 AM in Pine 8; Jan 4–Mar 12
+Date | Topic / notice
+Wed Mar 17 | Final · 11:00 AM–1:00 PM · Reason 8
+expect:
+events: 2
+event 2: GLS 161 Final | Wed Mar 17 2027 11:00 AM–1:00 PM | Reason 8 | -
+
+=== Course pages: a two-line course cell ("CSE" over "M51A") names the class
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] My enrolled classes • Winter 2027
+Instruction Jan 4-Mar 12, 2027
+Course | Section / type | Days | Time | Location
+GLS | LEC 1 • Lecture | MWF | 9:00-9:50 AM | Briar 101
+M51A
+expect:
+events: 1
+best: GLS M51A Lecture | Mon Jan 4 2027 9:00 AM–9:50 AM | Briar 101 | weekly Mon Wed Fri until Fri Mar 12 2027
+
+=== Course pages: a code with a letter before the number ("GLS M71B") names the exams
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS M71B • Small Things
+Item | Date | Time / due | Location
+Midterm 1 | Tue Jan 26 | 6:00-7:15 PM | Vale 190
+expect:
+events: 1
+best: GLS M71B Midterm 1 | Tue Jan 26 2027 6:00 PM–7:15 PM | Vale 190 | -
+
+=== Course pages: "Cities of Tomorrow" in a heading isn't a date
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 219 - Cities of Tomorrow
+Spring semester 2027: January 19 through May 7. Lectures meet Tuesdays and Thursdays from 2 to 3:15 in Pine Hall 9.
+expect:
+events: 1
+best: GLS 219 Lecture | Tue Jan 19 2027 2:00 PM–3:15 PM | Pine Hall 9 | weekly Tue Thu until Thu May 6 2027
+
+=== Course pages: "Both in Paper Hall 212." under office hours is their place
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 134 · Materials
+Winter 2027 · Jan 4–Mar 12. Instructor: Dr. Ana Pell.
+Office hours: Mon 3–3:50pm, Fri 2–3pm
+Both in Paper Hall 212. Held every listed weekday; no exceptions.
+expect:
+events: 2
+best: GLS 134 Office hours | Mon Jan 4 2027 3:00 PM–3:50 PM | Paper Hall 212 | weekly Mon until Mon Mar 8 2027
+event 2: GLS 134 Office hours | Fri Jan 8 2027 2:00 PM–3:00 PM | Paper Hall 212 | weekly Fri until Fri Mar 12 2027
