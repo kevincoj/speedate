@@ -6,6 +6,7 @@
 06-slash-days
 07-lecture-discussion-lab
 08-three-course-study-list
+09-prose-meetings
 10-split-office-hours
 11-appointment-only
 12-days-no-times
