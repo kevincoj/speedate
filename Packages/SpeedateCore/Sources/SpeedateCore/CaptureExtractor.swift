@@ -37,6 +37,8 @@ public struct CapturedEvent: Equatable, Sendable {
     public var reference: ReferenceTime?
     /// Shown unticked in the checklist even though it's upcoming: a schedule line with days but no time.
     public var startsUnticked = false
+    /// Read from "Tomorrow's consult" (a day with 's): a mention, dropped beside a timed event of that name that day.
+    var possessiveDay = false
 }
 
 public struct CaptureResult: Sendable {
@@ -264,7 +266,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         }
         let keep = events.indices.filter { i in
             let e = events[i].draft
-            guard e.isAllDay, !e.isDeadline, e.repeats == nil, let day = e.start else { return true }
+            guard events[i].possessiveDay, e.isAllDay, !e.isDeadline, e.repeats == nil, let day = e.start else { return true }
             return !events.contains { o in
                 !o.draft.isAllDay && !o.draft.isDeadline && o.draft.start.map { calendar.isDate($0, inSameDayAs: day) } == true
                     && !words(o.draft.title).isDisjoint(with: words(e.title))
@@ -661,7 +663,8 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                 let earlier = Self.ordinalStart.allMatches(in: (text as NSString).substring(to: sentenceRange.location))
                     .map { (text as NSString).substring(to: sentenceRange.location).substring($0.range(at: 1)).trimmingCharacters(in: .whitespaces) }
                     .last { !$0.isEmpty }
-                if let noun = (own.isEmpty ? earlier : own).flatMap(cleanedTitle), eventPhrase(in: noun) != nil || !own.isEmpty {
+                // "The next one is …", "The first day of class is …": not a name, so the usual title stays.
+                if let noun = (own.isEmpty ? earlier : own).flatMap(cleanedTitle), eventPhrase(in: noun) != nil {
                     draft.title = noun
                     draft.titleConfidence = .confident
                 }
@@ -771,7 +774,9 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                 }
                 // An email about a course ("Subject: GLS 122 consult and worksheet"): what the subject names ("Our consult
                 // is tomorrow …", "The worksheet is due …") takes the course. Only what the subject itself mentions.
-                if let subject = block.subject, let cm = Self.courseCode.firstMatch(in: subject) {
+                if let subject = block.subject, let cm = Self.courseCode.firstMatch(in: subject),
+                   // A department in capitals ("GLS 122"), not "Dec 12", "Friday 12/4" or "Apt 4".
+                   subject.substring(cm.range).split(separator: " ").first.map({ w in w.count >= 2 && w.allSatisfy { $0.isUppercase } }) == true {
                     let course = subject.substring(cm.range)
                     var t = draft.title.replacingOccurrences(of: #"^(?i:the|our|your|this|my)\s+"#, with: "", options: .regularExpression)
                     let head = t.split(separator: " ").last.map { $0.lowercased() } ?? ""
@@ -843,15 +848,21 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             // A room number wrapped onto the next line ("… in Meridian Hall" / "9. These are …") belongs to the building.
             if !draft.location.isEmpty, !draft.location.last!.isNumber {
                 let esc = NSRegularExpression.escapedPattern(for: draft.location)
-                if let m = Patterns.regex(esc + #"[ \t]*\n[ \t]*(\d{1,4}[A-Z]?)(?=[.,;](?:\s|$)|\s*$)"#, caseInsensitive: false).firstMatch(in: text) {
-                    draft.location += " " + text.substring(m.range(at: 1))
+                // Only when the line ran full width (a long sentence that wrapped) and the sentence carries on after the
+                // number ("9. These are …"); not "Powell Hall" / "2. Bring your notes." or a lone "3".
+                if let m = Patterns.regex(#"(?m)^(.*)"# + esc + #"[ \t]*\n[ \t]*(\d{1,4}[A-Z]?)(?=[.,;]\s+\S)"#, caseInsensitive: false).firstMatch(in: text),
+                   (text.substring(m.range(at: 1)) as NSString).length + (draft.location as NSString).length >= 80 {
+                    draft.location += " " + text.substring(m.range(at: 2))
                 }
             }
             let end = draft.end ?? draft.start ?? now
             // A repeating event is past only when its last day has gone (a finished term's schedule).
             let isPast = draft.repeats.map { r in r.until.map { $0 < calendar.startOfDay(for: now) } ?? false }
                 ?? (draft.isAllDay ? end < calendar.startOfDay(for: now) : end < now)
-            return CapturedEvent(draft: draft, isPast: isPast, reference: reference, startsUnticked: startsUnticked)
+            var event = CapturedEvent(draft: draft, isPast: isPast, reference: reference, startsUnticked: startsUnticked)
+            let after = (text as NSString).substring(from: hit.ranges.map(NSMaxRange).max() ?? 0)
+            event.possessiveDay = !hit.hasTime && (after.hasPrefix("'s") || after.hasPrefix("’s"))
+            return event
         }
     }
 
@@ -921,7 +932,8 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             r.cells.contains { Self.dateHeader.matches(in: cellText($0)) } && r.cells.contains { Self.dueHeader.matches(in: cellText($0)) }
         }), let dateX = header.cells.first(where: { Self.dateHeader.matches(in: cellText($0)) })?.x,
               let dueX = header.cells.first(where: { Self.dueHeader.matches(in: cellText($0)) })?.x else { return ([], []) }
-        let topicX = header.cells.first(where: { Self.topicHeader.matches(in: cellText($0)) })?.x
+        // Only with a Topic column (a "Milestone | Date | Due" table keeps its own row names, read the usual way).
+        guard let topicX = header.cells.first(where: { Self.topicHeader.matches(in: cellText($0)) })?.x else { return ([], []) }
         // The time sentences above the table: times with no day.
         let above = rows.filter { $0.y < header.y }
         var timeRows: [Row] = []
@@ -964,7 +976,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             guard let dateCell = cell(near: dateX), let day = finder.find(in: dateCell, now: now, calendar: calendar).first(where: \.hasDay)
             else { if out.isEmpty { continue } else { break } }
             skip.insert(r.y)
-            let topicText = topicX.flatMap(cell(near:)).flatMap(cleanedTitle) ?? ""
+            let topicText = cell(near: topicX).flatMap(cleanedTitle) ?? ""
             var session = EventDraft()
             session.title = titled(topicText)
             session.titleConfidence = .confident
