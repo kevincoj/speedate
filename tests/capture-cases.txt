@@ -1707,3 +1707,78 @@ expect:
 events: 1
 repeating: 1
 event 1: The Folded Kite Club | Wed Jan 6 2027 6:00 PM–7:00 PM | Lantern Commons 3 | weekly Wed until Wed Mar 10 2027
+
+=== Review 2026-12-04b: an all-day career fair stays beside a timed info session that day
+now: Tue Dec 1 2026 10:00 AM
+text:
+[24] Career fair
+Friday, December 11 · all day · Pauley Pavilion
+
+[24] Career fair info session
+Friday, December 11 · 3 PM · Room 100
+expect:
+events: 2
+
+=== Review 2026-12-04b: "The next one is …" keeps the heading as its title
+now: Tue Dec 1 2026 10:00 AM
+text:
+[24] Book club
+We met last week. The next one is Thursday Dec 10 at 7pm at Sam's place.
+expect:
+best: Book club | * | * | -
+
+=== Review 2026-12-04b: "The last one is …" keeps the heading as its title
+now: Tue Dec 1 2026 10:00 AM
+text:
+[24] Yoga on the lawn
+Sessions all month. The last one is Saturday Dec 19 at 9am.
+expect:
+best: Yoga on the lawn | * | * | -
+
+=== Review 2026-12-04b: a numbered line after a building isn't its room
+now: Tue Dec 1 2026 10:00 AM
+text:
+Study session Thu Dec 3 at 4pm in Powell Hall
+2. Bring your notes.
+expect:
+best: Study session | * | Powell Hall | -
+
+=== Review 2026-12-04b: a lone number on the next line isn't a room
+now: Tue Dec 1 2026 10:00 AM
+text:
+Meeting Thu Dec 3 at 4pm at Boelter Hall
+3
+expect:
+best: Meeting | * | Boelter Hall | -
+
+=== Review 2026-12-04b: a date in an email's subject isn't a course
+now: Tue Dec 1 2026 10:00 AM
+text:
+From: Sam Lee <sam@example.com>
+Subject: Dinner on Dec 12
+
+Dinner is at 7pm at Sunset Grill
+expect:
+best: Dinner | * | * | -
+
+=== Review 2026-12-04b: "Lunch Friday 12/4" in a subject isn't a course
+now: Tue Dec 1 2026 10:00 AM
+text:
+From: Sam Lee <sam@example.com>
+Subject: Lunch Friday 12/4
+
+Lunch at noon on Friday at Kerckhoff?
+expect:
+best: Lunch | * | * | -
+
+=== Review 2026-12-04b: a Milestone | Date | Due table (no Topic column) keeps its row names
+now: Tue Dec 1 2026 10:00 AM
+text:
+[24] GLS 40 Project
+Teams meet 4-5 PM in Loom 2. Everything is due at 11:59 PM.
+Milestone | Date | Due
+Proposal | Dec 3 | Dec 10
+Prototype | Dec 10 | Dec 17
+expect:
+event 3: GLS 40 Proposal | * | * | -
+event 5: GLS 40 Prototype | * | * | -
