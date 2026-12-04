@@ -1648,3 +1648,33 @@ events: 2
 past: 2
 event 1: GLS 209 Catalogues | Thu Nov 12 1:00 PM–2:00 PM | Ledger 7 | -
 event 2: GLS 209 Catalogues due | deadline Fri Nov 13 ending 11:59 PM | - | -
+
+=== Emails: a "Sent:" date with its year is kept as written (even after today), and "The first/second review session" take the subject's course (syllabi 2026-12-04)
+now: Thu Dec 3 2026 10:00 AM
+text:
+From: Dr. Ada Ren <aren@example.edu>
+To: GLS 201 students
+Sent: Monday, February 1, 2027 at 9:12 AM
+Subject: GLS 201 — two review sessions
+
+The first review session will be Friday, Feb 5, from 3 to 4 PM in Compass 18. The second will be Tuesday, Feb 9, from 6:00 to 7:30 PM in Compass 21.
+expect:
+events: 2
+event 1: GLS 201 Review session | Fri Feb 5 2027 3:00 PM–4:00 PM | Compass 18 | -
+event 2: GLS 201 Review session | Tue Feb 9 2027 6:00 PM–7:30 PM | Compass 21 | -
+
+=== Emails: "tomorrow" and "this Sunday" count from the Sent date; a mail app's "Tomorrow's consult" title bar isn't another event (syllabi 2026-12-04)
+now: Thu Dec 3 2026 10:00 AM
+text:
+Campus Mail • Course correspondence
+[24] Mail • Tomorrow's consult
+From: Prof. Ada Ren <aren@example.edu>
+To: GLS 122 students
+Sent: Thursday, January 14, 2027 at 4:20 PM
+Subject: GLS 122 consult and worksheet
+
+Our consult is tomorrow, 3-3:30 PM in Loom 2. The worksheet is due this Sunday at 11:59 PM
+expect:
+events: 2
+event 1: GLS 122 Consult | Fri Jan 15 2027 3:00 PM–3:30 PM | Loom 2 | -
+event 2: GLS 122 Worksheet | deadline Sun Jan 17 2027 ending 11:59 PM | - | -

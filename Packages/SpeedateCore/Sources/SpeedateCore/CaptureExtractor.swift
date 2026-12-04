@@ -252,6 +252,22 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             }
         }
         for event in topic.events { events.append(event); listText.append(nil) }
+        // "Tomorrow's consult" (a mail window's title) and "Our consult is tomorrow, 3–3:30 PM": one event, the timed one.
+        func words(_ t: String) -> Set<String> {
+            Set(t.lowercased().replacingOccurrences(of: "'s", with: "").split(whereSeparator: { !$0.isLetter }).map(String.init).filter { $0.count >= 4 })
+        }
+        let keep = events.indices.filter { i in
+            let e = events[i].draft
+            guard e.isAllDay, !e.isDeadline, e.repeats == nil, let day = e.start else { return true }
+            return !events.contains { o in
+                !o.draft.isAllDay && !o.draft.isDeadline && o.draft.start.map { calendar.isDate($0, inSameDayAs: day) } == true
+                    && !words(o.draft.title).isDisjoint(with: words(e.title))
+            }
+        }
+        if keep.count < events.count {
+            events = keep.map { events[$0] }
+            listText = keep.map { listText[$0] }
+        }
         // Holidays and "no class" days come off each repeating class they fall on.
         if !term.skips.isEmpty {
             for i in events.indices {
@@ -517,7 +533,9 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             // "Date: Friday, December 11, 2026 10:00 AM" ahead of now is an event's field, not when an email was sent.
             if trimmed.lowercased().hasPrefix("date"), !hit.isRelative,
                hit.hasTime ? hit.start > now : hit.start > calendar.startOfDay(for: now) { return nil }
-            return ReferenceTime(date: pastTime(hit, now: now, calendar: calendar), source: trimmed, hasTime: hit.hasTime)
+            // A header with its year ("Sent: Monday, February 1, 2027 at 9:12 AM") is taken as written.
+            let hasYear = hit.ranges.contains { rest.substring($0).range(of: #"\b(?:19|20)\d\d\b"#, options: .regularExpression) != nil }
+            return ReferenceTime(date: hasYear ? hit.start : pastTime(hit, now: now, calendar: calendar), source: trimmed, hasTime: hit.hasTime)
         }
         let hits = finder.find(in: trimmed, now: now, calendar: calendar)
         guard hits.count == 1, let hit = hits.first, hit.hasDay || Self.todayYesterday.matches(in: trimmed) else { return nil }
@@ -630,6 +648,18 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                 draft.title = title.text
                 draft.titleConfidence = title.confident ? .confident : .guess
             }
+            // "The first review session will be Fri …. The second will be Tue …": both are "Review session", and an email
+            // whose subject names a course ("GLS 201 — two review sessions") puts it in front.
+            if let m = Self.ordinalStart.firstMatch(in: sentence.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                let own = sentence.trimmingCharacters(in: .whitespacesAndNewlines).substring(m.range(at: 1)).trimmingCharacters(in: .whitespaces)
+                let earlier = Self.ordinalStart.allMatches(in: (text as NSString).substring(to: sentenceRange.location))
+                    .map { (text as NSString).substring(to: sentenceRange.location).substring($0.range(at: 1)).trimmingCharacters(in: .whitespaces) }
+                    .last { !$0.isEmpty }
+                if let noun = (own.isEmpty ? earlier : own).flatMap(cleanedTitle), eventPhrase(in: noun) != nil || !own.isEmpty {
+                    draft.title = noun
+                    draft.titleConfidence = .confident
+                }
+            }
             // "The first is Thursday at 5", "This ends Saturday": say what it is from the heading or the email's subject.
             if draft.titleConfidence != .confident, let context = block.context, let fallback = cleanedTitle(context),
                !Self.weakTitle.matches(in: fallback),
@@ -732,6 +762,20 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                    course.lowercased() != draft.title.lowercased(),
                    !draft.title.lowercased().replacingOccurrences(of: " ", with: "").contains(course.lowercased().replacingOccurrences(of: " ", with: "")) {
                     draft.title = "\(course) \(draft.title)"
+                }
+                // An email about a course ("Subject: GLS 122 consult and worksheet"): what the subject names ("Our consult
+                // is tomorrow …", "The worksheet is due …") takes the course. Only what the subject itself mentions.
+                if let subject = block.subject, let cm = Self.courseCode.firstMatch(in: subject) {
+                    let course = subject.substring(cm.range)
+                    var t = draft.title.replacingOccurrences(of: #"^(?i:the|our|your|this|my)\s+"#, with: "", options: .regularExpression)
+                    let head = t.split(separator: " ").last.map { $0.lowercased() } ?? ""
+                    let subjectWords = Set(subject.lowercased().split(whereSeparator: { !$0.isLetter }).map { w in w.hasSuffix("s") ? String(w.dropLast()) : String(w) })
+                    if head.count >= 3, subjectWords.contains(head.hasSuffix("s") ? String(head.dropLast()) : head),
+                       !t.lowercased().replacingOccurrences(of: " ", with: "").contains(course.lowercased().replacingOccurrences(of: " ", with: "")) {
+                        t = t.prefix(1).uppercased() + t.dropFirst()
+                        draft.title = "\(course) \(t)"
+                        draft.titleConfidence = .confident
+                    }
                 }
             }
 
@@ -1074,6 +1118,8 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
     }
     /// "Sam: my rent is due Dec 15": a chat line, someone else's.
     static let speaker = Patterns.regex(#"^\s*[A-Z][a-z]+(?:\s[A-Z][a-z]*)?:\s"#, caseInsensitive: false)
+    /// "The first review session will be …", "The second will be …": group 1 is what it is (may be empty).
+    static let ordinalStart = Patterns.regex(#"(?:^|(?<=[.!?]\s))the\s+(?:first|second|third|fourth|final|last|next|other)\b((?:\s+[a-z]+){0,4}?)\s+(?:will\s+be|is|are|takes\s+place|happens)\b"#)
     static let termAsPlace = Patterns.regex(#"^(?:(?:winter|spring|summer|fall|autumn)\s+)?(?:quarter|semester|term|session|winter|spring|summer|fall|autumn)\s+(?:19|20)\d\d$"#)
     private static let byAppointment = Patterns.regex(#"\bby\s+appointment\b|\bto\s+(?:arrange|schedule|book)\s+a\s+time\b|\bby\s+request\b"#)
     private static let finalsWindow = Patterns.regex(#"\bfinals?(?:\s+(?:week|period|window|exam\s+period|exams?))?\s*:?\s*$"#)
