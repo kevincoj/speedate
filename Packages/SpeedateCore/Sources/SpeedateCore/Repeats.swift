@@ -40,7 +40,7 @@ public struct Repeat: Codable, Equatable, Sendable {
     }
 
     /// The last day it happens on or before `limit`.
-    func lastDay(onOrBefore limit: Date, first: Date, calendar: Calendar) -> Date {
+    public func lastDay(onOrBefore limit: Date, first: Date, calendar: Calendar) -> Date {
         var d = calendar.startOfDay(for: limit)
         let start = calendar.startOfDay(for: first)
         while d > start, !happens(on: d, first: first, calendar: calendar) {

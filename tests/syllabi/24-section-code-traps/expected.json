@@ -1,0 +1,38 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "24-section-code-traps",
+  "description": "M51A, DIS 1A, LEC 1, chapter ranges and version numbers are not times.",
+  "synthetic": true,
+  "timezone": "America/Los_Angeles",
+  "term": "winter",
+  "events": [
+    {
+      "title": "CSE M51A Quiz 2",
+      "start": "2027-02-02T08:00:00",
+      "end": "2027-02-02T08:20:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Syntax 14",
+      "recurrence": null
+    }
+  ],
+  "must_not_become_events": [
+    {
+      "text": "M51A / LEC 1 / DIS 1A",
+      "reason": "Course and section identifiers."
+    },
+    {
+      "text": "Chapter 3-4 · Exercise 11p",
+      "reason": "Reading references, including a time-like exercise identifier."
+    },
+    {
+      "text": "190, 204, 1A",
+      "reason": "Room-list reference, not event locations."
+    },
+    {
+      "text": "week_2_v3.15.pdf",
+      "reason": "Filename/version, not a date or time."
+    }
+  ],
+  "notes": []
+}

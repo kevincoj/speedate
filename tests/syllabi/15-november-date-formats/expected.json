@@ -1,0 +1,75 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "15-november-date-formats",
+  "description": "Explicit 2026 exception covers 12-Nov, Nov 19 and 11/26 without year rollover guesses.",
+  "synthetic": true,
+  "timezone": "America/Los_Angeles",
+  "term": "november_exception",
+  "events": [
+    {
+      "title": "HUM 209 Catalogues",
+      "start": "2026-11-12T13:00:00",
+      "end": "2026-11-12T14:00:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Ledger 7",
+      "recurrence": null,
+      "ticked": false
+    },
+    {
+      "title": "HUM 209 Catalogues due",
+      "start": "2026-11-13T23:59:00",
+      "end": null,
+      "all_day": false,
+      "deadline": true,
+      "location": null,
+      "recurrence": null,
+      "ticked": false
+    },
+    {
+      "title": "HUM 209 Fragments",
+      "start": "2026-11-19T13:00:00",
+      "end": "2026-11-19T14:00:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Ledger 7",
+      "recurrence": null,
+      "ticked": false
+    },
+    {
+      "title": "HUM 209 Fragments due",
+      "start": "2026-11-20T23:59:00",
+      "end": null,
+      "all_day": false,
+      "deadline": true,
+      "location": null,
+      "recurrence": null,
+      "ticked": false
+    },
+    {
+      "title": "HUM 209 Collections",
+      "start": "2026-11-26T13:00:00",
+      "end": "2026-11-26T14:00:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Ledger 7",
+      "recurrence": null,
+      "ticked": false
+    },
+    {
+      "title": "HUM 209 Collections due",
+      "start": "2026-11-27T23:59:00",
+      "end": null,
+      "all_day": false,
+      "deadline": true,
+      "location": null,
+      "recurrence": null,
+      "ticked": false
+    }
+  ],
+  "must_not_become_events": [],
+  "notes": [
+    "The prompt explicitly requests November-style dates; year 2026 is printed on the page.",
+    "Speedate rule: dates already past are rows but unticked. Deadline titles use words on the page (row topic + the Due column)."
+  ]
+}

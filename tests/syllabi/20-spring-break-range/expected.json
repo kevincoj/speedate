@@ -1,0 +1,44 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "20-spring-break-range",
+  "description": "Mar 22–26 spring break expands into only the affected semester meeting dates.",
+  "synthetic": true,
+  "timezone": "America/Los_Angeles",
+  "term": "spring",
+  "events": [
+    {
+      "title": "ENV 240 Studio",
+      "start": "2027-01-20T09:00:00",
+      "end": "2027-01-20T09:50:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Delta 20",
+      "recurrence": {
+        "frequency": "weekly",
+        "days": [
+          "MO",
+          "WE",
+          "FR"
+        ],
+        "start_date": "2027-01-20",
+        "end_date": "2027-05-07",
+        "skipped_dates": [
+          "2027-03-22",
+          "2027-03-24",
+          "2027-03-26"
+        ]
+      }
+    }
+  ],
+  "must_not_become_events": [
+    {
+      "text": "Spring break Mar 22–26",
+      "reason": "Skip affected recurring meetings, not an all-day break event."
+    },
+    {
+      "text": "Classes resume Monday, Mar 29",
+      "reason": "Already part of the weekly recurrence."
+    }
+  ],
+  "notes": []
+}

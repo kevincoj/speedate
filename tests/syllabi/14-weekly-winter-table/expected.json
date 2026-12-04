@@ -1,0 +1,66 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "14-weekly-winter-table",
+  "description": "Weekly schedule dates inherit the time and include separate homework deadlines.",
+  "synthetic": true,
+  "timezone": "America/Los_Angeles",
+  "term": "winter",
+  "events": [
+    {
+      "title": "DES 153 Grids",
+      "start": "2027-01-05T10:00:00",
+      "end": "2027-01-05T10:50:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Fold 16",
+      "recurrence": null
+    },
+    {
+      "title": "DES 153 HW 1",
+      "start": "2027-01-08T23:59:00",
+      "end": null,
+      "all_day": false,
+      "deadline": true,
+      "location": null,
+      "recurrence": null
+    },
+    {
+      "title": "DES 153 Paths",
+      "start": "2027-01-12T10:00:00",
+      "end": "2027-01-12T10:50:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Fold 16",
+      "recurrence": null
+    },
+    {
+      "title": "DES 153 HW 2",
+      "start": "2027-01-15T23:59:00",
+      "end": null,
+      "all_day": false,
+      "deadline": true,
+      "location": null,
+      "recurrence": null
+    },
+    {
+      "title": "DES 153 Layers",
+      "start": "2027-01-19T10:00:00",
+      "end": "2027-01-19T10:50:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Fold 16",
+      "recurrence": null
+    },
+    {
+      "title": "DES 153 HW 3",
+      "start": "2027-01-22T23:59:00",
+      "end": null,
+      "all_day": false,
+      "deadline": true,
+      "location": null,
+      "recurrence": null
+    }
+  ],
+  "must_not_become_events": [],
+  "notes": []
+}

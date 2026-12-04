@@ -1,0 +1,34 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "16-lms-december-deadline",
+  "description": "Exact LMS-style December deadline with DIS 1A and LEC 1 traps.",
+  "synthetic": true,
+  "timezone": "America/Los_Angeles",
+  "term": "december_exception",
+  "events": [
+    {
+      "title": "MTH 61 Problem Set 8",
+      "start": "2026-12-05T08:00:00",
+      "end": null,
+      "all_day": false,
+      "deadline": true,
+      "location": null,
+      "recurrence": null
+    }
+  ],
+  "must_not_become_events": [
+    {
+      "text": "Available from Tuesday, December 1, 2026 at 9:00 AM",
+      "reason": "Availability metadata, not an assignment due date."
+    },
+    {
+      "text": "Posted Monday, November 30, 2026",
+      "reason": "Posted date."
+    },
+    {
+      "text": "DIS 1A · LEC 1",
+      "reason": "Section identifiers, not times."
+    }
+  ],
+  "notes": []
+}

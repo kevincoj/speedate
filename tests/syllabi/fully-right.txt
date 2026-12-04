@@ -1,0 +1,9 @@
+01-mwf-header
+03-registrar-mwr
+04-registrar-mtwrf
+05-tuth-header
+06-slash-days
+07-lecture-discussion-lab
+18-mlk-skip
+19-february-holiday
+20-spring-break-range

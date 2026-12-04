@@ -1,0 +1,1 @@
+Email subject and first/second prose resolve two sessions; sent date is metadata.

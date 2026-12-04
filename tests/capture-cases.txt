@@ -1146,3 +1146,118 @@ text:
 Holiday: Dec 25
 expect:
 events: 1
+
+=== Term: "Winter 2027 · Jan 4–Mar 12" is the term, not two events (syllabi 2026-12-04)
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 110 · Patterns
+Winter 2027 · Jan 4–Mar 12
+Lecture: MWF 10:00–10:50 AM, Pine 31
+expect:
+events: 1
+best: GLS 110 Lecture | Mon Jan 4 2027 10:00 AM–10:50 AM | Pine 31 | weekly Mon Wed Fri until Fri Mar 12 2027
+
+=== Term: "Instruction: Jan 19 – May 7" in a registrar table page
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 208 · Motion
+Spring semester 2027 · Instruction: Jan 19 – May 7
+Lecture: TR 9:30–10:45 AM, Pine 204
+expect:
+events: 1
+best: GLS 208 Lecture | Tue Jan 19 2027 9:30 AM–10:45 AM | Pine 204 | weekly Tue Thu until Thu May 6 2027
+
+=== Term: "January 19 through May 7" in a sentence, and "Instruction runs Jan 4 through Mar 12, 2027"
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 219 · Cities
+Instruction runs Jan 4 through Mar 12, 2027. No cancellations.
+Lecture: TR 2:00–3:15 PM, Pine 9
+expect:
+events: 1
+best: GLS 219 Lecture | Tue Jan 5 2027 2:00 PM–3:15 PM | Pine 9 | weekly Tue Thu until Thu Mar 11 2027
+
+=== Term: the range on the class line itself ("…; Jan 4–Mar 12")
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 161 · Arguments
+Lecture: MW 11:00–11:50 AM in Pine 8; Jan 4–Mar 12
+expect:
+events: 1
+best: GLS 161 Lecture | Mon Jan 4 2027 11:00 AM–11:50 AM | Pine 8 | weekly Mon Wed until Wed Mar 10 2027
+
+=== Term trap: a short range ("Spring break Mar 22–26") or a range with no class stays what it was
+now: Thu Dec 3 2026 10:00 AM
+text:
+Conference Jan 4 – Jan 6
+expect:
+events: 2
+
+=== Term: "Lecture · TuTh · 2:00–3:15 PM · Room" repeats, with "Winter 2027 | January 4–March 12" as its term
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 231 · Ecosystems
+Winter 2027 | January 4–March 12
+Lecture · TuTh · 2:00–3:15 PM · Reed Pavilion 118
+expect:
+events: 1
+best: GLS 231 Lecture | Tue Jan 5 2027 2:00 PM–3:15 PM | Reed Pavilion 118 | weekly Tue Thu until Thu Mar 11 2027
+
+=== Term: office hours on two days ("Mon 3–3:50pm, Fri 2–3pm") still make the term line a term
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 134 · Materials
+Winter 2027 · Jan 4–Mar 12. Instructor: Dr. Ana Pell.
+Office hours: Mon 3–3:50pm, Fri 2–3pm
+expect:
+events: 2
+best: GLS 134 Office hours | Mon Jan 4 2027 3:00 PM–3:50 PM | - | weekly Mon until Mon Mar 8 2027
+event 2: GLS 134 Office hours | Fri Jan 8 2027 2:00 PM–3:00 PM | - | weekly Fri until Fri Mar 12 2027
+
+=== Term: term and class in one paragraph ("Spring semester 2027 · Jan 19–May 7. Seminar: MW …, Harbor 14.")
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 176 · Islands
+Spring semester 2027 · Jan 19–May 7. Seminar: MW 1:00–2:15 PM, Harbor 14.
+expect:
+events: 1
+best: GLS 176 Seminar | Wed Jan 20 2027 1:00 PM–2:15 PM | Harbor 14 | weekly Mon Wed until Wed May 5 2027
+
+=== Skips: "Classes resume Monday, Mar 29" isn't a skipped day
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 240 · Estuaries
+Spring semester 2027 · Jan 19–May 7
+Studio: MWF 9:00–9:50 AM, Delta 20
+Spring break Mar 22–26, 2027: no classes. Classes resume Monday, Mar 29.
+expect:
+events: 1
+best: GLS 240 Studio | Wed Jan 20 2027 9:00 AM–9:50 AM | Delta 20 | weekly Mon Wed Fri until Fri May 7 2027 · skips Mon Mar 22 2027, Wed Mar 24 2027, Fri Mar 26 2027
+
+=== Term: as read from a page with "•" between the parts ("Lecture • TuTh • 2:00-3:15 PM • Room")
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 231 • Ecosystems
+Winter 2027 | January 4-March 12
+Lecture • TuTh • 2:00-3:15 PM • Reed Pavilion 118
+expect:
+events: 1
+best: GLS 231 Lecture | Tue Jan 5 2027 2:00 PM–3:15 PM | Reed Pavilion 118 | weekly Tue Thu until Thu Mar 11 2027
+
+=== Term: term sentence then "Lectures meet Tuesdays and Thursdays from 2 to 3:15 in …" (afternoon)
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 219 - Cities
+Spring semester 2027: January 19 through May 7. Lectures meet Tuesdays and Thursdays from 2 to 3:15 in Pine Hall 9. These are afternoon meetings.
+expect:
+events: 1
+best: GLS 219 Lecture | Tue Jan 19 2027 2:00 PM–3:15 PM | Pine Hall 9 | weekly Tue Thu until Thu May 6 2027
+
+=== Term: the room ends a sentence ("…, Delta 20. No exceptions except the break below.")
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 240 • Estuaries
+Spring semester 2027 • Jan 19-May 7. Studio: MWF 9:00-9:50 AM, Delta 20. No exceptions except the break below.
+expect:
+events: 1
+best: GLS 240 Studio | Wed Jan 20 2027 9:00 AM–9:50 AM | Delta 20 | weekly Mon Wed Fri until Fri May 7 2027

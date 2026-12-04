@@ -1,0 +1,1 @@
+Relative dates anchor to the sent timestamp rather than the screenshot capture date.

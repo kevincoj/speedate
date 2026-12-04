@@ -1,0 +1,1 @@
+Instruction bounds stop a recurrence before finals; finals dates alone do not create exams.

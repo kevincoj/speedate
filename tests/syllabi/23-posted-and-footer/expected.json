@@ -1,0 +1,34 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "23-posted-and-footer",
+  "description": "Update metadata and numbered page footers surround one real dated exam.",
+  "synthetic": true,
+  "timezone": "America/Los_Angeles",
+  "term": "winter",
+  "events": [
+    {
+      "title": "LIT 144 Midterm",
+      "start": "2027-02-11T16:00:00",
+      "end": "2027-02-11T17:15:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Carriage 19",
+      "recurrence": null
+    }
+  ],
+  "must_not_become_events": [
+    {
+      "text": "Posted: Tuesday, December 1, 2026",
+      "reason": "Publication metadata."
+    },
+    {
+      "text": "Last updated: Friday, December 4, 2026",
+      "reason": "Revision metadata."
+    },
+    {
+      "text": "Page 2 of 8 · Printed December 7, 2026 · Draft 3.4",
+      "reason": "Footer and version metadata."
+    }
+  ],
+  "notes": []
+}

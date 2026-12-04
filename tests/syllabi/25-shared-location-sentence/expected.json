@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "25-shared-location-sentence",
+  "description": "Two events in one sentence inherit one shared room.",
+  "synthetic": true,
+  "timezone": "America/Los_Angeles",
+  "term": "winter",
+  "events": [
+    {
+      "title": "ANT 152 Midterm 1",
+      "start": "2027-01-26T10:00:00",
+      "end": "2027-01-26T11:00:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Mosaic 190",
+      "recurrence": null
+    },
+    {
+      "title": "ANT 152 Midterm 2",
+      "start": "2027-02-25T13:00:00",
+      "end": "2027-02-25T14:00:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Mosaic 190",
+      "recurrence": null
+    }
+  ],
+  "must_not_become_events": [],
+  "notes": []
+}

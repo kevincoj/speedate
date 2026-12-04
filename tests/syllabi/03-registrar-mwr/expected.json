@@ -1,0 +1,36 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "03-registrar-mwr",
+  "description": "MWR includes Thursday and excludes Tuesday.",
+  "synthetic": true,
+  "timezone": "America/Los_Angeles",
+  "term": "winter",
+  "events": [
+    {
+      "title": "RIV 113 LEC 1",
+      "start": "2027-01-04T13:00:00",
+      "end": "2027-01-04T13:50:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Fenn Hall 27",
+      "recurrence": {
+        "frequency": "weekly",
+        "days": [
+          "MO",
+          "WE",
+          "TH"
+        ],
+        "start_date": "2027-01-04",
+        "end_date": "2027-03-12",
+        "skipped_dates": []
+      }
+    }
+  ],
+  "must_not_become_events": [
+    {
+      "text": "LEC 1",
+      "reason": "Section identifier."
+    }
+  ],
+  "notes": []
+}

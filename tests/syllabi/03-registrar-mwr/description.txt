@@ -1,0 +1,1 @@
+MWR includes Thursday and excludes Tuesday.

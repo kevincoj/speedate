@@ -1,0 +1,40 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "12-days-no-times",
+  "description": "Days without meeting times remain unresolved instead of becoming all-day events.",
+  "synthetic": true,
+  "timezone": "America/Los_Angeles",
+  "term": "winter",
+  "events": [
+    {
+      "title": "GEO 171 Lecture",
+      "start": "2027-01-04",
+      "end": null,
+      "all_day": false,
+      "deadline": false,
+      "no_time": true,
+      "ticked": false,
+      "location": null,
+      "recurrence": {
+        "frequency": "weekly",
+        "days": [
+          "MO",
+          "WE",
+          "FR"
+        ],
+        "start_date": "2027-01-04",
+        "end_date": "2027-03-12",
+        "skipped_dates": []
+      }
+    }
+  ],
+  "must_not_become_events": [
+    {
+      "text": "Jan 4–Mar 12",
+      "reason": "Bounds only; not a separate event."
+    }
+  ],
+  "notes": [
+    "Speedate rule (owner 2026-12-04): days without a time give one repeating row with no time, unticked; alone it opens the popup waiting for a time."
+  ]
+}

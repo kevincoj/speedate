@@ -21,9 +21,14 @@ echo "== Capture: stand-in screenshots read with real text recognition (and test
 capture_ok=${pipestatus[1]}
 
 echo
+echo "== Made-up syllabi (tests/syllabi): fails only if one that was fully right slips (report: evidence/syllabus-report.txt)"
+swift run -q syllabuscheck --quiet
+syllabi_ok=$?
+
+echo
 echo "== App self-check (opens Settings for a moment)"
 "$SCRIPTS/check-app.sh"
 app_ok=$?
 
 echo
-if [[ $tests_ok -eq 0 && $table_ok -eq 0 && $capture_ok -eq 0 && $app_ok -eq 0 ]]; then echo "ALL CHECKS PASSED"; else echo "CHECKS FAILED"; exit 1; fi
+if [[ $tests_ok -eq 0 && $table_ok -eq 0 && $capture_ok -eq 0 && $syllabi_ok -eq 0 && $app_ok -eq 0 ]]; then echo "ALL CHECKS PASSED"; else echo "CHECKS FAILED"; exit 1; fi

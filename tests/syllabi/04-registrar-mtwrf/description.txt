@@ -1,0 +1,1 @@
+MTWRF expands to all five weekdays; hyphen time range.

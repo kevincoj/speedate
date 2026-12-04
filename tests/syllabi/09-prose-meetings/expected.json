@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "09-prose-meetings",
+  "description": "Afternoon prose resolves “2 to 3:15” to PM.",
+  "synthetic": true,
+  "timezone": "America/Los_Angeles",
+  "term": "spring",
+  "events": [
+    {
+      "title": "SOC 219 Lecture",
+      "start": "2027-01-19T14:00:00",
+      "end": "2027-01-19T15:15:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Meridian Hall 9",
+      "recurrence": {
+        "frequency": "weekly",
+        "days": [
+          "TU",
+          "TH"
+        ],
+        "start_date": "2027-01-19",
+        "end_date": "2027-05-07",
+        "skipped_dates": []
+      }
+    }
+  ],
+  "must_not_become_events": [],
+  "notes": []
+}

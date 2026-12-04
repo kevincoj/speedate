@@ -1,0 +1,1 @@
+No Class table rows become recurrence exclusions, with a separate final outside instruction.

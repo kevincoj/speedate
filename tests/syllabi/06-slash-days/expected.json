@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "06-slash-days",
+  "description": "M/W day separators and a time range written with “to”.",
+  "synthetic": true,
+  "timezone": "America/Los_Angeles",
+  "term": "winter",
+  "events": [
+    {
+      "title": "ART 126 Studio",
+      "start": "2027-01-04T11:00:00",
+      "end": "2027-01-04T12:20:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Iris Studio 5",
+      "recurrence": {
+        "frequency": "weekly",
+        "days": [
+          "MO",
+          "WE"
+        ],
+        "start_date": "2027-01-04",
+        "end_date": "2027-03-12",
+        "skipped_dates": []
+      }
+    }
+  ],
+  "must_not_become_events": [],
+  "notes": []
+}

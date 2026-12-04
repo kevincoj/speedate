@@ -1,0 +1,1 @@
+TuTh uses mixed-case day abbreviations and PM suffix propagation.

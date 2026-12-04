@@ -1,0 +1,46 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "10-split-office-hours",
+  "description": "Office hours need separate Monday and Friday recurrence rules.",
+  "synthetic": true,
+  "timezone": "America/Los_Angeles",
+  "term": "winter",
+  "events": [
+    {
+      "title": "ENG 134 Office hours",
+      "start": "2027-01-04T15:00:00",
+      "end": "2027-01-04T15:50:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Paper Hall 212",
+      "recurrence": {
+        "frequency": "weekly",
+        "days": [
+          "MO"
+        ],
+        "start_date": "2027-01-04",
+        "end_date": "2027-03-12",
+        "skipped_dates": []
+      }
+    },
+    {
+      "title": "ENG 134 Office hours",
+      "start": "2027-01-08T14:00:00",
+      "end": "2027-01-08T15:00:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Paper Hall 212",
+      "recurrence": {
+        "frequency": "weekly",
+        "days": [
+          "FR"
+        ],
+        "start_date": "2027-01-08",
+        "end_date": "2027-03-12",
+        "skipped_dates": []
+      }
+    }
+  ],
+  "must_not_become_events": [],
+  "notes": []
+}

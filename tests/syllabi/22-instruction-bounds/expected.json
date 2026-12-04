@@ -1,0 +1,39 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "22-instruction-bounds",
+  "description": "Instruction bounds stop a recurrence before finals; finals dates alone do not create exams.",
+  "synthetic": true,
+  "timezone": "America/Los_Angeles",
+  "term": "winter",
+  "events": [
+    {
+      "title": "CHE 132 Lecture",
+      "start": "2027-01-05T08:30:00",
+      "end": "2027-01-05T09:45:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Alloy 10",
+      "recurrence": {
+        "frequency": "weekly",
+        "days": [
+          "TU",
+          "TH"
+        ],
+        "start_date": "2027-01-05",
+        "end_date": "2027-03-12",
+        "skipped_dates": []
+      }
+    }
+  ],
+  "must_not_become_events": [
+    {
+      "text": "Classes begin Jan 4 · Last day of instruction Mar 12",
+      "reason": "Recurrence bounds, not separate all-day events."
+    },
+    {
+      "text": "Finals period: Mar 15–19",
+      "reason": "General period; no definite course exam scheduled."
+    }
+  ],
+  "notes": []
+}
