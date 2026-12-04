@@ -1,0 +1,76 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "08-three-course-study-list",
+  "description": "Three-course study list with course codes split across lines.",
+  "synthetic": true,
+  "timezone": "America/Los_Angeles",
+  "term": "winter",
+  "events": [
+    {
+      "title": "CSE M51A Lecture",
+      "start": "2027-01-04T09:00:00",
+      "end": "2027-01-04T09:50:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Briar 101",
+      "recurrence": {
+        "frequency": "weekly",
+        "days": [
+          "MO",
+          "WE",
+          "FR"
+        ],
+        "start_date": "2027-01-04",
+        "end_date": "2027-03-12",
+        "skipped_dates": []
+      }
+    },
+    {
+      "title": "HIS 22B Discussion",
+      "start": "2027-01-05T11:00:00",
+      "end": "2027-01-05T12:15:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Fable 6",
+      "recurrence": {
+        "frequency": "weekly",
+        "days": [
+          "TU",
+          "TH"
+        ],
+        "start_date": "2027-01-05",
+        "end_date": "2027-03-12",
+        "skipped_dates": []
+      }
+    },
+    {
+      "title": "MAT 61 Lecture",
+      "start": "2027-01-04T14:00:00",
+      "end": "2027-01-04T15:15:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Quill 40",
+      "recurrence": {
+        "frequency": "weekly",
+        "days": [
+          "MO",
+          "WE"
+        ],
+        "start_date": "2027-01-04",
+        "end_date": "2027-03-12",
+        "skipped_dates": []
+      }
+    }
+  ],
+  "must_not_become_events": [
+    {
+      "text": "CSE M51A",
+      "reason": "Course code; M51A does not encode a meeting time."
+    },
+    {
+      "text": "DIS 3A",
+      "reason": "Section code, not 1 AM."
+    }
+  ],
+  "notes": []
+}

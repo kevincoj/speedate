@@ -1,0 +1,1 @@
+Office hours need separate Monday and Friday recurrence rules.

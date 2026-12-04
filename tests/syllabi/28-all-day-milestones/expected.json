@@ -1,0 +1,39 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "28-all-day-milestones",
+  "description": "Explicit all-day events use exclusive next-day ends, while a midnight deadline stays timed.",
+  "synthetic": true,
+  "timezone": "America/Los_Angeles",
+  "term": "winter",
+  "events": [
+    {
+      "title": "VIS 182 Field observation day",
+      "start": "2027-01-23",
+      "end": "2027-01-24",
+      "all_day": true,
+      "deadline": false,
+      "location": "Pebble Garden",
+      "recurrence": null
+    },
+    {
+      "title": "VIS 182 Portfolio exhibition",
+      "start": "2027-03-12",
+      "end": "2027-03-13",
+      "all_day": true,
+      "deadline": false,
+      "location": "Slate Gallery",
+      "recurrence": null
+    },
+    {
+      "title": "VIS 182 Journal PDF",
+      "start": "2027-02-28T23:59:00",
+      "end": null,
+      "all_day": false,
+      "deadline": true,
+      "location": null,
+      "recurrence": null
+    }
+  ],
+  "must_not_become_events": [],
+  "notes": []
+}

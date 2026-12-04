@@ -1,0 +1,1 @@
+Explicit 2026 exception covers 12-Nov, Nov 19 and 11/26 without year rollover guesses.

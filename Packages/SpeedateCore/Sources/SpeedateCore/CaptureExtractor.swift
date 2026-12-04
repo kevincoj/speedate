@@ -81,7 +81,14 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         var blocks: [Block] = []
         var term = Term()
         // "Classes begin … / Last day of instruction …" only frame a schedule: without one they're ordinary dates.
-        let hasSchedule = rows.contains { RepeatFinder.find(in: Shorthand.expand(Self.expandDayLetters($0.text))) != nil }
+        let hasSchedule = rows.contains { row in
+            let text = Shorthand.expand(Self.expandDayLetters(row.text))
+            if RepeatFinder.find(in: text) != nil { return true }
+            // Only a labelled class line ("Office hours: Mon 3–3:50pm, Fri 2–3pm"), not a sentence in an email.
+            guard let m = Self.lineLabel.firstMatch(in: text), Self.scheduleWord.matches(in: text.substring(m.range(at: 1))),
+                  Self.weekdayWord.matches(in: text) else { return false }
+            return finder.find(in: text, now: now, calendar: calendar).contains { $0.hasTime }
+        }
         var allTimestamps: [ReferenceTime] = []
         var lastTimestamp: ReferenceTime?
         var current: Block?
@@ -731,7 +738,11 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
     /// "Holiday:", "Campus closed", "Spring break", "Reading week" (not a "holiday party").
     private static let closedWords = Patterns.regex(#"\b(?:holiday|campus\s+closed|university\s+closed|school\s+closed|(?:spring|winter|fall|autumn|thanksgiving|mid-?term|mid-?quarter|mid-?semester)\s+break|recess|reading\s+(?:week|period|days?))\b(?!\s+(?:party|parties|sale|market|dinner|lunch|brunch|concert|potluck|celebration|show|special|social|hours?|card|gift|shopping|event|dance|game|movie))"#)
     private static let notASkip = Patterns.regex(#"\b(?:trip|travel(?:ing|ling)?|flights?|fly(?:ing)?|vacation|inn|hotel|resort|party|parties|concert|dinner|lunch|reunion|camp)\b"#)
+    private static let resumes = Patterns.regex(#"\b(?:classes|class|instruction|lectures?|school)\s+(?:resumes?|restarts?|reopens?)\b|\bback\s+(?:on|in\s+class)\b"#)
+    private static let sentenceEnd = Patterns.regex(#"(?<=[a-z0-9)])[.;](?:\s+|$)"#)
     private static let rangeJoin = Patterns.regex(#"^\s*(?:-|–|—|to|through|thru)\s*$"#)
+    /// Words that make a long date range on its line the term's first and last day.
+    private static let termLineWords = Patterns.regex(#"\b(?:instruction|quarter|semester|term|session|winter|spring|summer|fall|autumn|classes)\b"#)
     private static let sameMonthEnd = Patterns.regex(#"^\s*[-–—]\s*(\d{1,2})\b"#)
 
     /// A line that says there's no class on some days ("Holiday: Jan 18", "No class Wed Feb 17", "Reading week Feb 15–19",
@@ -743,7 +754,9 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         let kindMatch = Self.noClass.firstMatch(in: text)
         guard kindMatch != nil || (schedule && Self.closedWords.firstMatch(in: text) != nil) else { return nil }
         guard Self.notASkip.firstMatch(in: text) == nil else { return nil }
+        let resume = Self.resumes.firstMatch(in: text)?.range.location ?? Int.max
         let hits = finder.find(in: text, now: now, calendar: calendar)
+            .filter { ($0.ranges.map(\.location).min() ?? 0) < resume }  // "Classes resume Monday, Mar 29"
             .sorted { ($0.ranges.map(\.location).min() ?? 0) < ($1.ranges.map(\.location).min() ?? 0) }
         guard !hits.isEmpty, hits.allSatisfy({ $0.hasDay && !$0.hasTime }) else { return nil }
         var kind: String?
@@ -812,6 +825,45 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                 ranges.append(m.range)
                 ranges += hit.ranges
                 found[k] = found[k] ?? calendar.startOfDay(for: hit.start)
+            }
+        }
+        // "Winter 2027 · Jan 4–Mar 12", "Instruction: Jan 19 – May 7", "January 19 through May 7": two dates, no times,
+        // 4 weeks to 7 months apart, on a line that names the term (or is the class line itself).
+        let lineIsTerm = Self.termLineWords.firstMatch(in: text) != nil
+            || RepeatFinder.find(in: Shorthand.expand(Self.expandDayLetters(text))) != nil
+        if found[0] == nil, found[1] == nil, lineIsTerm {
+            let ns = text as NSString
+            // Sentence by sentence, so the next sentence's class time doesn't join the term's last day
+            // ("… through May 7. Lectures meet … from 2 to 3:15").
+            var pieces: [NSRange] = []
+            var from = 0
+            for m in Self.sentenceEnd.allMatches(in: text) {
+                pieces.append(NSRange(location: from, length: m.range.location - from)); from = NSMaxRange(m.range)
+            }
+            pieces.append(NSRange(location: from, length: ns.length - from))
+            search: for piece in pieces {
+                let part = ns.substring(with: piece) as NSString
+                let shift = { (r: NSRange) in NSRange(location: r.location + piece.location, length: r.length) }
+                let ordered = finder.find(in: part as String, now: now, calendar: calendar)
+                    .sorted { ($0.ranges.map(\.location).min() ?? 0) < ($1.ranges.map(\.location).min() ?? 0) }
+                for (a, b) in zip(ordered, ordered.dropFirst()) {
+                    let endA = a.ranges.map(NSMaxRange).max() ?? 0
+                    guard let startB = b.ranges.map(\.location).min(), startB >= endA, a.hasDay, b.hasDay, !a.hasTime, !b.hasTime,
+                          Self.rangeJoin.firstMatch(in: part.substring(with: NSRange(location: endA, length: startB - endA))) != nil else { continue }
+                    let days = b.start.timeIntervalSince(a.start) / 86400
+                    guard days >= 28, days <= 215 else { continue }
+                    ranges += (a.ranges + b.ranges + [NSRange(location: endA, length: startB - endA)]).map(shift)
+                    found = [calendar.startOfDay(for: a.start), calendar.startOfDay(for: b.start)]
+                    // "Spring semester 2027 · Jan 19–May 7. Seminar: MW …": the words up to the range end are the term's.
+                    let endB = (b.ranges.map(NSMaxRange).max() ?? startB) + piece.location
+                    if RepeatFinder.find(in: Shorthand.expand(Self.expandDayLetters(ns.substring(from: endB)))) != nil,
+                       Self.termLineWords.firstMatch(in: ns.substring(to: endB)) != nil {
+                        var cut = endB
+                        while cut < ns.length, let c = Unicode.Scalar(ns.character(at: cut)), ".,;:·|•– ".unicodeScalars.contains(c) { cut += 1 }
+                        ranges.append(NSRange(location: 0, length: cut))
+                    }
+                    break search
+                }
             }
         }
         return (ranges, found[0], found[1])
@@ -905,9 +957,10 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         return out
     }
 
-    private static let dayTimeGap = Patterns.regex(#"^[\s,:;·–—-]*(?:(?:from|at|on|@)\s*)?$"#)
+    private static let dayTimeGap = Patterns.regex(#"^[\s,:;·•|–—-]*(?:(?:from|at|on|@)\s*)?$"#)
     /// "CS 101", "PHYS 2B", "COM SCI 31", "Math 32A"; not a section ("LEC 1", "Dis 1A") or "Week 9", "Room 12".
     private static let courseCode = Patterns.regex(#"\b(?!(?i:page|pg|lec|lecture|dis|disc|discussion|lab|sec|section|sem|seminar|rec|tut|week|wk|room|rm|hall|unit|units|ch|chapter|ps|hw|set|midterm|final|quiz|exam|fall|winter|spring|summer|grade|step|part|level|floor|suite|bldg)\b)[A-Z][A-Za-z]{1,7}(?:\s+[A-Z][A-Za-z]{1,7})?\s?\d{1,3}[A-Z]{0,2}\b"#, caseInsensitive: false)
+    private static let dotLabel = Patterns.regex(#"^\s*([A-Za-z][A-Za-z ]{1,30}?)\s*[·•|—]\s"#)
     private static let proseLabel = Patterns.regex(#"^\s*((?:[A-Za-z0-9]+\s+){0,2}[A-Za-z0-9]+)\s+(?:meet|meets|are\s+held|is\s+held|take\s+place|takes\s+place)\b"#)
     private static let labelLead = Patterns.regex(#"^(?:(?:meeting\s+)?times?|days?|schedule)\s+(?:of|for)\s+"#)
     private static let plurals = ["lectures": "lecture", "discussions": "discussion", "labs": "lab", "sections": "section",
@@ -921,6 +974,8 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             label = tableLabel(row, now: now, calendar: calendar)
         } else if let m = Self.lineLabel.firstMatch(in: row.clean), !Self.isLabel(row.clean) {
             label = row.clean.substring(m.range(at: 1))
+        } else if let m = Self.dotLabel.firstMatch(in: row.clean), Self.scheduleWord.matches(in: row.clean.substring(m.range(at: 1))) {
+            label = row.clean.substring(m.range(at: 1))  // "Lecture · TuTh · 2:00–3:15 PM"
         } else if let m = Self.proseLabel.firstMatch(in: row.clean) {
             label = row.clean.substring(m.range(at: 1))
         }
@@ -939,8 +994,10 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         // In a table, only the cells after the time ("Lec 1" before it is the section, not a room).
         let cells = row.cells.map(\.text)
         let afterTime = cells.firstIndex { timeLike.matches(in: $0) }.map { Array(cells[($0 + 1)...]) } ?? cells
-        let pieces = row.isTable ? afterTime : blanked.components(separatedBy: CharacterSet(charactersIn: ",;"))
-        guard let found = pieces.map({ $0.trimmingCharacters(in: .whitespaces) }).last(where: { room.matches(in: $0) }) else { return nil }
+        let pieces = row.isTable ? afterTime : blanked.replacingOccurrences(of: #"(?<=\d)\.\s+"#, with: ";", options: .regularExpression)
+            .components(separatedBy: CharacterSet(charactersIn: ",;"))
+        guard let found = pieces.map({ $0.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "."))) })
+            .last(where: { room.matches(in: $0) }) else { return nil }
         // A warning icon in front of a table's room is read as a lone letter ("A Kinsey Pavilion 1220B"): not part of it.
         if row.isTable, let icon = iconLetter.firstMatch(in: found) {
             let rest = found.substring(icon.range(at: 1))

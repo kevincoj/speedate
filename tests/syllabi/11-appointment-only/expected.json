@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "11-appointment-only",
+  "description": "Appointment-only office hours must not produce a recurring event.",
+  "synthetic": true,
+  "timezone": "America/Los_Angeles",
+  "term": "winter",
+  "events": [],
+  "must_not_become_events": [
+    {
+      "text": "Office hours Tue or Thu by appointment",
+      "reason": "No definite day choice, time or appointment has been scheduled."
+    },
+    {
+      "text": "January 4–March 12",
+      "reason": "Term context only."
+    }
+  ],
+  "notes": []
+}

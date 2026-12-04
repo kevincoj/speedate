@@ -1,0 +1,1 @@
+Three recurring rows with distinct days, locations and section codes.

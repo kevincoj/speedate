@@ -1,0 +1,29 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "27-club-flyer",
+  "description": "Weekly Wednesday club flyer has a start date and explicit quarter-end bound.",
+  "synthetic": true,
+  "timezone": "America/Los_Angeles",
+  "term": "winter",
+  "events": [
+    {
+      "title": "Paper Orbit Society",
+      "start": "2027-01-06T18:00:00",
+      "end": "2027-01-06T19:00:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Lantern Commons 3",
+      "recurrence": {
+        "frequency": "weekly",
+        "days": [
+          "WE"
+        ],
+        "start_date": "2027-01-06",
+        "end_date": "2027-03-10",
+        "skipped_dates": []
+      }
+    }
+  ],
+  "must_not_become_events": [],
+  "notes": []
+}

@@ -1,0 +1,1 @@
+Due, submit by and no-later-than forms are point deadlines, not duration events.

@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "13-exam-range-punctuation",
+  "description": "Exam blocks use hyphen, en dash, em dash and “to” time ranges.",
+  "synthetic": true,
+  "timezone": "America/Los_Angeles",
+  "term": "winter",
+  "events": [
+    {
+      "title": "PHY 216 Midterm 1",
+      "start": "2027-01-26T09:00:00",
+      "end": "2027-01-26T10:15:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Prism 201",
+      "recurrence": null
+    },
+    {
+      "title": "PHY 216 Midterm 2",
+      "start": "2027-02-18T14:00:00",
+      "end": "2027-02-18T15:30:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Prism 201",
+      "recurrence": null
+    },
+    {
+      "title": "PHY 216 Practical exam",
+      "start": "2027-03-05T10:00:00",
+      "end": "2027-03-05T11:30:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Optic Lab 4",
+      "recurrence": null
+    },
+    {
+      "title": "PHY 216 Final",
+      "start": "2027-03-17T13:00:00",
+      "end": "2027-03-17T15:00:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Prism 300",
+      "recurrence": null
+    }
+  ],
+  "must_not_become_events": [],
+  "notes": []
+}

@@ -1,0 +1,1 @@
+Days without meeting times remain unresolved instead of becoming all-day events.

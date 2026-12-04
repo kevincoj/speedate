@@ -1,0 +1,1 @@
+Registrar TR means Tuesday/Thursday, including semester bounds.

@@ -1,0 +1,1 @@
+Three-course study list with course codes split across lines.

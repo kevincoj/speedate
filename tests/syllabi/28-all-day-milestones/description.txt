@@ -1,0 +1,1 @@
+Explicit all-day events use exclusive next-day ends, while a midnight deadline stays timed.

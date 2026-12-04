@@ -1,0 +1,33 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "04-registrar-mtwrf",
+  "description": "MTWRF expands to all five weekdays; hyphen time range.",
+  "synthetic": true,
+  "timezone": "America/Los_Angeles",
+  "term": "winter",
+  "events": [
+    {
+      "title": "LEX 104 Lecture",
+      "start": "2027-01-04T08:00:00",
+      "end": "2027-01-04T08:50:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Orin 12",
+      "recurrence": {
+        "frequency": "weekly",
+        "days": [
+          "MO",
+          "TU",
+          "WE",
+          "TH",
+          "FR"
+        ],
+        "start_date": "2027-01-04",
+        "end_date": "2027-03-12",
+        "skipped_dates": []
+      }
+    }
+  ],
+  "must_not_become_events": [],
+  "notes": []
+}
