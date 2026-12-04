@@ -250,6 +250,13 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: titleField))
     }
 
+    /// Demo input through the focused native field editor.
+    func selectEditingFieldText() { (panel.firstResponder as? NSText)?.selectAll(nil) }
+    func typeInEditingField(_ text: String) {
+        guard let editor = panel.firstResponder as? NSTextView else { return }
+        editor.insertText(text, replacementRange: editor.selectedRange())
+    }
+
     /// A checklist row is open here (⌘E).
     var isEditingRow: Bool { panel.isVisible && editDone != nil }
     /// Something was changed in the open row (a field or the top box).

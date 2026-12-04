@@ -19,6 +19,7 @@ import UniformTypeIdentifiers
 @MainActor
 final class Demo {
     static var isRequested: Bool { CommandLine.arguments.contains("--demo") }
+    private var editingOnly: Bool { CommandLine.arguments.contains("--editing-demo") }
     static let size = NSSize(width: 800, height: 500)
     static let videoSize = NSSize(width: 1280, height: 800)
     static let now = Calendar.current.date(from: DateComponents(year: 2026, month: 10, day: 6, hour: 18))!
@@ -82,6 +83,10 @@ final class Demo {
         guard CGPreflightScreenCaptureAccess() else {
             note("STOP Speedate has no Screen Recording permission (launch it with `open`, not from a terminal).")
             return false
+        }
+        if editingOnly {
+            defer { try? FileManager.default.removeItem(at: tempFolder) }
+            return await recordEditingDemo()
         }
         chrome = DemoChrome(dataFolder: DemoSignIn.chromeFolder(out))
         var ok = false
@@ -455,6 +460,10 @@ final class Demo {
         let dir = tempFolder
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         model = AppModel(automaticRetry: false, outboxURL: dir.appendingPathComponent("outbox.json"), historyURL: nil)
+        if editingOnly {
+            model.destinationOverride = Destination(provider: .apple, calendarID: "demo-only", calendarName: "Coursework")
+            model.testSend = { _ in .failed("Editing demo never saves") }
+        } else {
         guard let calendar = demoCalendar else { return false }
         model.destinationOverride = Destination(provider: .google, calendarID: calendar.id, calendarName: calendar.name)
         // Real saves, through the demo account's own sign-in (never the normal one), each remembered for clean-up.
@@ -468,6 +477,7 @@ final class Demo {
         model.testDelete = { [weak self] item, eventID in
             guard let self, item.destination.calendarID == calendar.id else { return }
             try await self.demoGoogle.delete(eventID: eventID, calendarID: calendar.id)
+        }
         }
         let parser = QuickAddParser()
         quickAdd = QuickAddController(parser: parser, calendarName: model.destinationName) { [weak self] draft, text in
@@ -662,11 +672,124 @@ final class Demo {
         return "\(day.string(from: start)), \(sameHalf ? String(a.dropLast(3)) : a)–\(b)"
     }
 
+    // MARK: Editing-only demo (no sign-in, calendar access or submissions)
+
+    private func recordEditingDemo() async -> Bool {
+        guard setUp() else { return false }
+        stageView.scene = .editing
+        // Start directly on the preview, as agreed; the recorder sees only this app.
+        let lines = ["Quiz 1 due Jan 8 2027 11:59 AM", "Study group Jan 12 2027 2–3 PM",
+                     "Lab: Mon/Wed/Fri 10–11 AM", "Project review Jan 15 2027 1–2 PM"]
+            .enumerated().map { OCRLine(text: $1, x: 20, y: Double($0 * 40), width: 600, height: 16) }
+        var result = CaptureExtractor().extract(lines, now: Self.now)
+        for i in result.events.indices { result.events[i].draft.notes = lines[i].text }
+        checklist.show(result, summary: "Fictional course schedule", info: "Check the dates. Edit anything.",
+                       near: screenPoint(NSPoint(x: 80, y: 120)), now: Self.now)
+        expect(checklist.rows.count == 4, "Preview contains four fictional events")
+        guard checklist.rows.count == 4 else { return false }
+        await wait(0.5)
+        let preflight = CommandLine.arguments.contains("--recording-preflight")
+        let video = out.appendingPathComponent(preflight ? "recording-preflight.mp4" : "speedate-editing-demo.mp4")
+        do {
+            try await recordScene(to: video, name: "editing") {
+                if preflight {
+                    self.mark("editing", "preview")
+                    await self.wait(2)
+                } else {
+                    await self.sceneEditing()
+                }
+            }
+            try await saveStills(video, name: "editing")
+            let asset = AVURLAsset(url: video)
+            let duration = try await asset.load(.duration).seconds
+            let track = try await asset.loadTracks(withMediaType: .video).first
+            let size = try await track?.load(.naturalSize)
+            expect(size == Self.videoSize && duration >= 1.5, "MP4 is 1280×800 with playable duration")
+            note(String(format: "FILE %@ · %.1f seconds", video.lastPathComponent, duration))
+            for (name, image) in stills where name.hasPrefix("editing") {
+                let words = (try? TextReader.read(image))?.map(\.text).joined(separator: " ") ?? ""
+                note("FRAME \(name): \(words)")
+                expect(words.contains("events found") || words.contains("Editing one event"), "\(name): real editor text readable in recorded frame")
+            }
+            expect(!FileManager.default.fileExists(atPath: tempFolder.appendingPathComponent("outbox.json").path),
+                   "No event submitted or saved")
+        } catch { note("STOP \(error.localizedDescription)"); return false }
+        stage.orderOut(nil)
+        overlay?.orderOut(nil)
+        note(failures.isEmpty ? "RESULT every scene came out as written" : "RESULT \(failures.count) difference(s)")
+        return failures.isEmpty
+    }
+
+    private func inlineEdit(row: Int, phrase: String, caption: String, markName: String) async {
+        stageView.caption(caption)
+        checklist.click(row: row)
+        await wait(0.4)
+        for (i, ch) in phrase.enumerated() {
+            if i == 0 { checklist.press(.character(String(ch))) }
+            else { checklist.typeInBox(String(ch)) }
+            await wait(0.085)
+        }
+        mark("editing", markName + " typed")
+        await wait(1.1)
+        expect(checklist.editingRowLooksEdited && checklist.isShown, "\(markName): inline editor visible before completion")
+        checklist.press(.enter)
+        mark("editing", markName)
+        await wait(2)
+    }
+
+    private func sceneEditing() async {
+        stageView.caption("Fix a time in plain words")
+        mark("editing", "preview")
+        await wait(2)
+        await inlineEdit(row: 0, phrase: "11:59pm", caption: "Fix AM → PM", markName: "ampm")
+        expect(Self.when(checklist.rows[0].draft).contains("11:59 PM"), "AM/PM correction keeps the deadline")
+        await inlineEdit(row: 1, phrase: "fri 3pm", caption: "Change the day and time", markName: "daytime")
+        expect(Self.when(checklist.rows[1].draft).contains("Fri") && Self.when(checklist.rows[1].draft).contains("3:00"), "Day and time changed")
+        await inlineEdit(row: 2, phrase: "from jan 1 until march 31", caption: "Set the first and last repeat dates", markName: "repeat")
+        let lab = checklist.rows[2].draft
+        let cal = Calendar.current
+        expect(lab.start.map { cal.component(.month, from: $0) == 1 && cal.component(.day, from: $0) == 1 } == true &&
+               lab.repeats?.until.map { cal.component(.month, from: $0) == 3 && cal.component(.day, from: $0) == 31 } == true,
+               "Repeat runs from Jan 1 through Mar 31 on Mon/Wed/Fri")
+        stageView.caption("⌘E · Open the full editor")
+        checklist.click(row: 3)
+        await wait(0.5)
+        checklist.pressKey(14, "e", command: true)
+        await wait(1)
+        expect(quickAdd.isEditingRow && stage.frame.contains(quickAdd.panelFrame), "Full editor fits in the recording")
+        stageView.caption("Edit the title, time and room")
+        await typeEditingField("Project presentation")
+        quickAdd.pressKey(48, "\t")
+        await typeEditingField("jan 22 2027 2-3pm")
+        quickAdd.pressKey(48, "\t")
+        await typeEditingField("Pine Hall 220")
+        mark("editing", "full editor")
+        await wait(1.6)
+        stageView.caption("Enter · Back to the preview")
+        quickAdd.returnRowToList()
+        mark("editing", "final preview")
+        let edited = checklist.rows[3].draft
+        expect(checklist.isShown && edited.title == "Project presentation" && edited.location == "Pine Hall 220" &&
+               Self.when(edited).contains("Jan 22"), "Full editor changes return to the preview")
+        await wait(1.3)
+        stageView.caption("Ready when you are. Nothing added yet.")
+        await wait(2.5)
+    }
+
+    private func typeEditingField(_ text: String) async {
+        quickAdd.selectEditingFieldText()
+        for ch in text {
+            quickAdd.typeInEditingField(String(ch))
+            await wait(0.065)
+        }
+        await wait(0.35)
+    }
+
     // MARK: Recording (ScreenCaptureKit at 2× → Lanczos to 1280×800 → H.264), joining, GIF, stills
 
     private func recordScene(to url: URL, name: String, _ body: () async -> Void) async throws {
         try? FileManager.default.removeItem(at: url)
-        let recorder = try await Recorder(window: stage, alsoShowing: chrome.processID, output: Self.videoSize, url: url)
+        let recorder = try await Recorder(window: stage, alsoShowing: chrome?.processID, output: Self.videoSize, url: url)
         try await recorder.start()
         sceneStart = Date()
         await wait(0.15)
@@ -907,7 +1030,7 @@ private final class OverlayView: NSView {
 /// title cards and key captions. Sized for an 800×500 stage that becomes a 1280×800 video.
 @MainActor
 final class StageView: NSView {
-    enum Scene { case syllabus, chat }
+    enum Scene { case syllabus, chat, editing }
 
     override var isFlipped: Bool { true }
     var scene: Scene = .syllabus { didSet { needsDisplay = true } }
@@ -981,6 +1104,11 @@ final class StageView: NSView {
         switch scene {
         case .syllabus: drawSyllabus()
         case .chat: drawChat()
+        case .editing:
+            NSColor(calibratedWhite: 0.96, alpha: 1).setFill()
+            bounds.fill()
+            text("Your syllabus. Your edits.", NSPoint(x: 80, y: 47), size: 25, weight: .semibold)
+            text("Review every event before adding it.", NSPoint(x: 80, y: 82), size: 15, color: NSColor(calibratedWhite: 0.4, alpha: 1))
         }
         drawMenuBar()
     }
