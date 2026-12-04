@@ -306,6 +306,18 @@ gym every friday 7am                    | Gym                    | Fri Dec 4 7:0
 yoga mon & wed 6pm                      | Yoga                   | Wed Dec 2 6:00 PM–7:00 PM            | -  | weekly Mon Wed no end
 piano lesson monday and thursday 4pm    | Piano lesson           | Thu Dec 3 4:00 PM–5:00 PM            | -  | weekly Mon Thu no end
 standup daily 9am until dec 11          | Standup                | Tue Dec 1 9:00 AM–10:00 AM           | -  | every day until Fri Dec 11
+# Owner 2026-12-03: a first and last day written with "to", "-" or "starts … ends …" (only "from … until …" worked).
+dis every tuesday 12pm from jan 1 until march 25 | Dis                | Tue Jan 5 2027 12:00 PM–1:00 PM      | -  | weekly Tue until Thu Mar 25 2027
+dis every tuesday 12pm from jan 2 to march 25 | Dis                   | Tue Jan 5 2027 12:00 PM–1:00 PM      | -  | weekly Tue until Thu Mar 25 2027
+dis every tuesday 12pm jan 2 to march 25     | Dis                    | Tue Jan 5 2027 12:00 PM–1:00 PM      | -  | weekly Tue until Thu Mar 25 2027
+dis every tuesday 12pm jan 2 - march 25      | Dis                    | Tue Jan 5 2027 12:00 PM–1:00 PM      | -  | weekly Tue until Thu Mar 25 2027
+dis every tuesday 12pm starts jan 2 and ends march 25 | Dis           | Tue Jan 5 2027 12:00 PM–1:00 PM      | -  | weekly Tue until Thu Mar 25 2027
+dis every tuesday 12pm starts jan 2, ends march 25 | Dis              | Tue Jan 5 2027 12:00 PM–1:00 PM      | -  | weekly Tue until Thu Mar 25 2027
+dis every tuesday 12pm begins jan 2 ends march 25 | Dis               | Tue Jan 5 2027 12:00 PM–1:00 PM      | -  | weekly Tue until Thu Mar 25 2027
+# Review 2026-12-03: an end before the start isn't taken as next year's.
+[now Thu Dec 3 2026 12:00 PM] yoga every tue 6pm from tomorrow to fri | Yoga | * | - | weekly Tue no end
+# …while a one-off event across dates stays one long event.
+conference jan 2 to jan 4               | *                      | *                                    | -  | -
 journal daily 10pm                      | Journal                | Mon Nov 30 10:00 PM–11:00 PM         | -  | every day no end
 standup weekdays 9am                    | Standup                | Tue Dec 1 9:00 AM–10:00 AM           | -  | weekly Mon Tue Wed Thu Fri no end
 standup every weekday 9am               | Standup                | Tue Dec 1 9:00 AM–10:00 AM           | -  | weekly Mon Tue Wed Thu Fri no end

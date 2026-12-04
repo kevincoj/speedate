@@ -48,6 +48,20 @@ final class CaptureScheduleTests: XCTestCase {
         XCTAssertEqual(d.location, "Royce 190")
     }
 
+    /// Owner 2026-12-03: "starts jan 2 and ends march 25" moved the start to Mar 30 and renamed the row "Ends".
+    func testFirstAndLastDayWrittenAnyWay() {
+        for typed in ["from jan 2 until march 25", "from jan 2 to march 25", "jan 2 to march 25", "jan 2 - march 25",
+                      "starts jan 2 and ends march 25", "starts jan 2, ends march 25", "begins jan 2 ends march 25"] {
+            let d = parser.edit(lecture, with: typed, now: now, calendar: cal)
+            XCTAssertEqual(day(d.start), "Tue Jan 5 2027 2:00 PM", typed)
+            XCTAssertEqual(day(d.repeats?.until), "Thu Mar 25 2027 12:00 AM", typed)
+            XCTAssertEqual(d.repeats?.endConfidence, .confident, typed)
+            XCTAssertEqual(d.repeats?.startConfidence, .confident, typed)
+            XCTAssertEqual(d.title, "Lecture", typed)
+            XCTAssertEqual(d.location, "Royce 190", typed)
+        }
+    }
+
     func testUntilChangesOnlyTheEnd() {
         let d = parser.edit(lecture, with: "until mar 12", now: now, calendar: cal)
         XCTAssertEqual(day(d.start), "Thu Dec 3 2026 2:00 PM")

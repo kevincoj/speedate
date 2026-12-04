@@ -154,12 +154,18 @@ enum RepeatFinder {
     /// "mwf", "tth", "MW", "tr".
     private static let letterRun = Patterns.regex(#"\b((?:m|tu|th|t|w|r|f){2,5})\b"#)
 
-    private static let until = Patterns.regex(#"\b(?:until|till|thru|through)\s+"#)
+    /// "until", "through", "ends", ", ending on", "and ends".
+    private static let until = Patterns.regex(#"(?:,\s*|\band\s+)?\b(?:until|till|thru|through|(?:ends|ending)(?:\s+on)?)\s+"#)
+    private static let untilOnPages = Patterns.regex(#"\b(?:until|till|thru|through)\s+"#)
+    /// Between a first and a last day: "jan 2 to march 25", "jan 2 - mar 25".
+    private static let dateSpan = Patterns.regex(#"^\s*(?:to|-|–|—)\s*$"#)
     private static let start = Patterns.regex(#"\b(?:starting|starts|beginning|begins|from)\s+(?:on\s+)?"#)
     private static let forWeeks = Patterns.regex(#"\bfor\s+(\d{1,2}|a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+weeks?\b"#)
 
     /// `requireDays: false` (typing on a repeating row): also returns just an end or start ("until mar 12").
-    static func find(in text: String, requireDays: Bool = true) -> RepeatMatch? {
+    /// `typed: false` (captured pages): no "jan 2 to mar 25" spans and no "ends …": on a page those are usually other
+    /// things (a midterm window, winter break, "Registration ends Jan 15"), not the class's first and last day.
+    static func find(in text: String, requireDays: Bool = true, typed: Bool = true) -> RepeatMatch? {
         var m = RepeatMatch()
         var found = false
         func free(_ r: NSRange) -> Bool { !m.ranges.contains { NSIntersectionRange($0, r).length > 0 } }
@@ -236,7 +242,18 @@ enum RepeatFinder {
         func dateRight(after r: NSRange) -> NSRange? {
             days.first { $0.range.location == NSMaxRange(r) && free($0.range) }?.range
         }
-        for x in until.allMatches(in: text) where free(x.range) {
+        // "(from) jan 2 to march 25": a first and a last day.
+        for (a, b) in zip(days, days.dropFirst()) where typed && free(a.range) && free(b.range) {
+            let between = NSRange(location: NSMaxRange(a.range), length: b.range.location - NSMaxRange(a.range))
+            guard between.length >= 0, dateSpan.matches(in: text.substring(between)) else { continue }
+            m.startRange = a.range
+            m.untilRange = b.range
+            take(NSUnionRange(a.range, b.range))
+            // A "from" / "starting" right before it goes too.
+            if let x = start.allMatches(in: text).first(where: { NSMaxRange($0.range) == a.range.location }) { take(x.range) }
+            break
+        }
+        for x in (typed ? until : untilOnPages).allMatches(in: text) where free(x.range) && m.untilRange == nil {
             guard let d = dateRight(after: x.range) else { continue }
             m.untilRange = d
             take(NSUnionRange(x.range, d))
@@ -338,8 +355,8 @@ extension QuickAddParser {
         out.hasDay = true
 
         if let r = m.untilRange, var until = day(in: r) {
-            if until < first { until = calendar.date(byAdding: .year, value: 1, to: until)! }
-            probe.until = until
+            // An end before the first day ("from tomorrow to fri" on a Tuesday class) isn't taken: no end date.
+            if until >= calendar.startOfDay(for: first) { probe.until = until }
         } else if m.forWeeks == nil, let termEnd {
             probe.until = probe.lastDay(onOrBefore: termEnd, first: first, calendar: calendar)
         } else if let n = m.forWeeks ?? (captured || RepeatFinder.isClassLike(title) ? Repeat.classWeeks : nil) {
@@ -357,7 +374,7 @@ extension RepeatFinder {
     static func findAll(in text: String) -> [RepeatMatch] {
         var out: [RepeatMatch] = []
         var taken: [NSRange] = []
-        while out.count < 12, let m = find(in: text.blanking(taken)) {
+        while out.count < 12, let m = find(in: text.blanking(taken), typed: false) {
             let used = m.ranges + [m.startRange, m.untilRange].compactMap { $0 }
             guard !used.isEmpty else { break }
             out.append(m)
