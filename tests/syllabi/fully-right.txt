@@ -1,4 +1,5 @@
 01-mwf-header
+02-registrar-tr
 03-registrar-mwr
 04-registrar-mtwrf
 05-tuth-header
@@ -7,10 +8,15 @@
 08-three-course-study-list
 10-split-office-hours
 13-exam-range-punctuation
+16-lms-december-deadline
+17-deadline-wording
 18-mlk-skip
 19-february-holiday
 20-spring-break-range
 21-no-class-table
+22-instruction-bounds
+23-posted-and-footer
 24-section-code-traps
 25-shared-location-sentence
 28-all-day-milestones
+30-dense-mixed-syllabus

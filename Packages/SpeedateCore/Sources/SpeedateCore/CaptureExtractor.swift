@@ -64,7 +64,13 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
     }
 
     public func extract(_ lines: [OCRLine], now: Date = Date(), calendar: Calendar = .current) -> CaptureResult {
-        let lines = lines.filter { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
+        var lines = lines.filter { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
+        // A site's side menu ("Dashboard", "Courses", "Calendar", "Inbox" stacked in one column): not the page's text.
+        let menu = lines.filter { Self.menuWord.matches(in: $0.text.trimmingCharacters(in: .whitespaces)) }
+        lines.removeAll { l in
+            Self.menuWord.matches(in: l.text.trimmingCharacters(in: .whitespaces))
+                && menu.filter { abs($0.x - l.x) < 8 }.count >= 3
+        }
         guard !lines.isEmpty else { return CaptureResult(events: [], bestIndex: nil, hasText: false, undated: nil) }
 
         let rows = Self.rows(from: lines)
@@ -105,7 +111,11 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             row.clean = readable.blanking(inline.ranges)
             allTimestamps += inline.stamps
             // "Classes begin Jan 5 · Last day of instruction Mar 13": the schedule's first and last day, not events.
-            let written = hasSchedule ? termDates(in: row.clean, now: now, calendar: calendar) : (ranges: [], start: nil, end: nil)
+            // Without a class on the page, "Classes begin …" stays a date, but a term range ("Winter quarter • Jan 4–Mar 12")
+            // still isn't two events.
+            var written = termDates(in: row.clean, now: now, calendar: calendar, keywords: hasSchedule)
+            if !hasSchedule { written.start = nil; written.end = nil }
+            written.ranges += legendAndWindows(in: row.clean, now: now, calendar: calendar)
             row.clean = Self.expandDayLetters(row.clean.blanking(written.ranges))
             // "Holiday: Jan 18", "No class Wed Feb 17": skipped days for the classes, not events.
             if let skips = skipDays(in: row.clean, schedule: hasSchedule, now: now, calendar: calendar) {
@@ -457,6 +467,8 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
     private static let sectionCode = Patterns.regex(#"\b(?:lec|dis|disc|lab|sec|sem|rec|tut|sect)\s*\d{1,3}[A-Z]?\b"#)
     private static let scheduleWordOnly = Patterns.regex(#"\b(?:lectures?|discussions?|labs?|laboratory|seminars?|sections?|recitations?|tutorials?|studio)\b"#)
 
+    private static let menuWord = Patterns.regex(#"^(?:dashboard|courses|calendar|inbox|home|grades|files|account|groups|history|help|modules|assignments|announcements|people|settings|syllabus|discussions|pages|quizzes|studio|commons)$"#)
+
     /// A course cell split over two lines: the subject ("CSE") over its number ("M37C", "22B", "61").
     static func courseSplit(_ top: String, _ bottom: String) -> Bool {
         courseSubject.matches(in: top.trimmingCharacters(in: .whitespaces)) && courseNumber.matches(in: bottom.trimmingCharacters(in: .whitespaces))
@@ -477,7 +489,8 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
     /// "Posted Nov 28", "updated on Dec 1": the date that follows is when it was written, not an event.
     private static let stampWords = Patterns.regex(#"\b(?:posted|published|updated|edited|sent)(?:\s+on)?\s*:?\s*"#)
     /// Distractors that are dropped without becoming a reference.
-    private static let ignoredStampWords = Patterns.regex(#"\b(?:last\s+modified|©|copyright|since)(?:\s+on)?\s*:?\s*"#)
+    /// Also a page's print date, a screenshot's own time and an assignment's opening ("Available from …"): not events.
+    private static let ignoredStampWords = Patterns.regex(#"\b(?:last\s+modified|©|copyright|since|printed|screenshot\s+(?:captured|taken)|captured|available\s+(?:from|after|starting))(?:\s+on)?\s*:?\s*"#)
     /// On a class schedule, "Check back on 03/01/2027 for final exam location" is a note, not an event.
     private static let checkBack = Patterns.regex(#"\bcheck\s+back(?:\s+on)?\s*:?\s*"#)
     /// "as of 12/3/2026 1:40 AM": when the page was made, only when that moment has passed ("as of Monday" ahead is a change).
@@ -655,6 +668,19 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                 if !row.isTable, let m = Self.examWord.firstMatch(in: blankedSentence),
                    !draft.title.lowercased().contains(blankedSentence.substring(m.range).lowercased()) {
                     draft.title = blankedSentence.substring(m.range).prefix(1).uppercased() + String(blankedSentence.substring(m.range).dropFirst())
+                    draft.titleConfidence = .confident
+                }
+                // "Reflection 1 is due …", "Submit the map brief by …": the deadline's own phrase names it, over the page heading.
+                var oneLine = sentence.replacingOccurrences(of: #"\s*\n\s*"#, with: " ", options: .regularExpression)
+                // A phrase wrapped from the line above ("… Upload the final" / "report no later than …").
+                if oneLine.trimmingCharacters(in: .whitespaces).first?.isLowercase == true,
+                   let above = allRows.filter({ $0.y < row.y }).max(by: { $0.y < $1.y }), !Self.isSentence(above.clean) {
+                    let tail = above.clean.components(separatedBy: CharacterSet(charactersIn: ".!?")).last ?? ""
+                    oneLine = tail.trimmingCharacters(in: .whitespaces) + " " + oneLine.trimmingCharacters(in: .whitespaces)
+                }
+                if draft.isDeadline, let m = Self.duePhrases.lazy.compactMap({ $0.firstMatch(in: oneLine) }).first,
+                   let t = cleanedTitle(oneLine.substring(m.range(at: 1))) {
+                    draft.title = t
                     draft.titleConfidence = .confident
                 }
                 // "Problem Set 8" / "Due Date: Sat Dec 12 9:00 AM": the line above a due date names it, over the page heading.
@@ -895,11 +921,41 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
     private static let termEndWords = Patterns.regex(#"\b(?:last\s+day\s+of\s+(?:instruction|classes|class)|(?:classes|instruction|lectures?|(?:the\s+)?(?:quarter|semester|term))\s+ends?)\s*(?:on\s*)?:?\s*"#)
 
     /// "Classes begin Jan 5", "Last day of instruction: Mar 13": the dates, and the text to remove (so they aren't events).
-    func termDates(in text: String, now: Date, calendar: Calendar) -> (ranges: [NSRange], start: Date?, end: Date?) {
+    /// Dates that aren't events: a "Day key" legend of weekday names (3+ bare weekdays, no times, no repeat), and a
+    /// finals window ("Finals: Mar 15-19", "Finals period: Mar 15–19").
+    func legendAndWindows(in text: String, now: Date, calendar: Calendar) -> [NSRange] {
+        let hits = finder.find(in: text, now: now, calendar: calendar)
+        var out: [NSRange] = []
+        let bareDays = hits.filter { h in
+            !h.hasTime && Self.weekdayWord.matches(in: h.ranges.map { text.substring($0) }.joined(separator: " "))
+                && !h.ranges.contains { text.substring($0).contains(where: \.isNumber) }
+        }
+        if bareDays.count >= 3, !hits.contains(where: \.hasTime),
+           RepeatFinder.find(in: Shorthand.expand(Self.expandDayLetters(text))) == nil {
+            out += bareDays.flatMap(\.ranges)
+        }
+        let ns = text as NSString
+        for h in hits where h.hasDay && !h.hasTime {
+            let start = h.ranges.map(\.location).min() ?? 0, end = h.ranges.map(NSMaxRange).max() ?? 0
+            guard Self.finalsWindow.firstMatch(in: ns.substring(to: start)) != nil else { continue }
+            let after = ns.substring(from: end)
+            if let m = Self.sameMonthEnd.firstMatch(in: after) {
+                out += h.ranges + [NSRange(location: end, length: m.range.length)]
+            } else if let next = hits.first(where: { ($0.ranges.map(\.location).min() ?? 0) >= end }),
+                      let nextStart = next.ranges.map(\.location).min(),
+                      Self.rangeJoin.firstMatch(in: ns.substring(with: NSRange(location: end, length: nextStart - end))) != nil {
+                out += h.ranges + next.ranges + [NSRange(location: end, length: nextStart - end)]
+            }
+        }
+        return out
+    }
+    private static let finalsWindow = Patterns.regex(#"\bfinals?(?:\s+(?:week|period|window|exam\s+period|exams?))?\s*:?\s*$"#)
+
+    func termDates(in text: String, now: Date, calendar: Calendar, keywords: Bool = true) -> (ranges: [NSRange], start: Date?, end: Date?) {
         var ranges: [NSRange] = []
         var found: [Date?] = [nil, nil]
         let hits = finder.find(in: text, now: now, calendar: calendar)
-        for (k, pattern) in [Self.termStartWords, Self.termEndWords].enumerated() {
+        for (k, pattern) in (keywords ? [Self.termStartWords, Self.termEndWords] : []).enumerated() {
             for m in pattern.allMatches(in: text) {
                 let end = NSMaxRange(m.range)
                 guard let hit = hits.first(where: { h in
@@ -1155,6 +1211,10 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         var confident: Bool
     }
 
+    private static let duePhrases = [
+        Patterns.regex(#"(?:^|[.!?]\s+)([^.!?\n]{2,60}?)\s+(?:is|are)\s+due\b"#),
+        Patterns.regex(#"\b(?:submit|upload|turn\s+in|hand\s+in)\s+(?:the\s+|your\s+|a\s+)?([^.!?\n]{2,40}?)\s+(?:by|no\s+later\s+than|before)\b"#),
+    ]
     private static let pronouns: Set<String> = ["it", "this", "that", "we", "they", "there", "i", "you", "he", "she", "which", "who", "what"]
 
     private static let patterns: [(NSRegularExpression, Bool)] = [
@@ -1162,6 +1222,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         (Patterns.regex(#"\bjoin\s+us\s+(?:for|at)\s+(?:a|an|the|our)?\s*([^.!?\n]{2,60}?)\s*(?=[.!?\n]|$)"#), false),
         (Patterns.regex(#"(?:^|[.!?]\s+)([^.!?\n]{2,60}?)\s+will\s+(?:take\s+place|be\s+held)\b"#), false),
         (Patterns.regex(#"(?:^|[.!?]\s+)([^.!?\n]{2,60}?)\s+(?:is|are)\s+due\b"#), true),
+        (Patterns.regex(#"\b(?:submit|upload|turn\s+in|hand\s+in)\s+(?:the\s+|your\s+|a\s+)?([^.!?\n]{2,40}?)\s+(?:by|no\s+later\s+than|before)\b"#), true),
         (Patterns.regex(#"\bdeadline\s+(?:for|to)\s+([^.!?,\n]{2,60}?)\s*(?=[.!?,\n]|$|\s+(?:is|on|by)\b)"#), true),
     ]
 
