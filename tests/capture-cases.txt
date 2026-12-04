@@ -964,3 +964,42 @@ text:
 can we meet Monday 3pm or Friday 2pm?
 expect:
 repeating: 0
+
+=== Study list: a warning icon before the room (read as "A") isn't part of the place (owner 2026-12-03)
+now: Thu Dec 3 2026 10:00 AM
+text:
+Linguistics
+20 - Introduction to Language
+Section | Status | Days | Time | Location
+Lec 1 | Enrolled | TR | 9:30am-10:45am | Royce Hall 156
+Dis 1B | Enrolled | F | 10am-10:50am | A | Kinsey Pavilion 1220B
+expect:
+event 2: Linguistics 20 Dis 1B | Fri Dec 4 10:00 AM–10:50 AM* | Kinsey Pavilion 1220B | weekly Fri until Fri Feb 5 2027 (guess) · start (guess)
+
+=== Study list: the warning icon read into the room's own cell ("A Kinsey Pavilion 1220B")
+now: Thu Dec 3 2026 10:00 AM
+text:
+Linguistics
+20 - Introduction to Language
+Section | Status | Days | Time | Location
+Lec 1 | Enrolled | TR | 9:30am-10:45am | Royce Hall 156
+Dis 1B | Enrolled | F | 10am-10:50am | A Kinsey Pavilion 1220B
+expect:
+event 2: Linguistics 20 Dis 1B | Fri Dec 4 10:00 AM–10:50 AM* | Kinsey Pavilion 1220B | weekly Fri until Fri Feb 5 2027 (guess) · start (guess)
+
+=== Study list: many online sections with no days don't crowd out a one-day section further down (review 2026-12-03)
+now: Thu Dec 3 2026 10:00 AM
+text:
+Linguistics
+20 - Introduction to Language
+Section | Status | Days | Time | Location
+Lec 1 | Enrolled | TR | 9:30am-10:45am | Royce Hall 156
+Lab 1 | Enrolled | | 8am-8:50am | Online
+Lab 2 | Enrolled | | 9am-9:50am | Online
+Lab 3 | Enrolled | | 1pm-1:50pm | Online
+Lab 4 | Enrolled | | 2pm-2:50pm | Online
+Lab 5 | Enrolled | | 3pm-3:50pm | Online
+Lab 6 | Enrolled | | 4pm-4:50pm | Online
+Dis 1B | Enrolled | F | 10am-10:50am | Kinsey Pavilion 1220B
+expect:
+repeating: 2

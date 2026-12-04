@@ -847,8 +847,15 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         let cells = row.cells.map(\.text)
         let afterTime = cells.firstIndex { timeLike.matches(in: $0) }.map { Array(cells[($0 + 1)...]) } ?? cells
         let pieces = row.isTable ? afterTime : blanked.components(separatedBy: CharacterSet(charactersIn: ",;"))
-        return pieces.map { $0.trimmingCharacters(in: .whitespaces) }.last { room.matches(in: $0) }
+        guard let found = pieces.map({ $0.trimmingCharacters(in: .whitespaces) }).last(where: { room.matches(in: $0) }) else { return nil }
+        // A warning icon in front of a table's room is read as a lone letter ("A Kinsey Pavilion 1220B"): not part of it.
+        if row.isTable, let icon = iconLetter.firstMatch(in: found) {
+            let rest = found.substring(icon.range(at: 1))
+            if room.matches(in: rest) { return rest }
+        }
+        return found
     }
+    private static let iconLetter = Patterns.regex(#"^[A-Z!△⚠]\s+([A-Z][a-z].*)$"#, caseInsensitive: false)
 
     /// A table row's name: its text cells before the days or time ("CS 31 | LEC 1 | MW | …" → "CS 31 LEC 1").
     func tableLabel(_ row: Row, now: Date, calendar: Calendar) -> String? {
