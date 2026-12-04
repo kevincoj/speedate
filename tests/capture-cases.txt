@@ -1465,16 +1465,16 @@ Winter quarter 2027 • January 4-March 12
 expect:
 events: 0
 
-=== Clutter: a course code made of day letters ("MTH 61") isn't Mon/Thu
+=== Clutter: a course code made of day letters ("TTH 61") isn't Mon/Thu
 now: Thu Dec 3 2026 10:00 AM
 text:
-[24] MTH 61 • Assignment details
-MTH 61 • LEC 1 • DIS 3A
+[24] TTH 61 • Assignment details
+TTH 61 • LEC 1 • DIS 3A
 Problem Set 8
 Due Date: Saturday, December 12, 2026 9:00 AM
 expect:
 events: 1
-best: MTH 61 Problem Set 8 | deadline Sat Dec 12 ending 9:00 AM | - | -
+best: TTH 61 Problem Set 8 | deadline Sat Dec 12 ending 9:00 AM | - | -
 
 === Clutter: a deadline phrase wrapped over two lines ("Upload the final" / "report no later than …")
 now: Thu Dec 3 2026 10:00 AM
@@ -1486,3 +1486,135 @@ expect:
 events: 2
 event 1: GLS 187 Reflection 1 | deadline Thu Jan 14 2027 ending 11:59 PM | - | -
 event 2: GLS 187 Final report | deadline Mon Mar 8 2027 ending 12:00 PM | - | -
+
+=== No time: office hours "Tue or Thu by appointment" give nothing (syllabi 2026-12-04)
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 108 • Attention
+Contact your instructor
+Office hours Tue or Thu by appointment. Email Dr. Ana Pell to arrange a time.
+Winter quarter 2027 • January 4-March 12
+expect:
+events: 0
+
+=== No time: "Winter quarter 2027. Lectures meet Mon/Wed/Fri. Time and room …" is one unticked row titled "<course> Lecture"
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 171 • Landscapes
+Winter quarter 2027. Lectures meet Mon/Wed/Fri. Time and room will be announced after enrollment closes.
+Instruction period: Jan 4–Mar 12. Please wait for the complete timetable.
+expect:
+events: 1
+unticked: 1
+best: GLS 171 Lecture | all-day Mon Jan 4 2027 | - | weekly Mon Wed Fri until Fri Mar 12 2027
+
+=== Review 2026-12-04: "MWF 9" / "TR 2, Room" class lines are days and an hour (not a course code)
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 10 • Things
+Lecture: MWF 9, Royce 190
+Discussion: TR 2, Pine 3400
+expect:
+events: 2
+repeating: 2
+
+=== Review 2026-12-04: a list of three weekdays with things on them isn't a "Day key"
+now: Thu Dec 3 2026 10:00 AM
+text:
+Quiz Monday, essay Wednesday, test Friday
+expect:
+events: 3
+
+=== Review 2026-12-04: "Due dates: lab report Tuesday, problem set Thursday, project Friday" keeps its three
+now: Thu Dec 3 2026 10:00 AM
+text:
+Due dates: lab report Tuesday, problem set Thursday, project Friday
+expect:
+events: 3
+
+=== Review 2026-12-04: "by appointment" doesn't drop another event on the same line
+now: Thu Dec 3 2026 10:00 AM
+text:
+Advising by appointment; resume workshop Thu Dec 10 in Kerckhoff 131.
+expect:
+events: 1
+
+=== Review 2026-12-04: "by request" doesn't drop "open house Sat Dec 12"
+now: Thu Dec 3 2026 10:00 AM
+text:
+Flu shots by request at the clinic, open house Sat Dec 12
+expect:
+events: 1
+
+=== Review 2026-12-04: "Tutors available from Mon Dec 7, 3-5pm" is an event
+now: Thu Dec 3 2026 10:00 AM
+text:
+Tutors available from Mon Dec 7, 3-5pm in the library
+expect:
+events: 1
+
+=== Review 2026-12-04: "Photos captured Sat Dec 12 at the gala" keeps its date
+now: Thu Dec 3 2026 10:00 AM
+text:
+Photos captured Sat Dec 12 at the gala will be posted soon
+expect:
+events: 1
+
+=== Review 2026-12-04: a class table's "Studio" type cells aren't a side menu
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 120 • Drawing
+Classes begin Jan 4 · Last day of instruction Mar 12
+Type | Days | Time | Location
+Studio | MW | 9:00-10:50 AM | Delta 20
+Studio | TR | 9:00-10:50 AM | Delta 21
+Studio | F | 1:00-2:50 PM | Delta 22
+expect:
+events: 3
+event 1: GLS 120 Studio | * | Delta 20 | *
+event 2: GLS 120 Studio | * | Delta 21 | *
+event 3: GLS 120 Studio | * | Delta 22 | *
+
+=== Review 2026-12-04: a course in an email's subject isn't put on an unrelated deadline
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] Fwd: GLS 1B lab cancelled
+Also rent is due Fri Dec 4.
+expect:
+events: 1
+best: Rent | deadline all-day Fri Dec 4 | * | -
+
+=== Review 2026-12-04: a chat heading with a course doesn't go on a chat line's deadline
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 31 study group
+Sam: my rent is due Dec 15
+expect:
+events: 1
+best: GLS 31 study group | * | * | -
+
+=== Review 2026-12-04: "Agenda for Today" still reads today
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] Agenda for Today
+standup 9:30am
+expect:
+events: 1
+best: * | Thu Dec 3 9:30 AM* | * | -
+
+=== Review 2026-12-04: "All in Person this quarter." isn't a place
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 134 · Materials
+Office hours: Mon 3–3:50pm, Fri 2–3pm
+All in Person this quarter.
+expect:
+events: 2
+best: GLS 134 Office hours | * | - | *
+
+=== Review 2026-12-04: a summer session or housing contract range with no class stays two dates
+now: Thu Dec 3 2026 10:00 AM
+text:
+Summer research session: Jun 14 – Jul 16, 2027
+expect:
+events: 2

@@ -194,7 +194,7 @@ enum RepeatFinder {
     private static let joinedLetters = Patterns.regex(#"\b(\#(letter)(?:/\#(letter))+)\b"#)
     /// "mwf", "tth", "MW", "tr".
     /// Not a course code made of day letters ("MTH 61 •", "MW 101,"): a number that isn't a time, then a break.
-    private static let letterRun = Patterns.regex(#"\b((?:m|tu|th|t|w|r|f){2,5})\b(?!\s+[a-z]?\d{1,3}(?!\s*[ap]\.?m)[a-z]{0,2}\s*(?:[•·|,;]|$))"#)
+    private static let letterRun = Patterns.regex(#"\b((?:m|tu|th|t|w|r|f){2,5})\b(?!\s+(?:[a-z]\d{1,3}[a-z]{0,2}|\d{1,3}(?![ap]\.?m\b)[a-z]{1,2}|1[3-9]|[2-9]\d|\d{3})\s*(?:[•·|,;]|$))"#)
 
     /// "until", "through", "ends", ", ending on", "and ends".
     private static let until = Patterns.regex(#"(?:,\s*|\band\s+)?\b(?:until|till|thru|through|(?:ends|ending)(?:\s+on)?)\s+"#)
