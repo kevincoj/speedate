@@ -153,6 +153,12 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                   finder.find(in: row.clean).isEmpty,
                   row.size >= 1.35 * Self.median(blocks[i].rows.map(\.size)) else { continue }
             blocks[i].heading = row
+            // A slogan ("Make something that moves.") under a bigger name ("The Paper Orbit Society"): the name is the heading.
+            if row.clean.trimmingCharacters(in: .whitespaces).last.map({ ".!".contains($0) }) == true, i >= 2,
+               let name = blocks[i - 2].rows.last, name.size >= (blocks[i - 2].rows.map(\.size).max() ?? 0), !name.isTable, name.size > row.size,
+               finder.find(in: name.clean).isEmpty, !name.clean.trimmingCharacters(in: .whitespaces).hasSuffix(".") {
+                blocks[i].heading = name
+            }
         }
 
         // A list is one event per line, each with its own title and date, so a date never takes the next line's time:
@@ -806,6 +812,11 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                 if draft.location.isEmpty, let next = allRows.filter({ $0.y > row.y }).min(by: { $0.y < $1.y }),
                    let m = Self.sharedPlaceLine.firstMatch(in: next.clean) {
                     draft.location = next.clean.substring(m.range(at: 1)).trimmingCharacters(in: .whitespaces)
+                    draft.locationConfidence = .confident
+                }
+                // A flyer's "Location: Lantern Commons 3" a few lines below the meeting line.
+                if draft.location.isEmpty, let labelled {
+                    draft.location = labelled
                     draft.locationConfidence = .confident
                 }
                 if scheduleName == nil {
