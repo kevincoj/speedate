@@ -665,7 +665,11 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                     .last { !$0.isEmpty }
                 // "The next one is …", "The first day of class is …": not a name, so the usual title stays.
                 if let noun = (own.isEmpty ? earlier : own).flatMap(cleanedTitle), eventPhrase(in: noun) != nil {
-                    draft.title = noun
+                    // "The first day of class", "the last week of term": the ordinal is part of the name.
+                    let ordinal = sentence.trimmingCharacters(in: .whitespacesAndNewlines).substring(m.range)
+                        .split(separator: " ").dropFirst().first.map(String.init) ?? ""
+                    draft.title = own.lowercased().hasPrefix("day") || own.lowercased().hasPrefix("week") || own.lowercased().hasPrefix("night")
+                        ? ordinal.prefix(1).uppercased() + ordinal.dropFirst().lowercased() + " " + noun.lowercased() : noun
                     draft.titleConfidence = .confident
                 }
             }
