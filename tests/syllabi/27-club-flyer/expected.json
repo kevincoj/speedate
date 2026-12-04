@@ -7,7 +7,7 @@
   "term": "winter",
   "events": [
     {
-      "title": "Paper Orbit Society",
+      "title": "The Paper Orbit Society",
       "start": "2027-01-06T18:00:00",
       "end": "2027-01-06T19:00:00",
       "all_day": false,
@@ -25,5 +25,7 @@
     }
   ],
   "must_not_become_events": [],
-  "notes": []
+  "notes": [
+    "Title keeps 'The' as written on the flyer (2026-12-04)."
+  ]
 }
