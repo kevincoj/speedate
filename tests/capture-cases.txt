@@ -1782,3 +1782,10 @@ Prototype | Dec 10 | Dec 17
 expect:
 event 3: GLS 40 Proposal | * | * | -
 event 5: GLS 40 Prototype | * | * | -
+
+=== Review 2026-12-04b: "The first day of class is …" keeps "First"
+now: Tue Dec 1 2026 10:00 AM
+text:
+The first day of class is Monday Jan 4.
+expect:
+best: First day of class | * | * | -
