@@ -4,6 +4,13 @@
 05-tuth-header
 06-slash-days
 07-lecture-discussion-lab
+08-three-course-study-list
+10-split-office-hours
+13-exam-range-punctuation
 18-mlk-skip
 19-february-holiday
 20-spring-break-range
+21-no-class-table
+24-section-code-traps
+25-shared-location-sentence
+28-all-day-milestones

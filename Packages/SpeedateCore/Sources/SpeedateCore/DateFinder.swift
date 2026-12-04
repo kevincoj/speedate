@@ -213,6 +213,10 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
             found.append(DayMatch(range: m.range, kind: .relative(days: unit.hasPrefix("week") ? n * 7 : n)))
         }
         for m in relativeWord.allMatches(in: text) where free(m.range) {
+            // "Cities of Tomorrow", "Leaders of Today": a name, not a day.
+            let word = text.substring(m.range(at: 1))
+            if word.first?.isUppercase == true, m.range.location >= 3,
+               (text as NSString).substring(to: m.range.location).range(of: #"\b(?:of|for)\s+(?:the\s+)?$"#, options: [.regularExpression, .caseInsensitive]) != nil { continue }
             switch text.substring(m.range(at: 1)).lowercased() {
             case "today": found.append(DayMatch(range: m.range, kind: .relative(days: 0)))
             case "tomorrow": found.append(DayMatch(range: m.range, kind: .tomorrow))
