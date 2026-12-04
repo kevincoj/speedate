@@ -35,6 +35,7 @@ public enum GoogleEventJSON {
             var cal = Calendar(identifier: .gregorian)
             cal.timeZone = timeZone
             body["recurrence"] = [repeats.rrule(allDay: draft.isAllDay, calendar: cal)]
+                + [repeats.exdate(allDay: draft.isAllDay, first: start, calendar: cal)].compactMap { $0 }  // skipped days
         }
         return body
     }

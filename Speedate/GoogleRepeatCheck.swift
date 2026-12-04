@@ -65,6 +65,29 @@ enum GoogleRepeatCheck {
                 let left = ((try? await client.upcoming(window)) ?? []).filter { $0.title == draft.title && $0.destination.calendarID == target.id }
                 expect(left.isEmpty, "“\(typed)”: Undo removes the whole series (\(left.count) left)")
             }
+            // Skipped days (holidays, "no class"): sent as EXDATE; those occurrences don't exist in Google.
+            let typed = "Speedate check skips mwf 10am for 2 weeks"
+            var draft = QuickAddParser().parse(typed, now: Date())
+            if let first = draft.start, let r = draft.repeats {
+                var days: [Date] = []
+                var d = cal.startOfDay(for: first)
+                while days.count < 4 { if r.weekdays.contains(cal.component(.weekday, from: d)) { days.append(d) }; d = cal.date(byAdding: .day, value: 1, to: d)! }
+                let skipDays = [days[1], days[3]]
+                draft.repeats?.skips = skipDays
+                let item = OutboxItem(draft: draft, sourceText: typed, destination: destination)
+                if case .sent(let id) = await client.send(item) {
+                    let found = ((try? await client.upcoming(window)) ?? []).filter { $0.title == draft.title && $0.destination.calendarID == target.id }
+                    let f = DateFormatter()
+                    f.dateFormat = "EEE MMM d h:mm a"
+                    expect(found.count == 4 && !found.contains { e in skipDays.contains { cal.isDate(e.start, inSameDayAs: $0) } },
+                           "Skipped days: 4 of 6 classes in Google, none on the skipped days (\(found.map { f.string(from: $0.start) }))")
+                    try? await client.delete(eventID: id, calendarID: target.id)
+                    let left = ((try? await client.upcoming(window)) ?? []).filter { $0.title == draft.title && $0.destination.calendarID == target.id }
+                    expect(left.isEmpty, "Skipped days: Undo removes the whole series (\(left.count) left)")
+                } else {
+                    expect(false, "Skipped days: Google accepted the repeating event with skipped days")
+                }
+            }
             finish()
         }
     }

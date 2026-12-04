@@ -100,6 +100,11 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             // "Classes begin Jan 5 · Last day of instruction Mar 13": the schedule's first and last day, not events.
             let written = hasSchedule ? termDates(in: row.clean, now: now, calendar: calendar) : (ranges: [], start: nil, end: nil)
             row.clean = Self.expandDayLetters(row.clean.blanking(written.ranges))
+            // "Holiday: Jan 18", "No class Wed Feb 17": skipped days for the classes, not events.
+            if let skips = skipDays(in: row.clean, schedule: hasSchedule, now: now, calendar: calendar) {
+                term.skips += skips
+                row.clean = row.clean.blanking([NSRange(location: 0, length: (row.clean as NSString).length)])
+            }
             term.start = term.start ?? written.start
             term.end = term.end ?? written.end
 
@@ -219,6 +224,19 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                 // The list's heading: a big heading, else the email's subject, else a heading-like line just above the list.
                 let heading = block.heading?.clean ?? block.subject ?? block.listHeading
                 listText.append(block.isListItem ? ([heading].compactMap { $0 } + [block.originalText]).joined(separator: "\n") : nil)
+            }
+        }
+        // Holidays and "no class" days come off each repeating class they fall on.
+        if !term.skips.isEmpty {
+            for i in events.indices {
+                guard var r = events[i].draft.repeats else { continue }
+                // Every skip that applies to this kind of class is kept, also days that aren't class days yet: typing new
+                // days or a new start on the row brings them into play (the Repeats line shows only the active ones).
+                let days = Set(term.skips.filter { Self.skipApplies($0.kind, to: events[i].draft.title) }.map(\.day)).sorted()
+                if !days.isEmpty {
+                    r.skips = days
+                    events[i].draft.repeats = r
+                }
             }
         }
         // A list item keeps only the list's heading (or the email subject) and its own lines, not the whole list.
@@ -699,7 +717,82 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
     // MARK: Schedules (milestone 6)
 
     /// The course's first and last day, when the capture says so.
-    struct Term { var start: Date?; var end: Date? }
+    struct Term {
+        var start: Date?
+        var end: Date?
+        /// Holidays and "no class" days; `kind` nil = every class, else "lecture" / "discussion" / "lab".
+        var skips: [(day: Date, kind: String?)] = []
+    }
+
+    // MARK: Holidays and "no class" days
+
+    /// "No class", "No lecture", "No discussion/section/lab".
+    private static let noClass = Patterns.regex(#"\bno\s+(class(?:es)?|lectures?|lec|discussions?|dis|sections?|labs?|recitations?|school|instruction)\b"#)
+    /// "Holiday:", "Campus closed", "Spring break", "Reading week" (not a "holiday party").
+    private static let closedWords = Patterns.regex(#"\b(?:holiday|campus\s+closed|university\s+closed|school\s+closed|(?:spring|winter|fall|autumn|thanksgiving|mid-?term|mid-?quarter|mid-?semester)\s+break|recess|reading\s+(?:week|period|days?))\b(?!\s+(?:party|parties|sale|market|dinner|lunch|brunch|concert|potluck|celebration|show|special|social|hours?|card|gift|shopping|event|dance|game|movie))"#)
+    private static let notASkip = Patterns.regex(#"\b(?:trip|travel(?:ing|ling)?|flights?|fly(?:ing)?|vacation|inn|hotel|resort|party|parties|concert|dinner|lunch|reunion|camp)\b"#)
+    private static let rangeJoin = Patterns.regex(#"^\s*(?:-|–|—|to|through|thru)\s*$"#)
+    private static let sameMonthEnd = Patterns.regex(#"^\s*[-–—]\s*(\d{1,2})\b"#)
+
+    /// A line that says there's no class on some days ("Holiday: Jan 18", "No class Wed Feb 17", "Reading week Feb 15–19",
+    /// a table row "Thu 12-Nov | No Class"): those days, with which classes they apply to. Dates only, no times
+    /// (a "Holiday party Fri 7pm" is an event).
+    /// Without a class in the capture, only an explicit "No class / No lecture …" line counts ("Holiday: Dec 25" or an
+    /// office-closed email stays an event). Trips, flights and hotels are never skips ("Spring break trip", "Holiday Inn").
+    func skipDays(in text: String, schedule: Bool, now: Date, calendar: Calendar) -> [(day: Date, kind: String?)]? {
+        let kindMatch = Self.noClass.firstMatch(in: text)
+        guard kindMatch != nil || (schedule && Self.closedWords.firstMatch(in: text) != nil) else { return nil }
+        guard Self.notASkip.firstMatch(in: text) == nil else { return nil }
+        let hits = finder.find(in: text, now: now, calendar: calendar)
+            .sorted { ($0.ranges.map(\.location).min() ?? 0) < ($1.ranges.map(\.location).min() ?? 0) }
+        guard !hits.isEmpty, hits.allSatisfy({ $0.hasDay && !$0.hasTime }) else { return nil }
+        var kind: String?
+        if let k = kindMatch.map({ text.substring($0.range(at: 1)).lowercased() }) {
+            if k.hasPrefix("lec") { kind = "lecture" }
+            else if k.hasPrefix("dis") || k.hasPrefix("sec") || k.hasPrefix("rec") { kind = "discussion" }
+            else if k.hasPrefix("lab") { kind = "lab" }
+        }
+        var days: [Date] = []
+        func addSpan(_ a: Date, _ b: Date) {
+            var d = calendar.startOfDay(for: a)
+            let last = calendar.startOfDay(for: b)
+            guard last >= d, last.timeIntervalSince(d) < 60 * 86400 else { days.append(d); return }
+            while d <= last { days.append(d); d = calendar.date(byAdding: .day, value: 1, to: d)! }
+        }
+        var i = 0
+        let ns = text as NSString
+        while i < hits.count {
+            let h = hits[i]
+            let endOfHit = h.ranges.map(NSMaxRange).max() ?? 0
+            if i + 1 < hits.count, let next = hits[i + 1].ranges.map(\.location).min(), next >= endOfHit,
+               Self.rangeJoin.matches(in: ns.substring(with: NSRange(location: endOfHit, length: next - endOfHit))) {
+                addSpan(h.start, hits[i + 1].start)  // "Mar 23 - Mar 27"
+                i += 2
+                continue
+            }
+            let after = ns.substring(from: min(endOfHit, ns.length))
+            if let m = Self.sameMonthEnd.firstMatch(in: after), let n = Int(after.substring(m.range(at: 1))),
+               n > calendar.component(.day, from: h.start),
+               let end = calendar.date(bySetting: .day, value: n, of: h.start) {
+                addSpan(h.start, end)  // "Feb 15–19"
+            } else {
+                days.append(calendar.startOfDay(for: h.start))
+            }
+            i += 1
+        }
+        return days.map { ($0, kind) }
+    }
+
+    /// Which classes a skip applies to, from the event's title.
+    static func skipApplies(_ kind: String?, to title: String) -> Bool {
+        switch kind {
+        case nil: return true
+        case "lecture": return title.range(of: #"(?i)\b(?:lec|lectures?)\b"#, options: .regularExpression) != nil
+        case "discussion": return title.range(of: #"(?i)\b(?:dis|disc|discussions?|sections?|sec|recitations?|rec)\b"#, options: .regularExpression) != nil
+        case "lab": return title.range(of: #"(?i)\blabs?\b"#, options: .regularExpression) != nil
+        default: return true
+        }
+    }
 
     private static let termStartWords = Patterns.regex(#"\b(?:(?:classes|class|instruction|lectures?|(?:the\s+)?(?:quarter|semester|term))\s+(?:begins?|starts?)|first\s+day\s+of\s+(?:instruction|classes|class))\s*(?:on\s*)?:?\s*"#)
     private static let termEndWords = Patterns.regex(#"\b(?:last\s+day\s+of\s+(?:instruction|classes|class)|(?:classes|instruction|lectures?|(?:the\s+)?(?:quarter|semester|term))\s+ends?)\s*(?:on\s*)?:?\s*"#)

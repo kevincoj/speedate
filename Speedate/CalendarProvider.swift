@@ -81,11 +81,31 @@ final class AppleCalendarProvider: CalendarEditing {
                     end: r.lastMoment(calendar: .current).map { EKRecurrenceEnd(end: $0) }))
             }
             try store.save(event, span: .thisEvent, commit: true)
+            // The series is saved: a skipped day that can't be removed mustn't turn this into a failure (a Retry would
+            // add the series twice). It stays in the calendar, to delete by hand.
+            if let r = draft.repeats { try? removeSkippedDays(of: event, r, first: start) }
             return .sent(eventID: event.eventIdentifier ?? "")
         } catch {
             // Local saves don't fix themselves, so these wait for you (Retry / Edit / Settings).
             return .failed(error.localizedDescription)
         }
+    }
+
+    /// Apple's repeat rules can't leave days out, so a skipped day (holiday, "no class") is that one occurrence deleted
+    /// after the series is saved, as Calendar does when you delete one occurrence. Undo removes the whole series as before.
+    private func removeSkippedDays(of event: EKEvent, _ r: Repeat, first: Date) throws {
+        let cal = Calendar.current
+        let days = r.activeSkips(first: first, calendar: cal)
+        guard !days.isEmpty, let id = event.eventIdentifier, let calendar = event.calendar else { return }
+        for day in days {
+            let next = cal.date(byAdding: .day, value: 1, to: day)!
+            let predicate = store.predicateForEvents(withStart: day, end: next, calendars: [calendar])
+            for occurrence in store.events(matching: predicate)
+            where occurrence.eventIdentifier == id && cal.isDate(occurrence.occurrenceDate ?? occurrence.startDate, inSameDayAs: day) {
+                try store.remove(occurrence, span: .thisEvent, commit: false)
+            }
+        }
+        try store.commit()
     }
 
     func delete(eventID: String) throws {

@@ -214,6 +214,16 @@ public enum CaseTable {
             s += " no end"
         }
         if r.startConfidence == .guess { s += " · start (guess)" }
+        let shownSkips = d.start.map { r.activeSkips(first: $0, calendar: calendar) } ?? []
+        if !shownSkips.isEmpty {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.timeZone = timeZone
+            s += " · skips " + shownSkips.map { d in
+                f.dateFormat = calendar.component(.year, from: d) == calendar.component(.year, from: now) ? "EEE MMM d" : "EEE MMM d yyyy"
+                return f.string(from: d)
+            }.joined(separator: ", ")
+        }
         return s
     }
 

@@ -13,6 +13,11 @@ public struct Repeat: Codable, Equatable, Sendable {
     /// Captures only: .guess when nothing on screen gave the first day ("from Fri Dec 4 (guess)"); nil when typed.
     public var startConfidence: Confidence?
 
+    /// Days it doesn't happen (start of each day, sorted): holidays and "no class" days read from a capture.
+    /// Optional so events saved before skips existed still load.
+    public var skips: [Date]?
+    public var skipped: [Date] { skips ?? [] }
+
     public var isDaily: Bool { weekdays.isEmpty }
 
     public init(weekdays: [Int], interval: Int = 1, until: Date? = nil, endConfidence: Confidence = .confident) {
@@ -47,6 +52,30 @@ public struct Repeat: Codable, Equatable, Sendable {
     /// The end of the last day: what calendars are given as the end of the series.
     public func lastMoment(calendar: Calendar) -> Date? {
         until.map { calendar.date(byAdding: DateComponents(day: 1, second: -1), to: calendar.startOfDay(for: $0))! }
+    }
+
+    /// The skipped days that are still class days (after the first day or the days were changed by typing on a row).
+    public func activeSkips(first: Date, calendar: Calendar) -> [Date] {
+        let firstDay = calendar.startOfDay(for: first)
+        return skipped.filter { d in d >= firstDay && (until.map { d <= $0 } ?? true) && happens(on: d, first: first, calendar: calendar) }
+    }
+
+    /// Google's skipped days: "EXDATE;TZID=America/Los_Angeles:20270118T100000,…" (at the class's own time),
+    /// or "EXDATE;VALUE=DATE:20270118" for all-day events. nil when nothing is skipped.
+    public func exdate(allDay: Bool, first: Date, calendar: Calendar) -> String? {
+        let days = activeSkips(first: first, calendar: calendar)
+        guard !days.isEmpty else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = calendar.timeZone
+        if allDay {
+            f.dateFormat = "yyyyMMdd"
+            return "EXDATE;VALUE=DATE:" + days.map(f.string).joined(separator: ",")
+        }
+        f.dateFormat = "yyyyMMdd'T'HHmmss"
+        let time = calendar.dateComponents([.hour, .minute, .second], from: first)
+        let stamps = days.compactMap { calendar.date(bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: time.second ?? 0, of: $0) }
+        return "EXDATE;TZID=\(calendar.timeZone.identifier):" + stamps.map(f.string).joined(separator: ",")
     }
 
     /// Google Calendar's rule, e.g. "RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;UNTIL=20270211T075959Z".
@@ -100,6 +129,18 @@ public struct Repeat: Codable, Equatable, Sendable {
         }
         let endGuess = until != nil && endConfidence == .guess
         out.append((endText(now: now, calendar: calendar) + (captured && endGuess ? " (guess)" : ""), endGuess))
+        if let first {
+            let days = activeSkips(first: first, calendar: calendar)
+            if !days.isEmpty {
+                let f = DateFormatter()
+                f.locale = Locale(identifier: "en_US_POSIX")
+                f.timeZone = calendar.timeZone
+                out.append(("skips " + days.map { d in
+                    f.dateFormat = calendar.component(.year, from: d) == calendar.component(.year, from: now) ? "EEE MMM d" : "EEE MMM d, yyyy"
+                    return f.string(from: d)
+                }.joined(separator: ", "), false))
+            }
+        }
         return out
     }
 

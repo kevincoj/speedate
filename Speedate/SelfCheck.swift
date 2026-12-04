@@ -438,7 +438,7 @@ enum SelfCheck {
         model.bubble.hide()
 
         // A captured class schedule (milestone 6): repeating rows with a Repeats line; typing "starting jan 5" moves the start.
-        if let schedule = CaptureController.picture(["CS 101", "Lecture: TR 2:00–3:15 PM, Royce 190", "Office hours: Mon 3–4 PM, Boelter 4532"]) {
+        if let schedule = CaptureController.picture(["CS 101", "Lecture: TR 2:00–3:15 PM, Royce 190", "Office hours: Mon 3–4 PM, Boelter 4532", "Holiday: Dec 8"]) {
             let found = extractor.extract((try? TextReader.read(schedule)) ?? [], now: now)
             capture.present(found, near: point)
             RunLoop.main.run(until: Date().addingTimeInterval(0.15))
@@ -446,6 +446,8 @@ enum SelfCheck {
             check(checklist.isShown && checklist.rows.count == 2 && checklist.rows.allSatisfy { $0.ticked && $0.draft.repeats != nil }
                   && checklist.shownRows[0].contains("CS 101 Lecture") && checklist.shownRows[0].contains("Repeats: Tue, Thu · from Tue Dec 1 (guess) · until "),
                   "Schedule: captured class lines are ticked repeating rows titled “CS 101 Lecture”, with “Repeats: Tue, Thu · from … (guess) · until …”")
+            check(checklist.rows.count == 2 && checklist.shownRows[0].contains("· skips Tue Dec 8") && !checklist.shownRows[1].contains("skips"),
+                  "Skips: “Holiday: Dec 8” is no row; the Tue/Thu lecture's Repeats line says “skips Tue Dec 8”, Monday office hours don't")
             let columns = checklist.whenColumnX
             print("      Schedule: date column at \(columns.map { Int($0) }) pt")
             check(columns.count == 2 && columns.allSatisfy { abs($0 - columns[0]) < 1 && $0 < 80 },
@@ -455,7 +457,8 @@ enum SelfCheck {
             let moved = checklist.rows[0].draft
             print("      Schedule: “starting jan 5” → \(checklist.shownRows[0])")
             check(moved.title == "CS 101 Lecture" && moved.location == "Royce 190" && checklist.shownRows[0].contains("Tue Jan 5")
-                  && checklist.shownRows[0].contains("from Tue Jan 5, 2027 ·") && moved.repeats?.weekdays == [3, 5],
+                  && checklist.shownRows[0].contains("from Tue Jan 5, 2027 ·") && moved.repeats?.weekdays == [3, 5]
+                  && !checklist.shownRows[0].contains("skips"),  // Dec 8 is before the new first day
                   "Schedule: “starting jan 5” on a row moves only its first day (title, place, days kept)")
             checklist.press(.escape)
             checklist.close()

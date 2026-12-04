@@ -29,6 +29,25 @@ final class RepeatsTests: XCTestCase {
         XCTAssertEqual(plants.repeats?.rrule(allDay: true, calendar: cal), "RRULE:FREQ=WEEKLY;BYDAY=SU;UNTIL=20261227")
     }
 
+    /// Owner 2026-12-03: holidays and "no class" days are left out of the series.
+    func testSkippedDaysGoToGoogleAndTheRepeatsLine() {
+        var d = parse("math 61 lecture mwf 10–10:50")  // first Wed Dec 2, until Mon Feb 8 2027
+        let jan18 = cal.date(from: DateComponents(year: 2027, month: 1, day: 18))!
+        let jan19 = cal.date(from: DateComponents(year: 2027, month: 1, day: 19))!  // a Tuesday: not a class day
+        d.repeats?.skips = [jan18, jan19]
+        XCTAssertEqual(d.repeats?.exdate(allDay: false, first: d.start!, calendar: cal), "EXDATE;TZID=America/Los_Angeles:20270118T100000")
+        let body = GoogleEventJSON.body(for: d, eventID: "x", timeZone: CaseTable.timeZone)
+        XCTAssertEqual(body?["recurrence"] as? [String], ["RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;UNTIL=20270209T075959Z",
+                                                          "EXDATE;TZID=America/Los_Angeles:20270118T100000"])
+        XCTAssertEqual(d.repeats?.pieces(first: d.start, now: CaseTable.now, calendar: cal).last?.text, "skips Mon Jan 18, 2027")
+        // All-day: dates only.
+        var plants = parse("water plants every monday until feb 1")
+        plants.repeats?.skips = [jan18]
+        XCTAssertEqual(plants.repeats?.exdate(allDay: true, first: plants.start!, calendar: cal), "EXDATE;VALUE=DATE:20270118")
+        // Nothing skipped: no EXDATE line.
+        XCTAssertEqual((GoogleEventJSON.body(for: parse("gym every friday 7am"), eventID: "x")?["recurrence"] as? [String])?.count, 1)
+    }
+
     func testOneOffEventsSendNoRule() {
         XCTAssertNil(GoogleEventJSON.body(for: parse("dinner with sam tmr 7pm"), eventID: "x")?["recurrence"])
     }
