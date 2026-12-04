@@ -34,6 +34,17 @@ final class GoogleCalendarClient {
                 calendars.first { $0.isPrimary }?.id)
     }
 
+    /// The calendar picker's list: only calendars you own (as /move searches), main calendar first, with their colours.
+    func ownedChoices() async throws -> [CalendarChoice] {
+        let (data, status) = try await request("GET", url(GoogleEventRequests.calendarList))
+        try Self.check(status, data, doing: "list your calendars")
+        let items = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["items"] as? [[String: Any]] ?? []
+        let primary = items.first { $0["primary"] as? Bool == true }?["id"] as? String
+        return try GoogleEventRequests.ownedCalendars(data)
+            .sorted { ($0.id == primary ? 0 : 1, $0.name.lowercased()) < ($1.id == primary ? 0 : 1, $1.name.lowercased()) }
+            .map { CalendarChoice(destination: Destination(provider: .google, calendarID: $0.id, calendarName: $0.name), colorHex: $0.color) }
+    }
+
     func send(_ item: OutboxItem) async -> SendResult {
         guard let body = GoogleEventJSON.body(for: item.draft, eventID: item.remoteEventID),
               let json = try? JSONSerialization.data(withJSONObject: body) else {

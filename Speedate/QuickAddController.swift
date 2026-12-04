@@ -5,6 +5,12 @@ import SpeedateCore
 final class QuickAddPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+    var onCommandK: (() -> Bool)?
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.keyCode == 40, event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
+           onCommandK?() == true { return true }
+        return super.performKeyEquivalent(with: event)
+    }
 }
 
 /// The Spotlight-style quick-add box: type an event, see the parsed fields live, Enter to add.
@@ -13,7 +19,8 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     private enum Field { case title, when, location }
 
     private let parser: QuickAddParser
-    private let onSubmit: (EventDraft, String) -> Void
+    /// The event, the top box's text, and the calendar chosen in the popup.
+    private let onSubmit: (EventDraft, String, Destination?) -> Void
 
     private let panel: QuickAddPanel
     private let query = NSTextField()
@@ -52,7 +59,19 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     private var edited: Set<Field> = []
     private var shownAt: CFAbsoluteTime = 0
 
-    init(parser: QuickAddParser, calendarName: String, onSubmit: @escaping (EventDraft, String) -> Void) {
+    // The calendar (⌘K): set by the app.
+    /// The calendar events go to unless you pick another (the last one used).
+    var defaultCalendar: () -> Destination? = { nil }
+    /// Your calendars, for the picker.
+    var calendarChoices: () -> [CalendarChoice] = { [] }
+    /// Fetches the list again (in the background, each time the popup opens).
+    var refreshCalendars: (() async -> Void)?
+    var calendarColor: (Destination?) -> String? = { _ in nil }
+    /// Where Enter will save this event.
+    private(set) var chosenCalendar: Destination?
+    private let pickerView = CalendarPickerView()
+
+    init(parser: QuickAddParser, calendarName: String, onSubmit: @escaping (EventDraft, String, Destination?) -> Void) {
         self.parser = parser
         self.onSubmit = onSubmit
         panel = QuickAddPanel(contentRect: NSRect(x: 0, y: 0, width: 640, height: 10),
@@ -67,18 +86,75 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
 
     /// Where Enter will save, shown in the Calendar row.
     func setCalendarName(_ name: String) {
-        calendarLabel.stringValue = name
+        if !panel.isVisible { chosenCalendar = defaultCalendar() }
+        renderCalendar(fallback: name)
     }
 
-    func show(prefill: String? = nil, draft restored: EventDraft? = nil) {
+    /// "● Classes  ⌘K", the dot in the calendar's colour.
+    private func renderCalendar(fallback: String? = nil) {
+        guard let d = chosenCalendar else { calendarLabel.stringValue = fallback ?? calendarLabel.stringValue; return }
+        let size = NSFont.systemFontSize + 1
+        let line = NSMutableAttributedString(attributedString: CalendarPickerView.line(CalendarChoice(destination: d, colorHex: calendarColor(d)), size: size, color: .secondaryLabelColor))
+        line.append(NSAttributedString(string: "  \(d.provider == .google ? "Google" : "Apple Calendar")  ⌘K",
+                                       attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: NSColor.tertiaryLabelColor]))
+        calendarLabel.attributedStringValue = line
+    }
+
+    // MARK: ⌘K: the calendar
+
+    private func openPicker() -> Bool {
+        guard panel.isVisible, !inCommandMode else { return false }
+        if !pickerView.isHidden { closePicker(); return true }  // ⌘K again closes it
+        keepingTop { pickerView.open(choices: calendarChoices(), current: chosenCalendar) }
+        hint.stringValue = editDone != nil ? "Choose this event's calendar (the list's other rows keep theirs)" : "Choose the calendar for this event"
+        return true
+    }
+
+    private func closePicker() {
+        guard !pickerView.isHidden else { return }
+        keepingTop { pickerView.close() }
+        hint.stringValue = Self.normalHint
+        panel.makeFirstResponder(query)
+        query.currentEditor()?.selectedRange = NSRange(location: (query.stringValue as NSString).length, length: 0)
+    }
+
+    private func keepingTop(_ change: () -> Void) {
+        let top = panel.frame.maxY
+        change()
+        panel.layoutIfNeeded()
+        if panel.isVisible { panel.setFrameOrigin(NSPoint(x: panel.frame.minX, y: top - panel.frame.height)) }
+    }
+
+    private func refreshCalendarList() {
+        guard let refreshCalendars else { return }
+        Task { [weak self] in
+            await refreshCalendars()
+            guard let self else { return }
+            self.pickerView.update(choices: self.calendarChoices())
+            self.renderCalendar()
+        }
+    }
+
+    /// Self-check and demo.
+    var pickerIsOpen: Bool { !pickerView.isHidden }
+    var picker: CalendarPickerView { pickerView }
+    func pressCommandK() { _ = openPicker() }
+    var shownCalendar: String { calendarLabel.stringValue }
+
+    func show(prefill: String? = nil, draft restored: EventDraft? = nil, calendar: Destination? = nil) {
         if !fillingCapture {
             onOpenedByHand?()  // ⇧⌘D while a capture is being read: quick-add takes over; the capture's result isn't shown
         }
         if let done = editDone {  // reopened for something else: the checklist row edit is dropped with the list
             editDone = nil
-            done(nil, true)
+            done(nil, nil, true)
         }
         shownAt = CFAbsoluteTimeGetCurrent()
+        pickerView.close()
+        hint.stringValue = Self.normalHint
+        chosenCalendar = calendar ?? defaultCalendar()
+        renderCalendar()
+        refreshCalendarList()
         query.stringValue = prefill ?? ""
         edited = []
         message.stringValue = ""
@@ -141,14 +217,18 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     var onOpenedByHand: (() -> Void)?
     private var submitting = false
     /// Set while a checklist row is open here (⌘E): Enter hands the edited event back (nil = Esc), nothing is saved.
-    private var editDone: ((EventDraft?, _ clickedAway: Bool) -> Void)?
+    private var editDone: ((EventDraft?, Destination?, _ clickedAway: Bool) -> Void)?
     private var clickedAway = false
 
     /// Opens a checklist row for editing. Enter returns the edited event to the list; Esc returns nil.
-    func showForEditing(_ row: EventDraft, summary: String, near point: NSPoint, done: @escaping (EventDraft?, _ clickedAway: Bool) -> Void) {
-        showCaptured(row, summary: summary, info: "Editing one event from the list · ⏎ back to the list · Esc to discard changes", near: point)
+    /// `calendar`: where the row goes now; picking another (⌘K) gives the row its own.
+    func showForEditing(_ row: EventDraft, calendar: Destination?, summary: String, near point: NSPoint,
+                        done: @escaping (EventDraft?, Destination?, _ clickedAway: Bool) -> Void) {
+        showCaptured(row, summary: summary, info: "Editing one event from the list · ⏎ back to the list · Esc to discard changes", near: point,
+                     calendar: calendar)
         editDone = done
         editingOriginal = row
+        editingCalendar = calendar
         needsTime = false  // a checklist row goes back to the list; its row stays unticked until you tick it
         message.stringValue = ""
         panel.makeFirstResponder(titleField)
@@ -156,9 +236,9 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
 
     /// A captured event: the fields filled from the screenshot, placed next to `point` (screen coordinates),
     /// with the cursor in the first field that needs checking (a guess or an empty one).
-    func showCaptured(_ captured: EventDraft, summary: String, info infoText: String, near point: NSPoint) {
+    func showCaptured(_ captured: EventDraft, summary: String, info infoText: String, near point: NSPoint, calendar: Destination? = nil) {
         fillingCapture = true
-        show(prefill: summary, draft: captured)
+        show(prefill: summary, draft: captured, calendar: calendar)
         fillingCapture = false
         keepNotes = true
         info.stringValue = infoText
@@ -265,8 +345,10 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         return draft.title != original.title || draft.location != original.location
             || draft.start != original.start || draft.end != original.end
             || draft.isAllDay != original.isAllDay || draft.isDeadline != original.isDeadline
+            || chosenCalendar != editingCalendar
     }
     private var editingOriginal: EventDraft?
+    private var editingCalendar: Destination?
 
     /// Hands the open row back to the list as if Enter were pressed (Esc if it can't be saved as it stands).
     func returnRowToList() {
@@ -276,6 +358,7 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
 
     private func hide() {
         let wasVisible = panel.isVisible
+        pickerView.close()
         panel.orderOut(nil)
         if let slash {  // whatever a "/" search found is forgotten whenever the popup closes
             slash.reset()
@@ -285,7 +368,7 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         if wasVisible && !submitting {
             if let done = editDone {
                 editDone = nil
-                done(nil, clickedAway)
+                done(nil, nil, clickedAway)
             } else {
                 onCancel?()
             }
@@ -423,6 +506,8 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         case #selector(NSResponder.cancelOperation(_:)):
             hide()
             return true
+        case #selector(NSResponder.insertTab(_:)) where control === locationField:
+            return openPicker()  // Tab from Location: the calendar
         case #selector(NSResponder.insertTab(_:)) where control === query:
             // From the typing box, jump to the first field that needs checking: a guess or an empty one.
             let fields: [(NSTextField, Confidence)] = [(titleField, draft.titleConfidence),
@@ -455,10 +540,10 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         submitting = false
         if let done = editDone {
             editDone = nil
-            done(draft, false)  // back to the checklist; nothing is saved yet
+            done(draft, chosenCalendar, false)  // back to the checklist; nothing is saved yet
             return
         }
-        onSubmit(draft, text)  // saving happens in the background; the box is already gone
+        onSubmit(draft, text, chosenCalendar)  // saving happens in the background; the box is already gone
     }
 
     // MARK: "/move" and "/delete"
@@ -666,7 +751,15 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         commandMessage.widthAnchor.constraint(equalTo: commandStack.widthAnchor).isActive = true
         commandStack.isHidden = true
 
-        let stack = NSStackView(views: [query, divider, grid, commandStack, footer])
+        pickerView.onPick = { [weak self] choice in
+            guard let self else { return }
+            self.chosenCalendar = choice.destination
+            self.renderCalendar()
+            self.closePicker()
+        }
+        pickerView.onClose = { [weak self] in self?.closePicker() }
+        panel.onCommandK = { [weak self] in self?.openPicker() ?? false }
+        let stack = NSStackView(views: [query, divider, grid, pickerView, commandStack, footer])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 12
@@ -683,6 +776,7 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
             divider.widthAnchor.constraint(equalTo: query.widthAnchor),
             grid.widthAnchor.constraint(equalTo: query.widthAnchor),
             commandStack.widthAnchor.constraint(equalTo: query.widthAnchor),
+            pickerView.widthAnchor.constraint(equalTo: query.widthAnchor),
             footer.widthAnchor.constraint(equalTo: query.widthAnchor),
         ])
 

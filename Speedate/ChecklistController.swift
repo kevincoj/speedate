@@ -10,8 +10,8 @@ final class ChecklistPanel: NSPanel {
         if onKey?(event) != true { super.keyDown(with: event) }
     }
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        // ⌘Enter, ⌘E and ⌘A, also while a row is being edited.
-        if event.modifierFlags.contains(.command), [36, 76, 14, 0].contains(event.keyCode), onKey?(event) == true { return true }
+        // ⌘Enter, ⌘E, ⌘A and ⌘K, also while a row is being edited (or the calendar picker is open).
+        if event.modifierFlags.contains(.command), [36, 76, 14, 0, 40].contains(event.keyCode), onKey?(event) == true { return true }
         return super.performKeyEquivalent(with: event)
     }
 }
@@ -42,6 +42,8 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
     private let hint = NSTextField(labelWithString: "")
     private let message = NSTextField(labelWithString: "")
     private var rowViews: [RowView] = []
+    /// ⌘K: the calendar for the whole list (between the rows and the footer).
+    private let pickerView = CalendarPickerView()
     /// Counts Esc warnings, so an old timer doesn't clear a newer one.
     private var escapeWarning = 0
     private static let parser = QuickAddParser()
@@ -62,20 +64,57 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
     // MARK: Showing
 
     func show(_ result: CaptureResult, summary: String, info infoText: String, near point: NSPoint, now: Date = Date()) {
-        list = Checklist(events: result.events, start: result.bestIndex, now: now, parser: Self.parser) { [model] in model.isAlreadyAdded($0) }
+        list = Checklist(events: result.events, start: result.bestIndex, now: now, parser: Self.parser,
+                         destination: model.destination) { [model] in model.isAlreadyAdded($0, in: $1) }
+        pickerView.close()
         sourceText = summary
         capturedAt = now
         self.point = point
         header.stringValue = "\(result.events.count) events found"
         info.stringValue = infoText
         message.stringValue = ""
-        calendarLabel.stringValue = "Calendar: \(model.destinationName)"
         rebuildRows()
         render()
         place(near: point)
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(nil)  // keys come to the panel until a title is edited
+        refreshCalendars()
     }
+
+    /// The calendar list (for the picker and the colours) is fetched again in the background each time.
+    private func refreshCalendars() {
+        Task { [weak self] in
+            guard let self else { return }
+            await self.model.refreshCalendarChoices()
+            self.pickerView.update(choices: self.model.pickerChoices)
+            self.render()
+        }
+    }
+
+    // MARK: ⌘K: the list's calendar
+
+    private func openPicker() {
+        finishEditingIfNeeded()
+        keepingTop { pickerView.open(choices: model.pickerChoices, current: list.batchCalendar) }
+        render()
+    }
+
+    private func closePicker() {
+        keepingTop { pickerView.close() }
+        panel.makeFirstResponder(nil)
+        render()
+    }
+
+    /// The list grows or shrinks downwards: its top stays where it is.
+    private func keepingTop(_ change: () -> Void) {
+        let top = panel.frame.maxY
+        change()
+        panel.layoutIfNeeded()
+        if panel.isVisible { panel.setFrameOrigin(NSPoint(x: panel.frame.minX, y: top - panel.frame.height)) }
+    }
+
+    var pickerIsOpen: Bool { !pickerView.isHidden }
+    var picker: CalendarPickerView { pickerView }
 
     /// The demo's stage stands in for the screen when placing the list (nil: the screen, as always).
     var placementBounds: NSRect?
@@ -95,6 +134,7 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
     }
 
     private func hide() {
+        pickerView.close()
         keptAfterClickAway = false
         newCaptureAsked = false
         panel.orderOut(nil)
@@ -159,6 +199,7 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
 
     private func key(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .control, .option])
+        if pickerIsOpen && !(event.keyCode == 40 && flags == .command) { return false }  // the picker's search box has the keys
         let key: Checklist.Key
         switch event.keyCode {
         case 126: key = .up
@@ -169,6 +210,9 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         case 53: key = .escape
         case 14 where flags == .command: key = .commandE
         case 0 where flags == .command: key = .commandA
+        case 40 where flags == .command:
+            if pickerIsOpen { closePicker(); return true }  // ⌘K again closes it
+            key = .commandK
         default:
             // ←/→, Home/End, Page Up/Down, F-keys, fn-Delete aren't typing (they'd replace the title).
             guard flags.isEmpty, ![123, 124].contains(event.keyCode), let c = event.characters, Checklist.isTyping(c)
@@ -206,8 +250,12 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
                 message.stringValue = "All of these were already added. Space ticks one to add it again."
             }
         case .add(let drafts):
+            let rows = list.lastAddedRows
             hide()
-            model.submitBatch(drafts, sourceText: sourceText)
+            model.submitBatch(drafts, sourceText: sourceText, to: list.batchCalendar, rowCalendars: rows.map { list.rows[$0].calendar })
+            return
+        case .pickCalendar:
+            openPicker()
             return
         case .cancel:
             hide()
@@ -301,7 +349,7 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         handingOff = true
         hide()
         handingOff = false
-        quickAdd.showForEditing(list.rows[row].draft, summary: popupSummary(row: row), near: point) { [weak self] edited, clickedAway in
+        quickAdd.showForEditing(list.rows[row].draft, calendar: list.destination(ofRow: row), summary: popupSummary(row: row), near: point) { [weak self] edited, chosen, clickedAway in
             guard let self, !self.discardingForCapture else { return }
             if clickedAway {
                 // Clicked into another app: the list goes too, like clicking away from it, unless it has changes.
@@ -312,8 +360,10 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
                 return
             }
             if let edited {
+                // A calendar picked in the popup is this row's own (the footer's stays as it is).
+                if let chosen, chosen != self.list.destination(ofRow: row) { self.list.setCalendar(chosen, forRow: row) }
                 self.list.replace(row, with: edited, isPast: Checklist.isPast(edited, now: Date()),
-                                  alreadyAdded: self.model.isAlreadyAdded(edited))
+                                  alreadyAdded: self.model.isAlreadyAdded(edited, in: self.list.destination(ofRow: row)))
             }
             self.rebuildRows()
             self.render()
@@ -355,8 +405,10 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
 
     private func render() {
         for (i, row) in list.rows.enumerated() where rowViews.indices.contains(i) {
-            rowViews[i].show(row, isCursor: i == list.cursor, isEditing: i == list.editing)
+            let own = list.ownCalendar(ofRow: i).map { d in CalendarChoice(destination: d, colorHex: model.color(of: d)) }
+            rowViews[i].show(row, isCursor: i == list.cursor, isEditing: i == list.editing, calendar: own)
         }
+        renderCalendar()
         if let r = list.editing, rowViews.indices.contains(r), rowViews[r].editBox.stringValue != list.editText {
             rowViews[r].editBox.stringValue = list.editText  // keys that came through the list (not the box itself)
         }
@@ -379,6 +431,8 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         } else if keptAfterClickAway {
             hint.stringValue = "Changes kept · click the list to go on · Esc twice discards"
             hint.textColor = .labelColor
+        } else if pickerIsOpen {
+            hint.stringValue = "Choose the calendar for every row (a row changed with ⌘E keeps its own)"
         } else if list.editing != nil {
             hint.stringValue = "Type a date, time, place or title · ⏎ done · Tab next row · Esc undo"
         } else if list.escapeArmed {
@@ -390,7 +444,22 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         }
     }
 
+    /// The footer: "Calendar: ● Classes  ⌘K", the dot in the calendar's colour.
+    private func renderCalendar() {
+        guard let d = list.batchCalendar else { calendarLabel.stringValue = ""; return }
+        let size = NSFont.systemFontSize
+        let line = NSMutableAttributedString(string: "Calendar: ", attributes: [.font: NSFont.systemFont(ofSize: size), .foregroundColor: NSColor.secondaryLabelColor])
+        line.append(CalendarPickerView.line(CalendarChoice(destination: d, colorHex: model.color(of: d)), size: size))
+        line.append(NSAttributedString(string: "  ⌘K", attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: NSColor.tertiaryLabelColor]))
+        calendarLabel.attributedStringValue = line
+    }
+
     // MARK: Self-check
+
+    var calendarText: String { calendarLabel.stringValue }
+    var batchCalendar: Destination? { list.batchCalendar }
+    /// As if the calendar was picked in the footer's picker.
+    func pickCalendarForList(_ d: Destination) { list.setCalendar(d); closePicker() }
 
     var isShown: Bool { panel.isVisible }
     var hintText: String { hint.stringValue }
@@ -537,7 +606,13 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         footer.alignment = .leading
         footer.spacing = 4
 
-        let stack = NSStackView(views: [top, d1, scroll, d2, footer])
+        pickerView.onPick = { [weak self] choice in
+            guard let self else { return }
+            self.list.setCalendar(choice.destination)
+            self.closePicker()
+        }
+        pickerView.onClose = { [weak self] in self?.closePicker() }
+        let stack = NSStackView(views: [top, d1, scroll, pickerView, d2, footer])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10
@@ -556,6 +631,7 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
             rowsStack.widthAnchor.constraint(equalTo: scroll.widthAnchor),
             d2.widthAnchor.constraint(equalTo: top.widthAnchor),
             footer.widthAnchor.constraint(equalTo: top.widthAnchor),
+            pickerView.widthAnchor.constraint(equalTo: top.widthAnchor),
         ])
     }
 }
@@ -675,7 +751,7 @@ final class RowView: NSView, NSGestureRecognizerDelegate {
 
     private(set) var summary = ""
 
-    func show(_ row: Checklist.Row, isCursor: Bool, isEditing: Bool) {
+    func show(_ row: Checklist.Row, isCursor: Bool, isEditing: Bool, calendar: CalendarChoice? = nil) {
         let d = row.draft
         let size = NSFont.systemFontSize + 1
         let italic = NSFontManager.shared.convert(.systemFont(ofSize: size), toHaveTrait: .italicFontMask)
@@ -705,6 +781,13 @@ final class RowView: NSView, NSGestureRecognizerDelegate {
         let dim = (row.isPast || row.alreadyAdded) && !isEditing
         when.textColor = dim ? .tertiaryLabelColor : .labelColor
         title.textColor = dim ? .secondaryLabelColor : .labelColor
+        if let calendar {
+            // A row going to its own calendar (chosen with ⌘E) says which, after the title: "Final exam  ● Personal".
+            let line = NSMutableAttributedString(string: title.stringValue, attributes: [.font: title.font!, .foregroundColor: title.textColor ?? NSColor.labelColor])
+            line.append(NSAttributedString(string: "  "))
+            line.append(CalendarPickerView.line(calendar, size: NSFont.systemFontSize - 1, color: .secondaryLabelColor))
+            title.attributedStringValue = line
+        }
         if isEditing {
             tagLabel.stringValue = "editing"
             tagLabel.textColor = .controlAccentColor

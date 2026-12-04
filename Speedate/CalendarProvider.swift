@@ -43,6 +43,26 @@ final class AppleCalendarProvider: CalendarEditing {
 
     var hasAccess: Bool { EKEventStore.authorizationStatus(for: .event) == .fullAccess }
 
+    /// The calendar picker's list: calendars you can add to, with their colours (one entry per name, as saving finds
+    /// a calendar by its name).
+    func choices() async throws -> [CalendarChoice] {
+        try await ensureAccess()
+        var seen = Set<String>()
+        return store.calendars(for: .event).filter(\.allowsContentModifications)
+            .sorted { $0.title.lowercased() < $1.title.lowercased() }
+            .filter { seen.insert($0.title).inserted }
+            .map { c in
+                CalendarChoice(destination: Destination(provider: .apple, calendarID: c.title, calendarName: c.title),
+                               colorHex: c.cgColor.flatMap(Self.hex))
+            }
+    }
+
+    private static func hex(_ color: CGColor) -> String? {
+        guard let rgb = color.converted(to: CGColorSpace(name: CGColorSpace.sRGB)!, intent: .defaultIntent, options: nil),
+              let c = rgb.components, c.count >= 3 else { return nil }
+        return String(format: "#%02x%02x%02x", Int(c[0] * 255), Int(c[1] * 255), Int(c[2] * 255))
+    }
+
     func calendarNames() async throws -> [String] {
         try await ensureAccess()
         return Array(Set(store.calendars(for: .event).filter(\.allowsContentModifications).map(\.title))).sorted()

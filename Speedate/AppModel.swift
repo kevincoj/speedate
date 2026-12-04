@@ -31,7 +31,7 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
     /// Called when anything the menu shows changes.
     var onChange: (() -> Void)?
     /// Reopens the quick-add popup with an event (for "Edit").
-    var onEdit: ((String, EventDraft) -> Void)?
+    var onEdit: ((String, EventDraft, Destination?) -> Void)?
     var onSaved: (() -> Void)?
 
     private let defaults = UserDefaults.standard
@@ -61,7 +61,11 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
     var testDelete: ((OutboxItem, String) async throws -> Void)?
 
     /// `automaticRetry: false` is for the self-check, which must never send anything.
+    /// Self-check models never read your real calendar list (`testChoices` stands in, or nothing).
+    private let isCheck: Bool
+
     init(automaticRetry: Bool = true, outboxURL: URL = Outbox.defaultFileURL, historyURL: URL? = AddedHistory.defaultFileURL) {
+        isCheck = !automaticRetry
         outbox = Outbox(fileURL: outboxURL)
         history = AddedHistory(fileURL: historyURL)
         provider = Destination.Provider(rawValue: defaults.string(forKey: "provider") ?? "") ?? .apple
@@ -97,7 +101,8 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
     /// The demo saves to its own throwaway account without changing your settings.
     var destinationOverride: Destination?
 
-    private var destination: Destination {
+    /// Where events go unless you pick another calendar: the last one used (also what Settings shows).
+    var destination: Destination {
         if let destinationOverride { return destinationOverride }
         switch provider {
         case .google: return Destination(provider: .google, calendarID: googleCalendarID, calendarName: googleCalendarName)
@@ -105,25 +110,81 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
         }
     }
 
+    // MARK: The calendar picker (⌘K)
+
+    /// Your calendars for the picker (the service chosen in Settings), with colours. Kept between openings so the list
+    /// shows at once; refreshed in the background each time a checklist or popup opens.
+    @Published private(set) var calendarChoices: [CalendarChoice] = []
+    /// The demo lists its throwaway account's calendars instead.
+    var testChoices: (() async -> [CalendarChoice])?
+    private var choicesProvider: Destination.Provider?
+
+    func refreshCalendarChoices() async {
+        let provider = destination.provider
+        if choicesProvider != provider { calendarChoices = []; choicesProvider = provider }
+        do {
+            let list: [CalendarChoice]
+            if let testChoices { list = await testChoices() }
+            else if isCheck { return }
+            else if provider == .google {
+                guard auth.isSignedIn, online else { return }
+                list = try await google.ownedChoices()
+            } else {
+                guard apple.hasAccess else { return }
+                list = try await apple.choices()
+            }
+            if destination.provider == provider { calendarChoices = list }
+        } catch {
+            log.error("Calendar list: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// The calendar in use always appears in the list, even before (or without) the real list.
+    var pickerChoices: [CalendarChoice] {
+        calendarChoices.contains { $0.destination == destination } ? calendarChoices
+            : [CalendarChoice(destination: destination, colorHex: nil)] + calendarChoices
+    }
+
+    func color(of d: Destination?) -> String? { calendarChoices.first { $0.destination == d }?.colorHex }
+
+    /// The calendar picked for a whole list or a popup is used again next time (and shows in Settings).
+    private func remember(_ d: Destination) {
+        guard d != destination else { return }
+        if destinationOverride != nil { destinationOverride = d; changed(); return }  // the demo: its own account only
+        switch d.provider {
+        case .google:
+            provider = .google
+            googleCalendarID = d.calendarID
+            googleCalendarName = d.calendarName
+        case .apple:
+            provider = .apple
+            appleCalendarName = d.calendarName
+        }
+    }
+
     // MARK: Saving
 
     /// Already added to the current calendar (or waiting in the outbox to be added there).
-    func isAlreadyAdded(_ draft: EventDraft) -> Bool {
-        let dest = destination
+    func isAlreadyAdded(_ draft: EventDraft, in chosen: Destination? = nil) -> Bool {
+        let dest = chosen ?? destination
         return history.contains(draft, in: dest)
             || outbox.items.contains { $0.destination == dest && AddedHistory.sameEvent($0.draft, draft) }
     }
 
     /// The checklist's Enter: every event is written to disk first, then sent one after another.
     /// One bubble reports them all ("Added 2 of 3 · 1 waiting"); Undo removes only the ones that were added.
-    func submitBatch(_ drafts: [EventDraft], sourceText: String) {
+    /// `to`: the list's calendar (remembered for next time); `rowCalendars`: a calendar per event (rows given their own).
+    func submitBatch(_ drafts: [EventDraft], sourceText: String, to chosen: Destination? = nil, rowCalendars: [Destination?] = []) {
         guard !drafts.isEmpty else { return }
+        if let chosen { remember(chosen) }
+        let listCalendar = destination
         let batchID = UUID()
         var ids: [UUID] = []
         var notKept: [EventDraft] = []
         var keepError = ""
-        for draft in drafts {
-            let item = OutboxItem(draft: draft, sourceText: sourceText, destination: destination)
+        for (i, draft) in drafts.enumerated() {
+            let own = rowCalendars.indices.contains(i) ? rowCalendars[i] : nil
+            let item = OutboxItem(draft: draft, sourceText: sourceText, destination: own ?? listCalendar)
             do {
                 try outbox.add(item)
                 ids.append(item.id)
@@ -136,7 +197,7 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
         if !notKept.isEmpty {
             // Shown now, and again in the batch bubble, so it can't be missed. Edit reopens the first one.
             bubble.show(.failure, "Couldn't keep \(notKept.count) of \(drafts.count)", detail: keepError,
-                        actions: [.init("Edit") { [weak self] in self?.onEdit?(sourceText, notKept[0]) }])
+                        actions: [.init("Edit") { [weak self] in self?.onEdit?(sourceText, notKept[0], nil) }])
         }
         guard !ids.isEmpty else { return }
         batches[batchID] = Batch(ids: ids, notKept: notKept.map(\.title))
@@ -188,6 +249,7 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
 
     /// Self-check: the last batch bubble's title and the event IDs its Undo would remove.
     private(set) var lastBatchSummary: String?
+    func lastBatchSummaryReset() { lastBatchSummary = nil }
     private(set) var lastBatchUndo: [String] = []
 
     private static func message(_ result: SendResult) -> String? {
@@ -198,14 +260,16 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
     }
 
     /// Called after Enter. The event is written to disk first, then sent in the background.
-    func submit(_ draft: EventDraft, sourceText: String) {
+    /// `to`: the calendar picked in the popup (remembered for next time); nil = the one in use.
+    func submit(_ draft: EventDraft, sourceText: String, to chosen: Destination? = nil) {
+        if let chosen { remember(chosen) }
         let item = OutboxItem(draft: draft, sourceText: sourceText, destination: destination)
         do {
             try outbox.add(item)
         } catch {
             // Couldn't even keep it: say so and offer Edit so nothing is lost.
             bubble.show(.failure, "Couldn't keep “\(draft.title)”", detail: error.localizedDescription,
-                        actions: [.init("Edit") { [weak self] in self?.onEdit?(sourceText, draft) }])
+                        actions: [.init("Edit") { [weak self] in self?.onEdit?(sourceText, draft, nil) }])
             return
         }
         if let old = editing {
@@ -297,7 +361,7 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
     /// Reopens the popup with the event. The original stays queued (not sent) until the edit is confirmed.
     func edit(_ item: OutboxItem) {
         editing = item.id
-        onEdit?(item.sourceText, item.draft)
+        onEdit?(item.sourceText, item.draft, item.destination)
     }
 
     /// The popup was closed without saving: the original is kept and sent as before.

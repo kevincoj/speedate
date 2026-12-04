@@ -180,7 +180,7 @@ enum SelfCheck {
         defer { try? FileManager.default.removeItem(at: dir) }
         let model = AppModel(automaticRetry: false, outboxURL: dir.appendingPathComponent("outbox.json"), historyURL: nil)
         model.openLinks = false  // bubble clicks are recorded, not opened
-        let quickAdd = QuickAddController(parser: QuickAddParser(), calendarName: "Self-check") { _, _ in }
+        let quickAdd = QuickAddController(parser: QuickAddParser(), calendarName: "Self-check") { _, _, _ in }
         let checklist = ChecklistController(model: model, quickAdd: quickAdd)
         let capture = CaptureController(quickAdd: quickAdd, bubble: model.bubble)
         capture.checklist = checklist
@@ -236,7 +236,8 @@ enum SelfCheck {
               "Checklist: the footer shows the keys (type to edit · Tab next · Space tick · ⏎ add) and counts what Enter and ⌘Enter add")
         check(checklist.hintFits, "Checklist: the footer's keys fit on one line")
         checklist.pressKey(48, "\t")
-        check(checklist.cursor == 2, "Checklist: Tab on the last row stays there")
+        check(checklist.cursor == 2 && checklist.pickerIsOpen, "Checklist: Tab on the last row goes on to the calendar picker (the cursor stays)")
+        checklist.picker.press(.escape)
         checklist.pressKey(48, "\u{19}", shift: true)
         check(checklist.cursor == 1, "Checklist: ⇧Tab moves up a row (real key)")
         checklist.pressKey(48, "\t")
@@ -465,6 +466,106 @@ enum SelfCheck {
         } else {
             check(false, "Schedule: couldn't draw the stand-in schedule")
         }
+        checkCalendarPicker(check, model: model, checklist: checklist, quickAdd: quickAdd, capture: capture, result: result, point: point)
+    }
+
+    /// ⌘K: the list's calendar, a row's own (⌘E), remembered for next time; the popup's picker. Stand-in calendars only:
+    /// your settings aren't touched (the remembered calendar is the stand-in's).
+    private static func checkCalendarPicker(_ check: @escaping (Bool, String) -> Void, model: AppModel, checklist: ChecklistController,
+                                            quickAdd: QuickAddController, capture: CaptureController, result: CaptureResult, point: NSPoint) {
+        func settle(_ seconds: Double = 0.15) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+        func dest(_ name: String) -> Destination { Destination(provider: .google, calendarID: name.lowercased() + "@selfcheck", calendarName: name) }
+        let main = CalendarChoice(destination: dest("Main calendar"), colorHex: "#039be5")
+        let classes = CalendarChoice(destination: dest("Classes"), colorHex: "#33b679")
+        let personal = CalendarChoice(destination: dest("Personal"), colorHex: "#f4511e")
+        model.destinationOverride = main.destination
+        defer { model.destinationOverride = nil }
+        model.testChoices = { [main, personal, classes] }
+        defer { model.testChoices = nil }
+        quickAdd.defaultCalendar = { model.destination }
+        quickAdd.calendarChoices = { model.pickerChoices }
+        quickAdd.refreshCalendars = { await model.refreshCalendarChoices() }
+        quickAdd.calendarColor = { model.color(of: $0) }
+
+        capture.present(result, near: point)
+        settle(0.3)
+        print("      Calendar: footer “\(checklist.calendarText)”")
+        check(checklist.calendarText == "Calendar: ● Main calendar  ⌘K", "Calendar: the checklist's footer shows the calendar in use with its colour dot and ⌘K")
+        checklist.pressKey(40, "k", command: true)
+        check(checklist.pickerIsOpen && !checklist.keysGoToList, "Calendar: ⌘K opens the picker with the cursor in its search box")
+        print("      Calendar: picker \(checklist.picker.shownLines)")
+        check(checklist.picker.shownLines == ["▸ ● Main calendar", "  ● Personal", "  ● Classes"],
+              "Calendar: the picker lists your calendars in the order given, on the one in use")
+        checklist.picker.type("cla")
+        check(checklist.picker.shownLines == ["▸ ● Classes"], "Calendar: typing “cla” leaves only Classes")
+        checklist.picker.press(.enter)
+        settle()
+        check(!checklist.pickerIsOpen && checklist.batchCalendar == classes.destination && checklist.calendarText.hasPrefix("Calendar: ● Classes")
+              && checklist.keysGoToList, "Calendar: Enter picks Classes for the whole list; the keys go back to the list")
+        while checklist.cursor < checklist.rows.count - 1 { checklist.press(.tab) }
+        checklist.press(.tab)
+        check(checklist.pickerIsOpen, "Calendar: Tab past the last row opens the picker")
+        checklist.picker.press(.escape)
+        check(!checklist.pickerIsOpen && checklist.batchCalendar == classes.destination && checklist.keysGoToList,
+              "Calendar: Esc closes the picker without changing the calendar")
+
+        // A row's own calendar, in the full popup (⌘E).
+        let last = checklist.rows.count - 1
+        checklist.press(.commandE)
+        settle()
+        check(quickAdd.isEditingRow && quickAdd.shownCalendar.hasPrefix("● Classes"), "Calendar: ⌘E shows the row's calendar (the list's) in the popup")
+        quickAdd.pressCommandK()
+        quickAdd.picker.type("pers")
+        quickAdd.picker.press(.enter)
+        check(!quickAdd.pickerIsOpen && quickAdd.shownCalendar.hasPrefix("● Personal"), "Calendar: ⌘K in the popup picks Personal for that event")
+        quickAdd.pressEnter()
+        settle()
+        print("      Calendar: rows \(checklist.shownRows)")
+        check(checklist.isShown && checklist.shownRows[last].contains("● Personal") && !checklist.shownRows[0].contains("●"),
+              "Calendar: back in the list, only that row shows its own calendar (“● Personal”)")
+        checklist.pickCalendarForList(main.destination)
+        check(checklist.rows.indices.map { checklist.rows[$0].calendar } == checklist.rows.indices.map { $0 == last ? personal.destination : nil }
+              && checklist.shownRows[last].contains("● Personal"),
+              "Calendar: changing the footer later moves every row except the one changed by hand")
+        checklist.pressKey(40, "k", command: true)
+        checklist.picker.type("classes")
+        checklist.picker.press(.enter)
+
+        var sentTo: [String: String] = [:]
+        model.testSend = { item in sentTo[item.draft.title] = item.destination.calendarName; return .sent(eventID: "cal-\(item.draft.title)") }
+        model.lastBatchSummaryReset()
+        checklist.press(.commandEnter)
+        let deadline = Date().addingTimeInterval(3)
+        while model.lastBatchSummary == nil && Date() < deadline { settle(0.05) }
+        print("      Calendar: sent to \(sentTo.sorted { $0.key < $1.key })")
+        let titles = result.events.map(\.draft.title)
+        check(sentTo == Dictionary(uniqueKeysWithValues: titles.enumerated().map { ($0.element, $0.offset == last ? "Personal" : "Classes") }),
+              "Calendar: ⌘Enter sends each event to its calendar (the list's Classes, the changed row to Personal)")
+        check(model.destination == classes.destination, "Calendar: the list's calendar (Classes) is remembered for next time")
+        model.bubble.hide()
+
+        // The popup: starts on the remembered calendar; ⌘K picks another for this event; that one is remembered.
+        var popupSent: Destination?
+        let popup = QuickAddController(parser: QuickAddParser(), calendarName: "Self-check") { draft, text, calendar in
+            model.submit(draft, sourceText: text, to: calendar)
+            popupSent = calendar
+        }
+        popup.defaultCalendar = { model.destination }
+        popup.calendarChoices = { model.pickerChoices }
+        popup.calendarColor = { model.color(of: $0) }
+        popup.show()
+        popup.typeInTopBox("lunch with sam fri 1pm")
+        check(popup.shownCalendar.hasPrefix("● Classes"), "Calendar: the popup starts on the last calendar used (Classes)")
+        popup.pressCommandK()
+        check(popup.pickerIsOpen, "Calendar: ⌘K opens the popup's picker")
+        popup.picker.type("main")
+        popup.picker.press(.enter)
+        popup.pressEnter()
+        settle(0.3)
+        check(popupSent == main.destination && model.destination == main.destination,
+              "Calendar: Enter adds the event to the calendar picked in the popup, and it's remembered")
+        model.bubble.hide()
+        checklist.close()
     }
 
     /// Stands in for your calendars: nothing real is searched or changed.
@@ -503,7 +604,7 @@ enum SelfCheck {
         model.testFetch = { _ in fetches += 1; return events }
         let standIn = StandInCalendar()
         model.testEditor = standIn
-        let quickAdd = QuickAddController(parser: QuickAddParser(), calendarName: "Self-check") { _, _ in }
+        let quickAdd = QuickAddController(parser: QuickAddParser(), calendarName: "Self-check") { _, _, _ in }
         quickAdd.clock = { now }
         quickAdd.slash = model.makeSlashSession(now: { now })
         quickAdd.onCommand = { model.perform($0) }
@@ -521,7 +622,7 @@ enum SelfCheck {
         check(quickAdd.shownRepeats == nil, "Repeating: a one-off event has no Repeats line")
         // A captured schedule with no time: the time is left to type, and Enter waits for it.
         var submittedNoTime = 0
-        let noTimeAdd = QuickAddController(parser: QuickAddParser(), calendarName: "Self-check") { _, _ in submittedNoTime += 1 }
+        let noTimeAdd = QuickAddController(parser: QuickAddParser(), calendarName: "Self-check") { _, _, _ in submittedNoTime += 1 }
         noTimeAdd.clock = { now }
         let noTime = CaptureExtractor().extract([OCRLine(text: "Lectures meet Mon/Wed/Fri", x: 20, y: 20, width: 300, height: 16)], now: now)
         if let d = noTime.best?.draft {
@@ -659,7 +760,7 @@ enum SelfCheck {
 
     /// Capture without the screen: a drawn picture → real text recognition → the real popup (nothing is saved).
     private static func checkCapture(_ check: @escaping (Bool, String) -> Void) {
-        let quickAdd = QuickAddController(parser: QuickAddParser(), calendarName: "Self-check") { _, _ in }
+        let quickAdd = QuickAddController(parser: QuickAddParser(), calendarName: "Self-check") { _, _, _ in }
         let bubble = BubbleController()
         let capture = CaptureController(quickAdd: quickAdd, bubble: bubble)
         let extractor = CaptureExtractor()

@@ -62,10 +62,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model = AppModel()
         settings = SettingsWindowController(model: model, shortcuts: shortcuts)
 
-        quickAdd = QuickAddController(parser: parser, calendarName: model.destinationName) { [weak self] draft, sourceText in
-            self?.model.submit(draft, sourceText: sourceText)
+        quickAdd = QuickAddController(parser: parser, calendarName: model.destinationName) { [weak self] draft, sourceText, calendar in
+            self?.model.submit(draft, sourceText: sourceText, to: calendar)
         }
-        model.onEdit = { [weak self] text, draft in self?.quickAdd.show(prefill: text, draft: draft) }
+        quickAdd.defaultCalendar = { [weak self] in self?.model.destination }
+        quickAdd.calendarChoices = { [weak self] in self?.model.pickerChoices ?? [] }
+        quickAdd.refreshCalendars = { [weak self] in await self?.model.refreshCalendarChoices() }
+        quickAdd.calendarColor = { [weak self] in self?.model.color(of: $0) }
+        model.onEdit = { [weak self] text, draft, calendar in self?.quickAdd.show(prefill: text, draft: draft, calendar: calendar) }
         quickAdd.onCancel = { [weak self] in self?.model.cancelEdit() }
         // "/move" and "/delete": searches your calendar only while you type a command.
         quickAdd.slash = model.makeSlashSession()

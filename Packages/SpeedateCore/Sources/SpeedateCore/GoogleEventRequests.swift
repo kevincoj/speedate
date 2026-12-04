@@ -59,6 +59,8 @@ public enum GoogleEventRequests {
         public var id: String
         /// What you see in Google Calendar: your own name for it, else its title; never an email address.
         public var name: String
+        /// Its colour in Google Calendar ("#33b679"), for the calendar picker.
+        public var color: String? = nil
     }
 
     /// Only calendars you own (owner, 2026-12-02): your main calendar, or one Google records you as the data owner of.
@@ -76,7 +78,7 @@ public enum GoogleEventRequests {
             guard primary || (account != nil && (item["dataOwner"] as? String)?.lowercased() == account) else { return nil }
             var name = (item["summaryOverride"] as? String) ?? (item["summary"] as? String) ?? id
             if name.contains("@") { name = primary ? "Main calendar" : String(name.prefix { $0 != "@" }) }
-            return OwnedCalendar(id: id, name: name)
+            return OwnedCalendar(id: id, name: name, color: item["backgroundColor"] as? String)
         }
     }
 

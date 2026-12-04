@@ -5,7 +5,7 @@ import Foundation
 ///
 /// Keys (outside editing): ↑/↓ or Tab/⇧Tab move · Space ticks · Enter adds the ticked ones · ⌘Enter adds all (not the
 /// already-added ones unless ticked by hand) · ⌘A ticks all (not already-added ones), or unticks all if they're all
-/// ticked · ⌘E opens the row in the full popup · Esc cancels (with changes: the first Esc only warns) ·
+/// ticked · ⌘E opens the row in the full popup · ⌘K (or Tab past the last row) picks the calendar · Esc cancels (with changes: the first Esc only warns) ·
 /// typing starts editing the row: what's typed is read like quick-add and changes only what it names.
 /// While editing: Space types a space · Enter finishes and stays (never adds) · Esc undoes that edit ·
 /// ↑/↓ or ⌘E finish, then move or open · Tab / ⇧Tab save and open the next / previous row's box.
@@ -16,17 +16,20 @@ public struct Checklist: Equatable {
         /// Speedate already added this event (same title, start and calendar) or it's waiting to be sent.
         public var alreadyAdded: Bool
         public var ticked: Bool
+        /// A calendar chosen for this row alone (in the full popup, ⌘E); nil = the footer's calendar.
+        public var calendar: Destination?
 
-        public init(draft: EventDraft, isPast: Bool, alreadyAdded: Bool, ticked: Bool) {
+        public init(draft: EventDraft, isPast: Bool, alreadyAdded: Bool, ticked: Bool, calendar: Destination? = nil) {
             self.draft = draft
             self.isPast = isPast
             self.alreadyAdded = alreadyAdded
             self.ticked = ticked
+            self.calendar = calendar
         }
     }
 
     public enum Key: Equatable, Sendable {
-        case up, down, space, enter, commandEnter, tab, backTab, escape, commandE, commandA
+        case up, down, space, enter, commandEnter, tab, backTab, escape, commandE, commandA, commandK
         /// A typed character (not a space).
         case character(String)
     }
@@ -40,6 +43,8 @@ public struct Checklist: Equatable {
         case edit(Int)
         /// Esc with changes made: show "Esc again to discard changes" instead of closing.
         case confirmDiscard
+        /// Open the calendar picker for the whole list (⌘K, or Tab past the last row).
+        case pickCalendar
     }
 
     public private(set) var rows: [Row]
@@ -54,14 +59,27 @@ public struct Checklist: Equatable {
     private let parser: QuickAddParser
     private let now: Date
     private let calendar: Calendar
-    private let isAdded: (EventDraft) -> Bool
+    private let isAdded: (EventDraft, Destination?) -> Bool
+    /// The footer's calendar: every row goes there except rows given their own (`Row.calendar`).
+    public private(set) var batchCalendar: Destination?
+    /// The rows behind the last `.add` (in its order), so each can go to its own calendar.
+    public private(set) var lastAddedRows: [Int] = []
 
     /// Upcoming events are ticked; past and already-added ones aren't. The cursor starts on `start` (the best event).
     /// Typed dates ("fri", "tomorrow") count from `now`.
     public init(events: [CapturedEvent], start: Int? = nil, now: Date = Date(), calendar: Calendar = .current,
                 parser: QuickAddParser = QuickAddParser(), alreadyAdded: @escaping (EventDraft) -> Bool = { _ in false }) {
+        self.init(events: events, start: start, now: now, calendar: calendar, parser: parser, destination: nil,
+                  alreadyAddedIn: { d, _ in alreadyAdded(d) })
+    }
+
+    /// With the footer's calendar (`destination`); `alreadyAddedIn` says whether an event is already in a calendar.
+    public init(events: [CapturedEvent], start: Int? = nil, now: Date = Date(), calendar: Calendar = .current,
+                parser: QuickAddParser = QuickAddParser(), destination: Destination?,
+                alreadyAddedIn: @escaping (EventDraft, Destination?) -> Bool) {
+        batchCalendar = destination
         rows = events.map { e in
-            let added = alreadyAdded(e.draft)
+            let added = alreadyAddedIn(e.draft, destination)
             return Row(draft: e.draft, isPast: e.isPast, alreadyAdded: added, ticked: !e.isPast && !added && !e.startsUnticked)
         }
         originals = events.map(\.draft)
@@ -69,7 +87,41 @@ public struct Checklist: Equatable {
         self.parser = parser
         self.now = now
         self.calendar = calendar
-        isAdded = alreadyAdded
+        isAdded = alreadyAddedIn
+    }
+
+    /// Where a row goes: its own calendar, else the footer's.
+    public func destination(ofRow i: Int) -> Destination? {
+        rows.indices.contains(i) ? (rows[i].calendar ?? batchCalendar) : batchCalendar
+    }
+
+    /// A row's own calendar, when it differs from the footer's (the row shows its name).
+    public func ownCalendar(ofRow i: Int) -> Destination? {
+        guard rows.indices.contains(i), let own = rows[i].calendar, own != batchCalendar else { return nil }
+        return own
+    }
+
+    /// The footer's calendar changed: every row follows, except the ones given their own.
+    public mutating func setCalendar(_ d: Destination) {
+        escapeArmed = false
+        batchCalendar = d
+        recheckAdded()
+    }
+
+    /// One row's own calendar (from the full popup). It keeps it when the footer changes later.
+    public mutating func setCalendar(_ d: Destination, forRow i: Int) {
+        guard rows.indices.contains(i) else { return }
+        escapeArmed = false
+        if d != destination(ofRow: i) || rows[i].calendar != nil { rows[i].calendar = d }
+        recheckAdded()
+    }
+
+    private mutating func recheckAdded() {
+        for i in rows.indices {
+            let added = isAdded(rows[i].draft, destination(ofRow: i))
+            if added && !rows[i].alreadyAdded { rows[i].ticked = false }
+            rows[i].alreadyAdded = added
+        }
     }
 
     public var tickedCount: Int { rows.filter(\.ticked).count }
@@ -80,7 +132,7 @@ public struct Checklist: Equatable {
             let d = row.draft
             return d.title != original.title || d.start != original.start || d.end != original.end
                 || d.isAllDay != original.isAllDay || d.location != original.location
-        }
+        } || rows.contains { $0.calendar != nil }  // a row given its own calendar
     }
 
     /// Clicking elsewhere closes the list only when nothing would be lost.
@@ -134,6 +186,9 @@ public struct Checklist: Equatable {
                 return .edit(cursor)
             case .commandA:
                 break  // selects the typed text (the app's text box does that)
+            case .commandK:
+                finishEditing()
+                return .pickCalendar
             }
             return .none
         }
@@ -144,11 +199,11 @@ public struct Checklist: Equatable {
         case .down: move(1)
         case .space: rows[cursor].ticked.toggle()
         case .enter:
-            let drafts = rows.filter(\.ticked).map(\.draft)
-            return drafts.isEmpty ? .none : .add(drafts)
+            lastAddedRows = rows.indices.filter { rows[$0].ticked }
+            return lastAddedRows.isEmpty ? .none : .add(lastAddedRows.map { rows[$0].draft })
         case .commandEnter:
-            let drafts = addAllRows.map(\.draft)
-            return drafts.isEmpty ? .none : .add(drafts)
+            lastAddedRows = rows.indices.filter { rows[$0].ticked || !rows[$0].alreadyAdded }
+            return lastAddedRows.isEmpty ? .none : .add(lastAddedRows.map { rows[$0].draft })
         case .commandA:
             let tickable = rows.indices.filter { !rows[$0].alreadyAdded }
             if tickable.allSatisfy({ rows[$0].ticked }) {
@@ -156,8 +211,11 @@ public struct Checklist: Equatable {
             } else {
                 for i in tickable { rows[i].ticked = true }
             }
-        case .tab: move(1)
+        case .tab:
+            if cursor == rows.count - 1 { return .pickCalendar }  // Tab past the last row: the footer's calendar
+            move(1)
         case .backTab: move(-1)
+        case .commandK: return .pickCalendar
         case .escape:
             if hasEdits && !escapeArmed {
                 escapeArmed = true
@@ -201,7 +259,7 @@ public struct Checklist: Equatable {
         var r = before
         r.draft = parser.edit(before.draft, with: phrase, now: now, calendar: calendar)
         r.isPast = Self.isPast(r.draft, now: now, calendar: calendar)
-        r.alreadyAdded = isAdded(r.draft)
+        r.alreadyAdded = isAdded(r.draft, before.calendar ?? batchCalendar)
         if r.alreadyAdded && !before.alreadyAdded {
             r.ticked = false
         } else if before.isPast && !r.isPast && !r.alreadyAdded {

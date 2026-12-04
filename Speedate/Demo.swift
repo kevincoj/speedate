@@ -480,8 +480,8 @@ final class Demo {
         }
         }
         let parser = QuickAddParser()
-        quickAdd = QuickAddController(parser: parser, calendarName: model.destinationName) { [weak self] draft, text in
-            self?.model.submit(draft, sourceText: text)
+        quickAdd = QuickAddController(parser: parser, calendarName: model.destinationName) { [weak self] draft, text, calendar in
+            self?.model.submit(draft, sourceText: text, to: calendar)
         }
         quickAdd.clock = { Demo.now }
         checklist = ChecklistController(model: model, quickAdd: quickAdd)
