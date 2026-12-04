@@ -62,6 +62,20 @@ final class CaptureScheduleTests: XCTestCase {
         }
     }
 
+    /// Review 2026-12-03: typing a new start or new days on a row dropped the holidays read from the capture.
+    func testSkippedDaysSurviveRowTyping() {
+        let lines = ["Lecture: MWF 10:00–10:50 AM, Royce 190", "Holiday: Dec 14", "No class Tue Dec 15"]
+            .enumerated().map { OCRLine(text: $1, x: 20, y: 20 + Double($0) * 22, width: 400, height: 16) }
+        guard let row = CaptureExtractor().extract(lines, now: now, calendar: cal).events.first?.draft, let first = row.start else {
+            return XCTFail("no class read")
+        }
+        func active(_ d: EventDraft) -> [String] { d.repeats.map { r in r.activeSkips(first: d.start!, calendar: cal).map { day($0) } } ?? [] }
+        XCTAssertEqual(active(row), ["Mon Dec 14 2026 12:00 AM"], "\(first)")
+        XCTAssertEqual(active(parser.edit(row, with: "starting dec 7", now: now, calendar: cal)), ["Mon Dec 14 2026 12:00 AM"])
+        XCTAssertEqual(active(parser.edit(row, with: "tth", now: now, calendar: cal)), ["Tue Dec 15 2026 12:00 AM"])
+        XCTAssertEqual(active(parser.edit(row, with: "11am", now: now, calendar: cal)), ["Mon Dec 14 2026 12:00 AM"])
+    }
+
     func testUntilChangesOnlyTheEnd() {
         let d = parser.edit(lecture, with: "until mar 12", now: now, calendar: cal)
         XCTAssertEqual(day(d.start), "Thu Dec 3 2026 2:00 PM")

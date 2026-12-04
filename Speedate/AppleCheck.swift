@@ -242,5 +242,19 @@ final class AppleCheck {
                "Repeating add: 6 classes over 2 weeks, all Mon/Wed/Fri at 10 AM, one repeating event (\(back.map(when)))")
         try apple.delete(eventID: eventID)
         expect(readBack(classTitle).isEmpty, "Repeating add Undo: the whole series is gone")
+
+        // Skipped days (holidays, "no class"): Apple's rules can't leave days out, so each one is that occurrence deleted.
+        var skipping = draft
+        let skipDays = [back[0].startDate, back[3].startDate].map { cal.startOfDay(for: $0) }  // the first class too
+        skipping.repeats?.skips = skipDays
+        let skipItem = OutboxItem(draft: skipping, sourceText: typed,
+                                  destination: Destination(provider: .apple, calendarID: Self.calendarName, calendarName: Self.calendarName))
+        guard case .sent(let skipID) = await apple.send(skipItem) else { throw Stop("the repeating event with skipped days couldn't be saved") }
+        back = readBack(classTitle)
+        expect(back.count == 4 && !back.contains { e in skipDays.contains { cal.isDate(e.startDate, inSameDayAs: $0) } }
+               && back.allSatisfy(\.hasRecurrenceRules),
+               "Skipped days: 4 of 6 classes, none on the 2 skipped days (\(skipDays.count)), still one repeating event (\(back.map(when)))")
+        try apple.delete(eventID: skipID)
+        expect(readBack(classTitle).isEmpty, "Skipped days Undo: the whole series is gone, nothing left on other days")
     }
 }

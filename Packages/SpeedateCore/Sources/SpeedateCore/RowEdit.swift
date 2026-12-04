@@ -94,6 +94,7 @@ public extension QuickAddParser {
         when.confidence = .confident
         draft.apply(when)
         draft.repeats = tied.repeats
+        draft.repeats?.skips = old.skips  // holidays and "no class" days stay (shown when they're class days again)
         return (draft, rest)
     }
 

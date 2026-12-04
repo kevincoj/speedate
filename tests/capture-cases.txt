@@ -629,12 +629,12 @@ Fri 30-Oct | Discussion
 Tue 3-Nov | Plate Tectonics
 Thu 5-Nov | Volcanoes - Lava and Ash
 expect:
-events: 4
-past: 4
-event 1: No Class | all-day Thu Nov 12 | -
-event 2: Discussion | all-day Fri Oct 30 | -
-event 3: Plate Tectonics | all-day Tue Nov 3 | -
-event 4: Volcanoes - Lava and Ash | all-day Thu Nov 5 | -
+# ("No Class" is a skipped day since 2026-12-03, not a row.)
+events: 3
+past: 3
+event 1: Discussion | all-day Fri Oct 30 | -
+event 2: Plate Tectonics | all-day Tue Nov 3 | -
+event 3: Volcanoes - Lava and Ash | all-day Thu Nov 5 | -
 
 === Last year's schedule: weekdays that only fit 2025 pick 2025 (review 2026-12-01)
 now: Tue Dec 1 2026 11:00 PM
@@ -642,10 +642,10 @@ text:
 Wed 12-Nov | No Class
 Thu 13-Nov | Discussion
 expect:
-events: 2
-past: 2
-event 1: No Class | all-day Wed Nov 12 2025 | -
-event 2: Discussion | all-day Thu Nov 13 2025 | -
+# ("No Class" is a skipped day since 2026-12-03, not a row.)
+events: 1
+past: 1
+event 1: Discussion | all-day Thu Nov 13 2025 | -
 
 === Demo scene 1: the "Exams and deadlines" table dragged over on a syllabus page (demo 2026-12-02)
 now: Tue Oct 6 2026 6:00 PM
@@ -1020,7 +1020,7 @@ text:
 Lecture: TR 2:00–3:15 PM, Royce 190
 Winter break Dec 19 - Jan 3
 expect:
-event 1: Lecture | * | Royce 190 | weekly Tue Thu until Tue Feb 9 2027 (guess) · start (guess)
+event 1: Lecture | * | Royce 190 | weekly Tue Thu until Tue Feb 9 2027 (guess) · start (guess) · skips Tue Dec 22, Thu Dec 24, Tue Dec 29, Thu Dec 31
 
 === Review: week-by-week dates don't end the class
 now: Thu Dec 3 2026 10:00 AM
@@ -1039,3 +1039,110 @@ Registration ends Jan 15
 expect:
 events: 2
 event 1: Lecture | * | * | weekly Tue Thu until Tue Feb 9 2027 (guess) · start (guess)
+
+# ── Holidays and "no class" days (owner 2026-12-03): skipped for the classes in the same capture, not rows ──
+=== Skips: "Holiday:" and "No class" lines are skipped days of every class, not rows
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] ECON 11 · Winter 2027
+Classes begin Jan 4 · Last day of instruction Mar 12
+Lecture: MWF 10:00–10:50 AM, Bunche 2209A
+Discussion 2B: W 4:00–4:50 PM, Bunche 3170
+Holiday: Jan 18
+No class Wed Feb 17
+expect:
+events: 2
+best: ECON 11 Lecture | Mon Jan 4 2027 10:00 AM–10:50 AM | Bunche 2209A | weekly Mon Wed Fri until Fri Mar 12 2027 · skips Mon Jan 18 2027, Wed Feb 17 2027
+event 2: ECON 11 Discussion 2B | Wed Jan 6 2027 4:00 PM–4:50 PM | Bunche 3170 | weekly Wed until Wed Mar 10 2027 · skips Wed Feb 17 2027
+
+=== Skips: a break written as a range skips every class day inside it
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] LING 20 · Winter 2027
+Classes begin Jan 5 · Last day of instruction Mar 12
+Lecture: TR 2:00–3:15 PM, Royce 156
+Reading week Feb 15–19: no class
+expect:
+events: 1
+best: LING 20 Lecture | Tue Jan 5 2027 2:00 PM–3:15 PM | Royce 156 | weekly Tue Thu until Thu Mar 11 2027 · skips Tue Feb 16 2027, Thu Feb 18 2027
+
+=== Skips: "No discussion" skips only the discussion; "Campus closed" every class
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] LING 20 · Winter 2027
+Classes begin Jan 4 · Last day of instruction Mar 12
+Lecture: MW 2:00–3:15 PM, Royce 156
+Discussion 1A: F 12:00–12:50 PM, Kinsey Pavilion 1220B
+No discussion Fri Jan 22
+Campus closed Mon Feb 15
+expect:
+events: 2
+best: LING 20 Lecture | Mon Jan 4 2027 2:00 PM–3:15 PM | Royce 156 | weekly Mon Wed until Wed Mar 10 2027 · skips Mon Feb 15 2027
+event 2: LING 20 Discussion 1A | Fri Jan 8 2027 12:00 PM–12:50 PM | Kinsey Pavilion 1220B | weekly Fri until Fri Mar 12 2027 · skips Fri Jan 22 2027
+
+=== Skips: a schedule table row titled "No Class" is a skip, not a row (owner's class-schedule screenshot shape)
+now: Sun Nov 1 2026 10:00 AM
+text:
+[24] EE 10 · Fall 2026
+Classes begin Nov 3 · Last day of instruction Dec 10
+Lecture: TR 2:00–3:50 PM, Boelter 3400
+Date | Topic
+Tue 10-Nov | Adders
+Thu 29-Oct | No Class
+Tue 3-Nov | Counters
+expect:
+events: 3
+best: EE 10 Lecture | Tue Nov 3 2:00 PM–3:50 PM | Boelter 3400 | weekly Tue Thu until Thu Dec 10 · skips Thu Nov 12
+
+=== Skips: "No Class" rows with no class in the capture just aren't rows
+now: Wed Dec 2 2026 2:01 AM
+text:
+Thu 29-Oct | No Class
+Fri 30-Oct | Discussion
+Tue 3-Nov | Counters
+expect:
+events: 2
+
+=== Skips trap: "Holiday party" is an event, not a skip
+now: Thu Dec 3 2026 10:00 AM
+text:
+Holiday party Fri Dec 18 at 7pm
+expect:
+events: 1
+best: Holiday party | Fri Dec 18 7:00 PM* | * | -
+
+=== Skips trap: a hotel, a trip and a flight that mention a holiday or break are events (review 2026-12-03)
+now: Thu Dec 3 2026 10:00 AM
+text:
+Meet at the Holiday Inn Fri Dec 11
+expect:
+events: 1
+
+=== Skips trap: "Spring break trip" is an event
+now: Thu Dec 3 2026 10:00 AM
+text:
+Spring break trip to Cancun Mar 20
+expect:
+events: 1
+
+=== Skips trap: "Winter break flight home" is an event
+now: Thu Dec 3 2026 10:00 AM
+text:
+Winter break flight home Dec 18
+expect:
+events: 1
+
+=== Skips trap: with no class in the capture, an office-closed email keeps its dates
+now: Thu Dec 3 2026 10:00 AM
+text:
+Subject: Office closed
+The office is closed for the holiday on Dec 24 and Dec 31.
+expect:
+events: 2
+
+=== Skips trap: "Holiday: Dec 25" on its own (no class captured) is an event
+now: Thu Dec 3 2026 10:00 AM
+text:
+Holiday: Dec 25
+expect:
+events: 1
