@@ -228,6 +228,9 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         }
         for m in dayLetters.allMatches(in: text) where free(m.range) {
             let code = text.substring(m.range(at: 1)).lowercased()
+            // "MTH 61 •": a course code made of day letters, not days.
+            let after = (text as NSString).substring(from: NSMaxRange(m.range))
+            if Self.courseNumberAfter.firstMatch(in: after) != nil { continue }
             if let days = Self.classDays(code) {
                 found.append(DayMatch(range: m.range, kind: .anyOf(days), keepInTitle: true))
             }
@@ -239,6 +242,8 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         }
         return found.sorted { $0.range.location < $1.range.location }
     }
+
+    private static let courseNumberAfter = Patterns.regex(#"^\s+[a-z]?\d{1,3}(?!\s*[ap]\.?m)[a-z]{0,2}\s*(?:[•·|,;]|$)"#)
 
     /// Class-schedule codes people write. Other words made of day letters ("mr", "ft", "tw", "mt", "wtf") aren't days
     /// (review 2026-12-03).

@@ -72,7 +72,8 @@ public enum LocationFinder {
 
     /// "at Starbucks", "at Sunset Grill": capitalized words after "at" (a guess).
     private static let capitalizedAfterAt = Patterns.regex(
-        #"\bat\s+((?:[A-Z][\w'’&.-]*)(?:\s+(?:of\s+)?[A-Z][\w'’&.-]*){0,3})"#, caseInsensitive: false
+        // A few spaces at most: a long gap is a removed date ("at 11:59 PM. Upload …"), not the place's start.
+        #"\bat\s{1,3}((?:[A-Z][\w'’&.-]*)(?:\s+(?:of\s+)?[A-Z][\w'’&.-]*){0,3})"#, caseInsensitive: false
     )
 
     private static let notBuildings: Set<String> = [

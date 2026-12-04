@@ -1388,3 +1388,101 @@ expect:
 events: 2
 best: GLS 134 Office hours | Mon Jan 4 2027 3:00 PM–3:50 PM | Paper Hall 212 | weekly Mon until Mon Mar 8 2027
 event 2: GLS 134 Office hours | Fri Jan 8 2027 2:00 PM–3:00 PM | Paper Hall 212 | weekly Fri until Fri Mar 12 2027
+
+=== Clutter: a "Day key" legend of weekday names isn't five events (syllabi 2026-12-04)
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 208 · Motion
+Lecture: TR 9:30–10:45 AM, Pine 204
+Day key: M Monday • T Tuesday • W Wednesday • R Thursday • F Friday. No scheduled exceptions.
+expect:
+events: 1
+
+=== Clutter: a site's side menu (Dashboard, Courses, Calendar, Inbox) isn't part of the page's lines
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] Dashboard | GLS 187 • Water and Policy
+Courses
+Calendar
+Inbox | Reflection 1 is due Thursday, Jan 14, 2027 at 11:59 PM. Submit the map brief by Fri Jan 22, 2027 5pm.
+expect:
+events: 2
+event 1: GLS 187 Reflection 1 | deadline Thu Jan 14 2027 ending 11:59 PM | - | -
+event 2: GLS 187 Map brief | deadline Fri Jan 22 2027 ending 5:00 PM | - | -
+
+=== Clutter: "Upload the final report no later than …" is a deadline titled "final report"
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 187 • Water and Policy
+Upload the final report no later than Monday, March 8, 2027 at noon.
+expect:
+events: 1
+best: GLS 187 Final report | deadline Mon Mar 8 2027 ending 12:00 PM | - | -
+
+=== Clutter: a finals window ("Finals: Mar 15-19", "Finals period: Mar 15–19") isn't an event
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 132 · Reactions
+Classes begin Jan 4 · Last day of instruction Mar 12
+Lecture: TR 8:30–9:45 AM, Alloy 10
+Finals period: Mar 15–19. The course final has not yet been assigned.
+expect:
+events: 1
+
+=== Clutter: "Printed December 7, 2026" in a footer isn't an event
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 144 · Stories
+Midterm: Thursday, February 11, 2027, 4:00–5:15 PM, Carriage 19.
+Page 2 of 8 • Printed December 7, 2026 • Draft 3.4
+expect:
+events: 1
+
+=== Clutter: "Available from Tuesday, December 1, 2026 at 9:00 AM" isn't an event
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 61 • Assignment details
+Problem Set 8
+Due Date: Saturday, December 5, 2026 8:00 AM
+Submit online. Available from Tuesday, December 1, 2026 at 9:00 AM.
+expect:
+events: 1
+best: GLS 61 Problem Set 8 | deadline Sat Dec 5 ending 8:00 AM | - | -
+
+=== Clutter: "Screenshot captured: Monday, January 18, 2027, 10:00 AM." isn't an event
+now: Thu Dec 3 2026 10:00 AM
+text:
+Our consult is Jan 15 2027, 3–3:30 PM in Loom 2.
+Screenshot captured: Monday, January 18, 2027, 10:00 AM.
+expect:
+events: 1
+
+=== Clutter: a term range with no class on the page ("Winter quarter 2027 • January 4-March 12") isn't two events
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 108 • Attention
+Winter quarter 2027 • January 4-March 12
+expect:
+events: 0
+
+=== Clutter: a course code made of day letters ("MTH 61") isn't Mon/Thu
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] MTH 61 • Assignment details
+MTH 61 • LEC 1 • DIS 1A
+Problem Set 8
+Due Date: Saturday, December 5, 2026 8:00 AM
+expect:
+events: 1
+best: MTH 61 Problem Set 8 | deadline Sat Dec 5 ending 8:00 AM | - | -
+
+=== Clutter: a deadline phrase wrapped over two lines ("Upload the final" / "report no later than …")
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 187 • Water and Policy
+Reflection 1 is due Thursday, Jan 14, 2027 at 11:59 PM. Upload the final
+report no later than Monday, March 8, 2027 at noon.
+expect:
+events: 2
+event 1: GLS 187 Reflection 1 | deadline Thu Jan 14 2027 ending 11:59 PM | - | -
+event 2: GLS 187 Final report | deadline Mon Mar 8 2027 ending 12:00 PM | - | -
