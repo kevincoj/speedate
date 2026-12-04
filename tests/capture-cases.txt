@@ -1618,3 +1618,33 @@ text:
 Summer research session: Jun 14 – Jul 16, 2027
 expect:
 events: 2
+
+=== Weekly table: Date | Topic | Due rows take the meeting time and room written above, and each Due cell is a deadline (syllabi 2026-12-04)
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 153 • Systems on Paper
+Winter 2027. Only the three class sessions listed below meet, each 10:00-10:50 AM in Fold 16. Homework is due at 11:59
+PM on the date shown.
+Week | Date | Topic | Due
+1 | 5-Jan | Grids | HW 1 • Jan 8
+2 | Jan 12 | Paths | HW 2 • Jan 15
+expect:
+events: 4
+event 1: GLS 153 Grids | Tue Jan 5 2027 10:00 AM–10:50 AM | Fold 16 | -
+event 2: GLS 153 HW 1 | deadline Fri Jan 8 2027 ending 11:59 PM | - | -
+event 3: GLS 153 Paths | Tue Jan 12 2027 10:00 AM–10:50 AM | Fold 16 | -
+event 4: GLS 153 HW 2 | deadline Fri Jan 15 2027 ending 11:59 PM | - | -
+
+=== Weekly table: a Due cell with only a date is "<topic> due"; past rows stay (unticked)
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 209 • Archive Workshop
+These three workshops meet 1:00-2:00 PM in Ledger 7.
+Submissions close at 11:59 PM on the due date.
+Week | Date | Topic | Due
+1 | Thu 29-Oct | Catalogues | Nov 13
+expect:
+events: 2
+past: 2
+event 1: GLS 209 Catalogues | Thu Nov 12 1:00 PM–2:00 PM | Ledger 7 | -
+event 2: GLS 209 Catalogues due | deadline Fri Nov 13 ending 11:59 PM | - | -
