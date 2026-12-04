@@ -1003,3 +1003,39 @@ Lab 6 | Enrolled | | 4pm-4:50pm | Online
 Dis 1B | Enrolled | F | 10am-10:50am | Kinsey Pavilion 1220B
 expect:
 repeating: 2
+
+# ── Review 2026-12-03 (date spans): a range or "ends …" elsewhere on the page isn't the class's first and last day ──
+=== Review: a midterm window near a class schedule stays its own event
+now: Thu Dec 3 2026 10:00 AM
+text:
+Lecture: TR 2:00–3:15 PM, Royce 190
+Midterm: Feb 2 - Feb 3
+expect:
+event 1: Lecture | * | Royce 190 | weekly Tue Thu until Tue Feb 9 2027 (guess) · start (guess)
+event 2: Midterm | * | * | -
+
+=== Review: winter break near a class schedule doesn't end the class
+now: Thu Dec 3 2026 10:00 AM
+text:
+Lecture: TR 2:00–3:15 PM, Royce 190
+Winter break Dec 19 - Jan 3
+expect:
+event 1: Lecture | * | Royce 190 | weekly Tue Thu until Tue Feb 9 2027 (guess) · start (guess)
+
+=== Review: week-by-week dates don't end the class
+now: Thu Dec 3 2026 10:00 AM
+text:
+Lecture: MW 10:00–11:15 AM, Boelter 3400
+Week 1 Jan 4 - Jan 8 Intro
+Week 2 Jan 11 - Jan 15 Arrays
+expect:
+event 1: Lecture | * | Boelter 3400 | weekly Mon Wed until Wed Feb 10 2027 (guess) · start (guess)
+
+=== Review: "Registration ends Jan 15" near a class stays its own event
+now: Thu Dec 3 2026 10:00 AM
+text:
+Lecture: TR 2:00–3:15 PM
+Registration ends Jan 15
+expect:
+events: 2
+event 1: Lecture | * | * | weekly Tue Thu until Tue Feb 9 2027 (guess) · start (guess)
