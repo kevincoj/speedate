@@ -1678,3 +1678,14 @@ expect:
 events: 2
 event 1: GLS 122 Consult | Fri Jan 15 2027 3:00 PM–3:30 PM | Loom 2 | -
 event 2: GLS 122 Worksheet | deadline Sun Jan 17 2027 ending 11:59 PM | - | -
+
+=== Rooms: a room number that wraps onto the next line ("… in Meridian Hall" / "9. These are …") stays with its building (syllabi 2026-12-04)
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] GLS 219 - Cities of Tomorrow
+Spring semester 2027: January 19 through May 7. Lectures meet Tuesdays and Thursdays from 2 to 3:15 in Meridian Hall
+9. These are afternoon meetings. No class dates are cancelled.
+expect:
+events: 1
+repeating: 1
+event 1: GLS 219 Lecture | Tue Jan 19 2027 2:00 PM–3:15 PM | Meridian Hall 9 | weekly Tue Thu until Thu May 6 2027

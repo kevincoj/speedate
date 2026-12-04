@@ -829,6 +829,13 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                 startsUnticked = !hit.hasTime  // "Lectures meet Mon/Wed/Fri": no time, so only if you tick it
             }
 
+            // A room number wrapped onto the next line ("… in Meridian Hall" / "9. These are …") belongs to the building.
+            if !draft.location.isEmpty, !draft.location.last!.isNumber {
+                let esc = NSRegularExpression.escapedPattern(for: draft.location)
+                if let m = Patterns.regex(esc + #"[ \t]*\n[ \t]*(\d{1,4}[A-Z]?)(?=[.,;](?:\s|$)|\s*$)"#, caseInsensitive: false).firstMatch(in: text) {
+                    draft.location += " " + text.substring(m.range(at: 1))
+                }
+            }
             let end = draft.end ?? draft.start ?? now
             // A repeating event is past only when its last day has gone (a finished term's schedule).
             let isPast = draft.repeats.map { r in r.until.map { $0 < calendar.startOfDay(for: now) } ?? false }
