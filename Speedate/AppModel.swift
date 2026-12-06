@@ -4,7 +4,7 @@ import SpeedateCore
 
 /// Holds the settings, Google sign-in state and the outbox, and routes each confirmed event to its calendar.
 @MainActor
-final class AppModel: ObservableObject, EventSending, CalendarEditing {
+final class AppModel: ObservableObject, EventSending, HistoryEditing {
     // Settings (remembered in UserDefaults)
     @Published var provider: Destination.Provider { didSet { defaults.set(provider.rawValue, forKey: "provider"); changed() } }
     @Published var googleCalendarID: String { didSet { defaults.set(googleCalendarID, forKey: "googleCalendarID"); changed() } }
@@ -46,6 +46,8 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
 
     /// Fingerprints of events already added, so a second capture of the same syllabus doesn't add them again.
     let history: AddedHistory
+    /// History (menu bar → History…): every batch of adds, moves and deletes for 60 days, with "Undo this batch".
+    let batchHistory: BatchHistory
     /// Events added together from the checklist: one bubble for all of them once each has had its first try.
     private struct Batch {
         var ids: [UUID]
@@ -59,6 +61,9 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
     /// Self-check only: stands in for Google/Apple so nothing real is sent or deleted.
     var testSend: ((OutboxItem) async -> SendResult)?
     var testDelete: ((OutboxItem, String) async throws -> Void)?
+    /// Self-check: History's stand-ins for looking an event up and removing an added one.
+    var testCurrent: ((CalendarEvent) async throws -> CalendarEvent?)?
+    var testDeleteAdded: ((CalendarEvent) async throws -> Void)?
 
     /// `automaticRetry: false` is for the self-check, which must never send anything.
     /// Self-check models never read your real calendar list (`testChoices` stands in, or nothing).
@@ -68,6 +73,8 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
         isCheck = !automaticRetry
         outbox = Outbox(fileURL: outboxURL)
         history = AddedHistory(fileURL: historyURL)
+        // The self-check and demo keep their History in memory: your real one is never touched.
+        batchHistory = BatchHistory(fileURL: automaticRetry ? BatchHistory.defaultFileURL : nil)
         provider = Destination.Provider(rawValue: defaults.string(forKey: "provider") ?? "") ?? .apple
         googleCalendarID = defaults.string(forKey: "googleCalendarID") ?? ""
         googleCalendarName = defaults.string(forKey: "googleCalendarName") ?? "Speedate"
@@ -217,10 +224,13 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
             if case .sent(let eventID) = result { return (item, eventID) } else { return nil }
         }
         if !added.isEmpty { onSaved?() }
+        let entry = HistoryEntry(date: Date(), kind: .added, source: Self.source(added.first?.0.sourceText ?? "", or: added.first?.0.draft.title ?? ""),
+                                 items: added.map { Self.historyItem($0.0, eventID: $0.1) })
+        batchHistory.add(entry)
 
         var actions: [BubbleController.Action] = []
         if !added.isEmpty {
-            actions.append(.init("Undo") { [weak self] in self?.undo(added) })
+            actions.append(.init("Undo") { [weak self] in self?.undo(added, historyID: entry.id) })
         }
         if done.contains(where: { if case .needsSignIn = $0.1 { return true } else { return false } }) {
             actions.append(.init("Sign in") { [weak self] in self?.signIn() })
@@ -313,6 +323,13 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
             reportBatch(batchID)
             return
         }
+        var historyID: UUID?
+        if case .sent(let eventID) = result {
+            let entry = HistoryEntry(date: Date(), kind: .added, source: Self.source(item.sourceText, or: item.draft.title),
+                                     items: [Self.historyItem(item, eventID: eventID)])
+            batchHistory.add(entry)
+            historyID = entry.id
+        }
         let userStarted = reportAll.remove(item.id) != nil
         let title = item.draft.title.isEmpty ? "event" : item.draft.title
         var when = Self.shortWhen(item.draft)
@@ -323,7 +340,7 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
             onSaved?()
             let detail = userStarted ? when : "\(when) · sent after reconnecting"
             bubble.show(.success, "Added “\(title)”", detail: detail, actions: [
-                .init("Undo") { [weak self] in self?.undo(item, eventID: eventID) },
+                .init("Undo") { [weak self] in self?.undo(item, eventID: eventID, historyID: historyID) },
             ], autoHide: 4, opens: opener(eventID: eventID, in: item.destination, title: title))
         case .offline(let message) where userStarted:
             bubble.show(.failure, "Couldn't add “\(title)” yet", detail: message, actions: failureActions(item))
@@ -386,7 +403,7 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
     }
 
     /// Undo for a checklist batch: removes only the events that were added (the waiting ones stay queued).
-    private func undo(_ added: [(OutboxItem, String)]) {
+    private func undo(_ added: [(OutboxItem, String)], historyID: UUID? = nil) {
         Task { [weak self] in
             guard let self else { return }
             var failed: [(OutboxItem, String)] = []
@@ -402,17 +419,18 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
                 }
             }
             if failed.isEmpty {
+                if let historyID { self.batchHistory.markUndone(historyID) }
                 self.bubble.show(.success, added.count == 1 ? "Removed “\(added[0].0.draft.title)”" : "Removed \(added.count) events",
                                  detail: nil, actions: [], autoHide: 2)
             } else {
                 self.bubble.show(.failure, "Couldn't undo \(failed.count) of \(added.count)", detail: lastError, actions: [
-                    .init("Try again") { [weak self] in self?.undo(failed) },
+                    .init("Try again") { [weak self] in self?.undo(failed, historyID: historyID) },
                 ])
             }
         }
     }
 
-    private func undo(_ item: OutboxItem, eventID: String) {
+    private func undo(_ item: OutboxItem, eventID: String, historyID: UUID? = nil) {
         Task { [weak self] in
             guard let self else { return }
             let bubble = self.bubble
@@ -420,10 +438,11 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
                 try await self.delete(item, eventID: eventID)
                 self.history.remove(item.draft, in: item.destination)
                 self.recent.remove(eventID: eventID, in: item.destination)
+                if let historyID { self.batchHistory.markUndone(historyID) }
                 bubble.show(.success, "Removed “\(item.draft.title)”", detail: nil, actions: [], autoHide: 2)
             } catch {
                 bubble.show(.failure, "Couldn't undo “\(item.draft.title)”", detail: error.localizedDescription, actions: [
-                    .init("Try again") { [weak self] in self?.undo(item, eventID: eventID) },
+                    .init("Try again") { [weak self] in self?.undo(item, eventID: eventID, historyID: historyID) },
                 ])
             }
         }
@@ -478,6 +497,13 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
             do {
                 let done = try await self.runner.perform(request, now: Date(), recent: self.recent)
                 self.runner.record(done, in: &self.recent)
+                let entry: HistoryEntry
+                switch done.kind {
+                case .moved(let old, let new): entry = HistoryEntry(date: Date(), kind: .moved, source: new.title, items: [.init(event: new, before: old)])
+                case .deleted(let old): entry = HistoryEntry(date: Date(), kind: .deleted, source: old.title, items: [.init(event: old)])
+                }
+                self.batchHistory.add(entry)
+                self.commandHistory[done.bubbleTitle] = entry.id
                 self.changed()
                 self.lastCommandBubble = done.bubbleTitle
                 self.bubble.show(.success, done.bubbleTitle, detail: done.bubbleDetail(), actions: [
@@ -498,6 +524,7 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
             do {
                 guard let back = try await self.runner.revert(done) else { return }  // already undone
                 self.runner.recordUndo(done, restored: back, in: &self.recent)
+                if let id = self.commandHistory[done.bubbleTitle] { self.batchHistory.markUndone(id) }
                 self.changed()
                 let title: String
                 switch done.kind {
@@ -546,12 +573,76 @@ final class AppModel: ObservableObject, EventSending, CalendarEditing {
     private(set) var lastOpened: URL?
     var openLinks = true
 
-    /// The menu's "Undo delete “…”", for 10 minutes after a delete.
-    var undoDeleteMenuTitle: String? { runner.undoDeleteItem(now: Date()) }
+    // MARK: History
 
-    func undoLastDelete() {
-        guard runner.undoDeleteItem(now: Date()) != nil, let done = runner.lastDeleteDone else { return }
-        undoCommand(done)
+    /// A command's bubble title → its History entry, so the bubble's Undo marks it undone there too.
+    private var commandHistory: [String: UUID] = [:]
+
+    /// "CS 101 · Winter 2027": the first line of what was captured or typed, else the event's title.
+    static func source(_ text: String, or title: String) -> String {
+        let line = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? title
+        return line.count > 60 ? String(line.prefix(57)) + "…" : line
+    }
+
+    static func historyItem(_ item: OutboxItem, eventID: String) -> HistoryEntry.Item {
+        let d = item.draft
+        let cal = Calendar.current
+        let start = d.start ?? Date()
+        var end = d.end ?? start
+        if d.isAllDay { end = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: max(start, end)))! }  // as calendars report it
+        let event = CalendarEvent(id: eventID, destination: item.destination, title: d.calendarTitle, location: d.location,
+                                  start: d.isAllDay ? cal.startOfDay(for: start) : start, end: end, isAllDay: d.isAllDay,
+                                  isRecurring: d.repeats != nil, handle: eventID)
+        return HistoryEntry.Item(event: event, draft: d)
+    }
+
+    enum UndoChoice { case all, skipChanged, cancel }
+    /// Self-check: the last History undo's bubble title.
+    private(set) var lastHistoryUndo: String?
+
+    /// History's "Undo this batch": events changed since are only undone if you say so (`ask`).
+    func undoBatch(_ id: UUID, ask: @escaping (BatchUndo.Check) -> UndoChoice) {
+        guard let entry = batchHistory.entry(id), entry.undoneAt == nil else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let check = try await BatchUndo.check(entry, editor: self)
+                var items = check.ready
+                if !check.changed.isEmpty {
+                    switch ask(check) {
+                    case .cancel: return
+                    case .all: items += check.changed
+                    case .skipChanged: break
+                    }
+                }
+                let result = await BatchUndo.undo(entry, items: items, editor: self)
+                for item in result.done where entry.kind == .added {
+                    if let d = item.draft { self.history.remove(d, in: item.event.destination) }
+                    self.recent.remove(eventID: item.event.id, in: item.event.destination)
+                }
+                // Skipped changed ones keep the batch's Undo (they can still be undone later).
+                if result.failed.isEmpty, items.count == check.ready.count + check.changed.count { self.batchHistory.markUndone(id) }
+                self.changed()
+                let n = result.done.count
+                let verb = entry.kind == .added ? "Removed" : entry.kind == .moved ? "Moved back" : "Put back"
+                let title = result.failed.isEmpty
+                    ? (n == 0 ? "Nothing to undo" : "\(verb) \(n == 1 ? "“\(result.done[0].event.title)”" : "\(n) events")")
+                    : "Couldn't undo \(result.failed.count) of \(items.count)"
+                var detail: [String] = []
+                if !check.gone.isEmpty { detail.append("\(check.gone.count) already \(entry.kind == .deleted ? "back" : "gone")") }
+                if items.count < check.ready.count + check.changed.count { detail.append("\(check.changed.count) changed since: left as they are") }
+                if let reason = result.failed.first?.1 { detail.append(reason) }
+                self.lastHistoryUndo = title
+                self.bubble.show(result.failed.isEmpty ? .success : .failure, title, detail: detail.isEmpty ? nil : detail.joined(separator: " · "),
+                                 actions: result.failed.isEmpty ? [] : [.init("Try again") { [weak self] in self?.undoBatch(id, ask: ask) }],
+                                 autoHide: result.failed.isEmpty ? 3 : nil)
+            } catch {
+                self.lastHistoryUndo = "Couldn't undo"
+                self.bubble.show(.failure, "Couldn't undo “\(entry.summary)”", detail: error.localizedDescription, actions: [
+                    .init("Try again") { [weak self] in self?.undoBatch(id, ask: ask) },
+                ])
+            }
+        }
     }
 
     // MARK: Automatic retry
@@ -712,6 +803,23 @@ extension AppModel {
         switch event.destination.provider {
         case .google: try await google.delete(event)
         case .apple: try await apple.delete(event)
+        }
+    }
+
+    func current(_ event: CalendarEvent) async throws -> CalendarEvent? {
+        if let testCurrent { return try await testCurrent(event) }
+        switch event.destination.provider {
+        case .google: return try await google.current(event)
+        case .apple: return try await apple.current(event)
+        }
+    }
+
+    /// An event Speedate added (a repeating one as a whole series), as the bubble's Undo removes it.
+    func deleteAdded(_ event: CalendarEvent) async throws {
+        if let testDeleteAdded { return try await testDeleteAdded(event) }
+        switch event.destination.provider {
+        case .google: try await google.delete(eventID: event.id, calendarID: event.destination.calendarID)
+        case .apple: try apple.delete(eventID: event.id)
         }
     }
 

@@ -130,6 +130,13 @@ final class AppleCalendarProvider: CalendarEditing {
         try store.commit()
     }
 
+    /// History: the event as it is now (nil when it's gone).
+    func current(_ event: CalendarEvent) async throws -> CalendarEvent? {
+        try await ensureAccess()
+        guard let e = try? lookUp(event) else { return nil }
+        return Self.describe(e, handle: event.handle)
+    }
+
     func delete(eventID: String) throws {
         guard let event = store.event(withIdentifier: eventID) else { return }
         // A repeating event Speedate added goes as a whole series (Undo).

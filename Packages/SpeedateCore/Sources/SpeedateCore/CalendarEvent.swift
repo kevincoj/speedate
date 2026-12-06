@@ -2,7 +2,7 @@ import Foundation
 
 /// An event already in your calendar, as found by "/move" and "/delete". Read when you type a command and kept in
 /// memory only while the popup is open.
-public struct CalendarEvent: Equatable, Sendable {
+public struct CalendarEvent: Equatable, Sendable, Codable {
     /// Google: the event's ID (an occurrence of a repeating event has its own). Apple: the event identifier.
     public var id: String
     public var destination: Destination

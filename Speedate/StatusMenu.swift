@@ -13,15 +13,11 @@ enum StatusMenu {
         var retry: () -> Void = {}
         var signIn: () -> Void = {}
         var settings: () -> Void = {}
+        var history: () -> Void = {}
     }
 
     static func fill(_ menu: NSMenu, model: AppModel, _ a: Actions) {
         menu.removeAllItems()
-        // For 10 minutes after a /delete: a second chance besides the bubble's 4-second Undo.
-        if let undo = model.undoDeleteMenuTitle {
-            menu.addItem(item(undo) { [weak model] in model?.undoLastDelete() })
-            menu.addItem(.separator())
-        }
         menu.addItem(item(a.quickAddKey.map { "Quick Add…    \($0)" } ?? "Quick Add…", a.quickAdd))
         menu.addItem(item(a.captureKey.map { "Capture…    \($0)" } ?? "Capture…", a.capture))
         for problem in a.problems { menu.addItem(disabled(problem)) }
@@ -36,6 +32,8 @@ enum StatusMenu {
         addRecent(to: menu, model: model)
 
         menu.addItem(.separator())
+        // Every batch of adds, moves and deletes for 60 days, each with "Undo this batch" (replaces "Undo delete").
+        menu.addItem(item("History…", a.history))
         menu.addItem(disabled("Saving to: \(model.destinationName)"))
         if model.provider == .google && !model.googleSignedIn && model.destinationOverride == nil {
             menu.addItem(item("Sign in to Google…", a.signIn))

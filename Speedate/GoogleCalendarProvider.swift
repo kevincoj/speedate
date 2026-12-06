@@ -136,6 +136,17 @@ final class GoogleCalendarClient {
         try Self.check(status, data, doing: "delete “\(event.title)”")
     }
 
+    /// History: the event as it is now (nil when it's gone or cancelled).
+    func current(_ event: CalendarEvent) async throws -> CalendarEvent? {
+        let path = "calendars/\(event.destination.calendarID.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? event.destination.calendarID)/events/\(event.id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? event.id)"
+        let (data, status) = try await request("GET", url(path))
+        if status == 404 || status == 410 { return nil }
+        try Self.check(status, data, doing: "look up “\(event.title)”")
+        guard let item = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        let wrapped = try JSONSerialization.data(withJSONObject: ["items": [item]])
+        return try GoogleEventRequests.parse(wrapped, destination: event.destination).events.first
+    }
+
     /// The same event (or occurrence) back, guests and series included.
     func restore(_ event: CalendarEvent) async throws -> CalendarEvent {
         let body = try JSONSerialization.data(withJSONObject: GoogleEventRequests.restoreBody)

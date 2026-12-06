@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let shortcuts = Shortcuts()
     private var model: AppModel!
     private var settings: SettingsWindowController!
+    private var historyWindow: HistoryWindowController!
     private var capture: CaptureController!
     private var checklist: ChecklistController!
 
@@ -61,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         model = AppModel()
         settings = SettingsWindowController(model: model, shortcuts: shortcuts)
+        historyWindow = HistoryWindowController(model: model)
 
         quickAdd = QuickAddController(parser: parser, calendarName: model.destinationName) { [weak self] draft, sourceText, calendar in
             self?.model.submit(draft, sourceText: sourceText, to: calendar)
@@ -79,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.onChange = { [weak self] in
             guard let self else { return }
             self.quickAdd.setCalendarName(self.model.destinationName)
+            self.historyWindow.reload()
         }
 
         capture = CaptureController(quickAdd: quickAdd, bubble: model.bubble)
@@ -119,6 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         actions.retry = { [weak self] in self?.retryNow() }
         actions.signIn = { [weak self] in self?.signIn() }
         actions.settings = { [weak self] in self?.openSettings() }
+        actions.history = { [weak self] in self?.historyWindow.show() }
         StatusMenu.fill(menu, model: model, actions)
     }
 

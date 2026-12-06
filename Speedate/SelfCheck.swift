@@ -670,6 +670,63 @@ enum SelfCheck {
         func restore(_ e: CalendarEvent) async throws -> CalendarEvent { log.append("restore \(e.title)"); return e }
     }
 
+    /// History (accuracy step 4): the window lists each batch; "Undo this batch" works later and asks when events were
+    /// changed since. Stand-in calendars only; this model's History is in memory.
+    private static func checkHistory(_ check: @escaping (Bool, String) -> Void, model: AppModel, standIn: StandInCalendar,
+                                     settle: (Double) -> Void, waitFor: (() -> Bool) -> Void) {
+        let window = HistoryWindowController(model: model)
+        window.show()
+        settle(0.2)
+        for r in window.shownRows { print("      History row: \(r)") }
+        check(window.shownRows.count == 2 && window.shownRows[0].hasPrefix("Deleted “Dinner with Sam” · Home")
+              && window.shownRows[0].hasSuffix("Undo this batch") && window.shownRows[1].hasPrefix("Moved “Midterm 2” · Classes")
+              && window.shownRows[1].hasSuffix("Undone"), "History: the delete and the move (already undone) are listed, newest first")
+        model.testCurrent = { _ in nil }   // the deleted dinner is gone from the stand-in calendar
+        if let deleted = model.batchHistory.entries.first?.id { window.undo(deleted) }
+        waitFor { standIn.log.last == "restore Dinner with Sam" }
+        settle(0.2)
+        window.reload()
+        check(standIn.log.last == "restore Dinner with Sam" && model.lastHistoryUndo == "Put back “Dinner with Sam”" && window.shownRows[0].hasSuffix("Undone"
+              ) == true, "History: “Undo this batch” puts the deleted event back, and the row says Undone")
+
+        // A checklist batch of 2; one was moved by hand since.
+        var removed: [String] = []
+        model.testSend = { item in .sent(eventID: "h-\(item.draft.title)") }
+        model.testDeleteAdded = { e in removed.append(e.title) }
+        let parser = QuickAddParser()
+        model.lastBatchSummaryReset()
+        model.submitBatch([parser.parse("quiz fri 10am"), parser.parse("lab sat 2pm")], sourceText: "Made-up page\nquiz fri 10am")
+        waitFor { model.lastBatchSummary != nil }
+        window.reload()
+        print("      History row: \(window.shownRows.first ?? "-")")
+        check(window.shownRows.first?.hasPrefix("Added 2 events · ") == true && window.shownRows.first?.contains("from “Made-up page”") == true,
+              "History: a checklist batch is one row, “Added 2 events … from “Made-up page””")
+        guard let batch = model.batchHistory.entries.first else { return }
+        model.testCurrent = { e in
+            if removed.contains(e.title) { return nil }  // already removed
+            var now = e
+            if e.title == "Lab" { now.start = now.start.addingTimeInterval(3600); now.end = now.end.addingTimeInterval(3600) }
+            return now
+        }
+        var asked = 0
+        window.answerChanged = { _ in asked += 1; return .skipChanged }
+        window.undo(batch.id)
+        waitFor { model.lastHistoryUndo == "Removed “Quiz”" }
+        print("      History question: \(window.lastQuestion ?? "-") · bubble: \(model.lastHistoryUndo ?? "-") · \(model.bubble.shownDetail)")
+        check(asked == 1 && window.lastQuestion == "1 event was changed since: Lab" && removed == ["Quiz"],
+              "History: an event changed since is asked about; “Skip changed” removes only the others")
+        window.reload()
+        check(window.shownRows.first?.hasSuffix("Undo this batch") == true, "History: after skipping, the batch can still be undone")
+        window.answerChanged = { _ in .all }
+        window.undo(batch.id)
+        waitFor { removed.count == 2 }
+        settle(0.2)
+        window.reload()
+        check(removed == ["Quiz", "Lab"] && window.shownRows.first?.hasSuffix("Undone") == true, "History: “Undo anyway” removes the changed one too")
+        window.close()
+        model.testCurrent = nil
+    }
+
     /// "/move" and "/delete" in the real popup with real key presses, against stand-in calendars.
     private static func checkSlashCommands(_ check: @escaping (Bool, String) -> Void) {
         let cal = Calendar.current
@@ -770,7 +827,7 @@ enum SelfCheck {
         model.bubble.clickBody()
         check(model.lastOpened == RecentlyAdded.link(eventID: "m2", destination: classes), "Bubble: clicking “Moved back” opens the event")
 
-        // Delete, then the menu's "Undo delete" for 10 minutes.
+        // Delete, then History (replaces the menu's 10-minute "Undo delete").
         quickAdd.show()
         quickAdd.typeInTopBox("/rm din")
         settle()
@@ -787,12 +844,9 @@ enum SelfCheck {
               "Bubble: clicking “Deleted” (Apple) opens Calendar (Apple has no link for a day)")
         let menu = NSMenu()
         StatusMenu.fill(menu, model: model, .init())
-        check(menu.items.first?.title == "Undo delete “Dinner with Sam”", "Menu: “Undo delete “Dinner with Sam”” is at the top after a delete")
-        menu.performActionForItem(at: 0)
-        waitFor { standIn.log.last == "restore Dinner with Sam" }
-        StatusMenu.fill(menu, model: model, .init())
-        check(standIn.log.last == "restore Dinner with Sam" && !(menu.items.first?.title.hasPrefix("Undo delete") ?? false),
-              "Menu: “Undo delete” puts it back, and then goes")
+        check(menu.items.contains { $0.title == "History…" } && !menu.items.contains { $0.title.hasPrefix("Undo delete") },
+              "Menu: “History…” is there; the old “Undo delete” item is gone")
+        checkHistory(check, model: model, standIn: standIn, settle: settle, waitFor: waitFor)
 
         // Refused: an Apple event with guests. Flagged: a time that has passed.
         model.bubble.hide()
