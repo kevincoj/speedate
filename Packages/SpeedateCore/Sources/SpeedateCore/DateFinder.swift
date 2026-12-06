@@ -633,7 +633,6 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         case .absolute(let year, let month, let day, let named):
             if let year { return .withYear(year: year, month: month) }
             return .noYear(month: month, day: day, weekdayFits: named.map { $0 == calendar.component(.weekday, from: resolved) } ?? false)
-        case .relative(let days) where days != 0 && days != -1: return .written  // "in 3 days": a count from now
         case .weekNumber(let n, let w): return .weekNumber(n, weekday: w)
         default: return .relative
         }

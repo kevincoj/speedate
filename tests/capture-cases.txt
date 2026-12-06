@@ -2112,3 +2112,40 @@ expect:
 events: 4
 questions: none
 event 1: Session 1 | Tue Jan 12 2027 4:00 PM–5:00 PM | Oak Hall 5
+
+# Owner 2026-12-06: relative dates ("in 3 days", "day after tomorrow", "next week") wait too on a 4+ list with no
+# timestamp; a timestamp makes them sure.
+=== Accuracy: relative dates on a list wait
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] Group project plan
+
+Outline due in 3 days
+
+Slides due the day after tomorrow
+
+Rehearsal next week
+
+Presentation in 2 weeks
+expect:
+events: 4
+questions: none
+unknown: 1, 2, 3, 4
+
+=== Accuracy: relative dates on a list with a timestamp are sure
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] Group project plan
+Posted Tue Dec 1 2026
+
+Outline due in 3 days
+
+Slides due the day after tomorrow
+
+Rehearsal next week
+
+Presentation in 2 weeks
+expect:
+events: 4
+questions: none
+unknown: none
