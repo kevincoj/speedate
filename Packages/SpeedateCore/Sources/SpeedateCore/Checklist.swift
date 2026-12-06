@@ -32,6 +32,8 @@ public struct Checklist: Equatable {
 
     public enum Key: Equatable, Sendable {
         case up, down, space, enter, commandEnter, tab, backTab, escape, commandE, commandA, commandK
+        /// ⌘I: show or hide every row's details.
+        case commandI
         /// A typed character (not a space).
         case character(String)
     }
@@ -81,6 +83,22 @@ public struct Checklist: Equatable {
     public private(set) var editText = ""
     /// The first Esc with changes was pressed; the next one closes. Any other key (or `disarmEscape`) resets it.
     public private(set) var escapeArmed = false
+    /// "Show details" (⌘I or the footer button): every row expanded inline with its details lines.
+    public var showDetails = false
+
+    /// What a row's one line can't fit: the full place, and which parts are guesses. (The app adds the calendar.)
+    public func details(ofRow i: Int) -> [String] {
+        guard rows.indices.contains(i) else { return [] }
+        let d = rows[i].draft
+        var out = [d.location.isEmpty ? "Where: no place found" : "Where: \(d.location)" + (d.locationConfidence == .guess ? " (guess)" : "")]
+        var guesses: [String] = []
+        if d.pending == nil, d.dateConfidence == .guess { guesses.append("date") }
+        if d.titleConfidence == .guess { guesses.append("title") }
+        if !d.location.isEmpty, d.locationConfidence == .guess { guesses.append("place") }
+        if let r = d.repeats, r.startConfidence == .guess || r.endConfidence == .guess { guesses.append("repeat dates") }
+        if !guesses.isEmpty { out.append("Guesses: " + guesses.joined(separator: ", ")) }
+        return out
+    }
     private var rowBeforeEditing: Row?
     private let originals: [EventDraft]
     private let parser: QuickAddParser
@@ -213,6 +231,9 @@ public struct Checklist: Equatable {
             case .backTab, .up:
                 if q > 0 { focusedQuestion = q - 1 }
                 return .none
+            case .commandI:
+                showDetails.toggle()
+                return .none
             case .space, .character, .commandA:
                 return .none  // typing goes to the answer box (the app's text field)
             case .commandEnter, .commandK, .escape, .commandE:
@@ -251,6 +272,8 @@ public struct Checklist: Equatable {
             case .commandK:
                 finishEditing()
                 return .pickCalendar
+            case .commandI:
+                showDetails.toggle()
             }
             return .none
         }
@@ -282,6 +305,7 @@ public struct Checklist: Equatable {
         case .backTab:
             if cursor == 0, !questions.isEmpty { focusedQuestion = questions.count - 1 } else { move(-1) }
         case .commandK: return .pickCalendar
+        case .commandI: showDetails.toggle()
         case .escape:
             if hasEdits && !escapeArmed {
                 escapeArmed = true

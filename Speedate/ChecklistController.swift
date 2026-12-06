@@ -41,6 +41,8 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
     private let calendarLabel = NSTextField(labelWithString: "")
     private let hint = NSTextField(labelWithString: "")
     private let message = NSTextField(labelWithString: "")
+    /// "Show details ⌘I" / "Hide details ⌘I", in the footer; each new list starts compact.
+    private let detailsButton = NSButton(title: "Show details ⌘I", target: nil, action: nil)
     private var rowViews: [RowView] = []
     /// The page's questions ("Week 1 starts: …", "Which year?"), above the rows.
     private let questionsStack = NSStackView()
@@ -222,6 +224,7 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         case 53: key = .escape
         case 14 where flags == .command: key = .commandE
         case 0 where flags == .command: key = .commandA
+        case 34 where flags == .command: key = .commandI
         case 40 where flags == .command:
             if pickerIsOpen { closePicker(); return true }  // ⌘K again closes it
             key = .commandK
@@ -243,6 +246,7 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
             return
         }
         newCaptureAsked = false
+        let detailsBefore = list.showDetails
         let outcome = list.handle(key)
         if wasEditing != nil && list.editing == nil { rowEditFinished() }
         message.stringValue = ""
@@ -280,7 +284,8 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         }
         let questionsBefore = questionViews.map(\.answeredShown)
         render()
-        if questionViews.map(\.answeredShown) != questionsBefore { keepingTop {} }  // a question folded or opened again
+        // A question folded or opened again, or details shown/hidden: the panel fits again (it shrinks too).
+        if questionViews.map(\.answeredShown) != questionsBefore || list.showDetails != detailsBefore { keepingTop {} }
         if list.editing != nil && wasEditing != list.editing { startEditingField() }  // a new box (typing, or Tab to the next row)
         focusQuestionField()
     }
@@ -466,15 +471,26 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
             v.widthAnchor.constraint(equalTo: rowsStack.widthAnchor).isActive = true
             return v
         }
-        scrollHeight.constant = list.rows.prefix(Self.visibleRows).reduce(CGFloat(0)) { $0 + Self.rowHeight + ($1.draft.repeats == nil ? 0 : RowView.repeatsHeight) }
+        scrollHeight.constant = listHeight
+    }
+
+    /// The rows' height: a Repeats line and (with "Show details") a details line add to a row.
+    private var listHeight: CGFloat {
+        list.rows.prefix(Self.visibleRows).reduce(CGFloat(0)) {
+            $0 + Self.rowHeight + ($1.draft.repeats == nil ? 0 : RowView.repeatsHeight) + (list.showDetails ? RowView.detailsHeight : 0)
+        }
     }
 
     private func render() {
         for (i, row) in list.rows.enumerated() where rowViews.indices.contains(i) {
             let own = list.ownCalendar(ofRow: i).map { d in CalendarChoice(destination: d, colorHex: model.color(of: d)) }
-            rowViews[i].show(row, isCursor: i == list.cursor, isEditing: i == list.editing, calendar: own)
+            // "Show details": the full place, the guesses and the calendar this row goes to.
+            let goesTo = (row.calendar ?? list.batchCalendar).map { d in CalendarChoice(destination: d, colorHex: model.color(of: d)) }
+            rowViews[i].show(row, isCursor: i == list.cursor, isEditing: i == list.editing, calendar: own,
+                             details: list.showDetails ? (list.details(ofRow: i), goesTo) : nil)
         }
         renderCalendar()
+        detailsButton.title = list.showDetails ? "Hide details ⌘I" : "Show details ⌘I"
         for (i, q) in list.questions.enumerated() where questionViews.indices.contains(i) {
             questionViews[i].show(q, waiting: waitingCount(for: q.kind), focused: list.focusedQuestion == i)
         }
@@ -482,8 +498,7 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
             rowViews[r].editBox.stringValue = list.editText  // keys that came through the list (not the box itself)
         }
         // The row being edited is taller (its box sits under it); the list grows downwards, its top stays put.
-        let height = list.rows.prefix(Self.visibleRows).reduce(CGFloat(0)) { $0 + Self.rowHeight + ($1.draft.repeats == nil ? 0 : RowView.repeatsHeight) }
-            + (list.editing != nil ? RowView.boxHeight : 0)
+        let height = listHeight + (list.editing != nil ? RowView.boxHeight : 0)
         if scrollHeight.constant != height {
             let top = panel.frame.maxY
             scrollHeight.constant = height
@@ -530,7 +545,13 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         calendarLabel.attributedStringValue = line
     }
 
+    @objc private func toggleDetails() { press(.commandI) }
+
     // MARK: Self-check
+
+    var showsDetails: Bool { list.showDetails }
+    var detailsButtonTitle: String { detailsButton.title }
+    func rowDetailsText(_ i: Int) -> String? { rowViews.indices.contains(i) && !rowViews[i].detailsLabel.isHidden ? rowViews[i].detailsLabel.stringValue : nil }
 
     var calendarText: String { calendarLabel.stringValue }
     var batchCalendar: Destination? { list.batchCalendar }
@@ -681,7 +702,15 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         message.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         hint.textColor = .tertiaryLabelColor
         hint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        let status = NSStackView(views: [calendarLabel, message])
+        detailsButton.bezelStyle = .inline
+        detailsButton.controlSize = .small
+        detailsButton.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        detailsButton.refusesFirstResponder = true
+        detailsButton.target = self
+        detailsButton.action = #selector(toggleDetails)
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+        let status = NSStackView(views: [calendarLabel, message, spacer, detailsButton])
         status.orientation = .horizontal
         hint.lineBreakMode = .byTruncatingTail
         let footer = NSStackView(views: [status, hint])
@@ -812,6 +841,9 @@ final class RowView: NSView, NSGestureRecognizerDelegate {
     let tagLabel = NSTextField(labelWithString: "")
     /// "Repeats: Tue, Thu · from Thu Dec 3 (guess) · until Tue Feb 9 (guess)", under a repeating row.
     let repeatsLabel = NSTextField(labelWithString: "")
+    /// "Show details": "Where: Pine Hall 120 · Guesses: date · Calendar: ● Classes", under the row (and its Repeats line).
+    let detailsLabel = NSTextField(labelWithString: "")
+    private var detailsTop: NSLayoutConstraint!
     let editBox = NSTextField(string: "")
     var onToggle: (() -> Void)?
     /// A click on the row; true when it landed on the title.
@@ -820,6 +852,7 @@ final class RowView: NSView, NSGestureRecognizerDelegate {
     private var height: NSLayoutConstraint!
     static let boxHeight: CGFloat = 30
     static let repeatsHeight: CGFloat = 20
+    static let detailsHeight: CGFloat = 20
     private var editTop: NSLayoutConstraint!
 
     init() {
@@ -854,7 +887,14 @@ final class RowView: NSView, NSGestureRecognizerDelegate {
         repeatsLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
         addSubview(repeatsLabel)
+        addSubview(detailsLabel)
         addSubview(editBox)
+        detailsLabel.isHidden = true
+        detailsLabel.lineBreakMode = .byTruncatingTail
+        detailsLabel.translatesAutoresizingMaskIntoConstraints = false
+        detailsLabel.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+        detailsLabel.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+        detailsTop = detailsLabel.topAnchor.constraint(equalTo: row.bottomAnchor, constant: -6)
         editTop = editBox.topAnchor.constraint(equalTo: row.bottomAnchor)
         height = heightAnchor.constraint(equalToConstant: ChecklistController.rowHeight)
         NSLayoutConstraint.activate([
@@ -871,6 +911,9 @@ final class RowView: NSView, NSGestureRecognizerDelegate {
             repeatsLabel.leadingAnchor.constraint(equalTo: when.leadingAnchor),
             repeatsLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             repeatsLabel.topAnchor.constraint(equalTo: row.bottomAnchor, constant: -6),
+            detailsTop,
+            detailsLabel.leadingAnchor.constraint(equalTo: when.leadingAnchor),
+            detailsLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
         ])
         // The title takes the spare width, so the date column sits right after the tick box on every row.
         row.distribution = .fill
@@ -913,7 +956,8 @@ final class RowView: NSView, NSGestureRecognizerDelegate {
 
     private(set) var summary = ""
 
-    func show(_ row: Checklist.Row, isCursor: Bool, isEditing: Bool, calendar: CalendarChoice? = nil) {
+    func show(_ row: Checklist.Row, isCursor: Bool, isEditing: Bool, calendar: CalendarChoice? = nil,
+              details: (lines: [String], calendar: CalendarChoice?)? = nil) {
         let d = row.draft
         let size = NSFont.systemFontSize + 1
         let italic = NSFontManager.shared.convert(.systemFont(ofSize: size), toHaveTrait: .italicFontMask)
@@ -942,7 +986,18 @@ final class RowView: NSView, NSGestureRecognizerDelegate {
             repeatsLabel.attributedStringValue = line
         }
         repeatsLabel.isHidden = d.repeats == nil
-        let extra = d.repeats == nil ? 0 : Self.repeatsHeight
+        if let details {
+            let line = NSMutableAttributedString(string: details.lines.joined(separator: " · "),
+                                                 attributes: [.font: NSFont.systemFont(ofSize: small), .foregroundColor: NSColor.labelColor])
+            if let c = details.calendar {
+                line.append(NSAttributedString(string: " · Calendar: ", attributes: [.font: NSFont.systemFont(ofSize: small), .foregroundColor: NSColor.labelColor]))
+                line.append(CalendarPickerView.line(c, size: small))
+            }
+            detailsLabel.attributedStringValue = line
+        }
+        detailsLabel.isHidden = details == nil
+        detailsTop.constant = (d.repeats == nil ? 0 : Self.repeatsHeight) - 6
+        let extra = (d.repeats == nil ? 0 : Self.repeatsHeight) + (details == nil ? 0 : Self.detailsHeight)
         editTop.constant = extra
         height.constant = ChecklistController.rowHeight + extra + (isEditing ? Self.boxHeight : 0)
 
@@ -974,5 +1029,6 @@ final class RowView: NSView, NSGestureRecognizerDelegate {
         layer?.backgroundColor = isCursor ? NSColor.selectedContentBackgroundColor.withAlphaComponent(0.22).cgColor : nil
         summary = "\(row.ticked ? "☑" : "☐") \(when.stringValue) · \(title.stringValue)\(tagLabel.stringValue.isEmpty ? "" : " · " + tagLabel.stringValue)"
             + (repeatsLabel.isHidden ? "" : " · " + repeatsLabel.stringValue)
+            + (detailsLabel.isHidden ? "" : " · " + detailsLabel.stringValue)
     }
 }

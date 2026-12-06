@@ -537,6 +537,23 @@ enum SelfCheck {
             settle()
         }
         check(checklist.panelSize.height < before - 10, "Questions: the list shrinks when the box folds (\(Int(before)) → \(Int(checklist.panelSize.height)) pt)")
+        // "Show details" (owner 2026-12-06): ⌘I expands every row inline; again hides them.
+        let compact = checklist.panelSize.height
+        check(!checklist.showsDetails && checklist.rowDetailsText(2) == nil && checklist.detailsButtonTitle == "Show details ⌘I",
+              "Details: a new list starts compact")
+        checklist.pressKey(34, "i", command: true)
+        settle(0.3)
+        print("      Details row 2: \(checklist.rowDetailsText(2) ?? "-")")
+        print("      Details row 1: \(checklist.rowDetailsText(1) ?? "-")")
+        check(checklist.showsDetails && checklist.detailsButtonTitle == "Hide details ⌘I", "Details: ⌘I shows details (the button says Hide)")
+        check(checklist.rowDetailsText(2)?.hasPrefix("Where: Pine Hall 120") == true && checklist.rowDetailsText(2)?.contains("Calendar: ") == true,
+              "Details: a row shows its place and calendar")
+        check(checklist.rowDetailsText(1)?.contains("Where: no place found") == true, "Details: a row with no place says so")
+        check(checklist.panelSize.height > compact + 40, "Details: the list grows to fit (\(Int(compact)) → \(Int(checklist.panelSize.height)) pt)")
+        checklist.pressKey(34, "i", command: true)
+        settle(0.3)
+        check(!checklist.showsDetails && checklist.rowDetailsText(2) == nil && abs(checklist.panelSize.height - compact) < 1,
+              "Details: ⌘I again hides them (\(checklist.showsDetails) · \(checklist.rowDetailsText(2) ?? "-") · \(Int(checklist.panelSize.height)) pt)")
         checklist.close()
         settle()
     }
