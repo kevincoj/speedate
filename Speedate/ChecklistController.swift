@@ -105,12 +105,18 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         render()
     }
 
-    /// The list grows or shrinks downwards: its top stays where it is.
+    /// The list grows or shrinks downwards: its top stays where it is, unless that would push it off the bottom of the
+    /// screen (then it moves up just enough).
     private func keepingTop(_ change: () -> Void) {
         let top = panel.frame.maxY
         change()
         panel.layoutIfNeeded()
-        if panel.isVisible { panel.setFrameOrigin(NSPoint(x: panel.frame.minX, y: top - panel.frame.height)) }
+        if let content = panel.contentView { panel.setContentSize(content.fittingSize) }  // shrinks back when the picker closes
+        guard panel.isVisible else { return }
+        var y = top - panel.frame.height
+        let screen = NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) } ?? NSScreen.main
+        if let visible = placementBounds ?? screen?.visibleFrame { y = max(y, visible.minY + 8) }
+        panel.setFrameOrigin(NSPoint(x: panel.frame.minX, y: y))
     }
 
     var pickerIsOpen: Bool { !pickerView.isHidden }

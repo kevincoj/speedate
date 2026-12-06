@@ -184,6 +184,17 @@ final class DemoChrome {
         return n?.intValue ?? 0
     }
 
+    /// What's on screen besides the calendar: open dialogs' text, and whether the page is hidden or blank (for the report).
+    func coverReport() async -> String {
+        (try? await string("""
+        (() => {
+          const d = [...document.querySelectorAll('[role=dialog],[role=alertdialog]')].filter(e => e.offsetParent !== null)
+            .map(e => (e.innerText || '').replace(/\\s+/g, ' ').slice(0, 80));
+          return `dialogs ${d.length}${d.length ? ': ' + d.join(' | ') : ''} · hidden ${document.hidden} · text ${document.body.innerText.length}`;
+        })()
+        """)) ?? "unreadable"
+    }
+
     func pageZoom() async -> Double { (try? await number("Math.round(window.outerWidth / window.innerWidth * 100)")) ?? 0 }
 
     /// Fills in Google Calendar's "Create new calendar" form (settings/createcalendar) and presses its button.
@@ -211,6 +222,23 @@ final class DemoChrome {
     func text() async throws -> String { try await string("document.body ? document.body.innerText : ''") }
 
     /// Waits until every string shows on the page; false if they don't within `timeout` seconds.
+    /// Day and week views open scrolled to the current hour: scrolls the first element showing `text` into the middle,
+    /// so a recording made in the morning still shows a 7 PM event. True when found.
+    func scrollIntoView(_ text: String) async -> Bool {
+        let quoted = String(data: try! JSONSerialization.data(withJSONObject: [text]), encoding: .utf8)!.dropFirst().dropLast()
+        let result = try? await string("""
+        (() => {
+          const wanted = \(quoted);
+          const all = [...document.querySelectorAll('[role=button], [data-eventid], div, span')]
+            .filter(e => e.offsetParent !== null && e.children.length === 0 && (e.textContent || '').includes(wanted));
+          if (!all.length) return 'no';
+          all[0].scrollIntoView({block: 'center'});
+          return 'yes';
+        })()
+        """)
+        return result == "yes"
+    }
+
     func waitForText(_ wanted: [String], timeout: Double) async -> Bool {
         let end = Date().addingTimeInterval(timeout)
         while Date() < end {

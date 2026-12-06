@@ -40,6 +40,10 @@ final class Demo {
     private let demoAuth = GoogleAuth(keychainService: GoogleAuth.demoKeychainService)
     private lazy var demoGoogle = GoogleCalendarClient(auth: demoAuth)
     private var demoCalendar: CalendarInfo?
+    /// Scene 3's “Classes” calendar in the demo account (made once, like “Speedate”).
+    private var classesCalendar: CalendarInfo?
+    /// The demo account's calendars that saves may go to.
+    private var demoCalendarIDs: [String] { [demoCalendar?.id, classesCalendar?.id].compactMap { $0 } }
     private var chrome: DemoChrome!
     /// The demo's own outbox lives here and is deleted at the end.
     private let tempFolder = FileManager.default.temporaryDirectory.appendingPathComponent("speedate-demo-\(UUID().uuidString)")
@@ -117,6 +121,7 @@ final class Demo {
         do {
             let scene1 = out.appendingPathComponent("speedate-scene1-syllabus.mp4")
             let scene2 = out.appendingPathComponent("speedate-scene2-quickadd.mp4")
+            let scene3 = out.appendingPathComponent("speedate-scene3-calendar.mp4")
             // Each scene's title card is up before its first frame (nothing from another scene flashes first).
             stageView.scene = .syllabus
             stageView.showTitle(Self.title1)
@@ -127,18 +132,24 @@ final class Demo {
             backToStage()
             await wait(0.4)
             try await recordScene(to: scene2, name: "scene2") { await self.sceneQuickAdd() }
+            stageView.scene = .week
+            stageView.showTitle(Self.title3)
+            backToStage()
+            await wait(0.4)
+            try await recordScene(to: scene3, name: "scene3") { await self.sceneCalendar() }
             stage.orderOut(nil)
             overlay?.orderOut(nil)
             calendarLabel?.orderOut(nil)
 
             let both = out.appendingPathComponent("speedate-demo.mp4")
-            try await Self.join([scene1, scene2], into: both)
+            try await Self.join([scene1, scene2, scene3], into: both)
             let gif = out.appendingPathComponent("speedate-demo.gif")
             try await Self.makeGIF(from: both, to: gif)
             try await saveStills(scene1, name: "scene1")
             try await saveStills(scene2, name: "scene2")
+            try await saveStills(scene3, name: "scene3")
             // The demo account's address must not be readable anywhere in the videos (the GIF is made from them).
-            for (video, title) in [(scene1, Self.title1), (scene2, Self.title2)] {
+            for (video, title) in [(scene1, Self.title1), (scene2, Self.title2), (scene3, Self.title3)] {
                 let frames = await frameTexts(in: video)
                 let hits = addressSightings(frames)
                 expect(hits.isEmpty, "Recording, \(video.lastPathComponent): the demo account's address never readable (checked every 0.2 s\(hits.isEmpty ? "" : "; seen at " + hits.joined(separator: ", ")))")
@@ -152,13 +163,22 @@ final class Demo {
                 expect(early.isEmpty && shownOnCalendar, "Recording, \(video.lastPathComponent): “\(Self.calendarCaption)” shows only over Google Calendar\(early.isEmpty ? "" : " (also at " + early.joined(separator: ", ") + ")")")
             }
             // What a viewer can actually read in the recording (the page can hold names it doesn't show).
-            for (still, wanted) in [("scene1 Schedule", ["Midterm 1", "Midterm 2", "Project", "Final exam"]), ("scene2 Oct 7", ["Dinner with sam"])] {
+            for (still, wanted) in [("scene1 Schedule", ["Midterm 1", "Midterm 2", "Project", "Final exam"]), ("scene2 Oct 7", ["Dinner with sam"]),
+                                    ("scene3 Week", Self.scene3Saved)] {
                 let lines = stills[still].flatMap { try? TextReader.read($0) }?.map(\.text) ?? []
                 let all = lines.joined(separator: " ").lowercased()
                 expect(wanted.allSatisfy { all.contains($0.lowercased()) },
                        "Recording, \(still): “\(wanted.joined(separator: "”, “"))” readable on screen (text reader saw: \(lines.filter { $0.count > 2 }.prefix(40).joined(separator: " · ")))")
             }
-            for file in [both, scene1, scene2, gif] {
+            // Scene 3's ending shows the events in Classes' colour (the colour Google gave that calendar).
+            if let still = stills["scene3 Week"], let classes = classesCalendar,
+               let hex = ((try? await demoGoogle.ownedChoices()) ?? []).first(where: { $0.destination.calendarID == classes.id })?.colorHex {
+                let share = colorShare(still, hex: hex)
+                expect(share > 0.01, String(format: "Recording, scene3 Week: the events show in Classes' colour %@ (%.1f%% of the picture)", hex, share * 100))
+            } else {
+                expect(false, "Recording, scene3 Week: couldn't read Classes' colour or the still")
+            }
+            for file in [both, scene1, scene2, scene3, gif] {
                 let bytes = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0
                 let seconds = file.pathExtension == "mp4" ? (try? await AVURLAsset(url: file).load(.duration).seconds) ?? 0 : 0
                 note(String(format: "FILE %@ · %.1f MB%@", file.lastPathComponent, Double(bytes) / 1_000_000,
@@ -182,6 +202,7 @@ final class Demo {
     /// The demo's events, by ID, written as soon as each is saved, so an interrupted run's events are deleted next time.
     private var eventsFile: URL { out.appendingPathComponent(".demo-google-events") }
     private var savedIDs: [String] = []
+    private var savedCalendar: [String: String] = [:]
     private var demoEmail = ""
     private var stills: [String: CGImage] = [:]
     /// What the demo looks at in the account: Oct 1 2026 to Jan 1 2027.
@@ -212,18 +233,25 @@ final class Demo {
         // “Create new calendar” form in the demo Chrome window, as you would by hand.
         var speedate = calendars.first { !$0.isPrimary && $0.name == Self.calendarName }
         if speedate == nil {
-            speedate = try await createCalendarInDemoChrome()
+            speedate = try await createCalendarInDemoChrome(named: Self.calendarName)
             note("Created the calendar “\(Self.calendarName)” in the demo account (Google Calendar's own form, in the demo Chrome window)")
         }
         guard let speedate else { throw Stop("No “\(Self.calendarName)” calendar in the demo account.") }
         demoCalendar = speedate
+        // Scene 3 picks “Classes” with ⌘K; made once in the demo account the same way (owner's OK, 2026-12-04).
+        var classes = calendars.first { !$0.isPrimary && $0.name == Self.classesName }
+        if classes == nil {
+            classes = try await createCalendarInDemoChrome(named: Self.classesName)
+            note("Created the calendar “\(Self.classesName)” in the demo account (Google Calendar's own form, in the demo Chrome window)")
+        }
+        guard let classes else { throw Stop("No “\(Self.classesName)” calendar in the demo account.") }
+        classesCalendar = classes
         note("Google demo account: \(email) · saving to “\(speedate.name)” (normal sign-in not used)")
 
         if let old = try? String(contentsOf: eventsFile, encoding: .utf8) {
             let ids = old.split(separator: "\n").map(String.init)
             for id in ids {  // runs before 2026-12-02 (evening) saved to the main calendar
-                try await demoGoogle.delete(eventID: id, calendarID: speedate.id)
-                try await demoGoogle.delete(eventID: id, calendarID: primary.id)
+                for calendarID in [speedate.id, classes.id, primary.id] { try await demoGoogle.delete(eventID: id, calendarID: calendarID) }
             }
             try? FileManager.default.removeItem(at: eventsFile)
             note("Deleted \(ids.count) event(s) left in the demo account by an interrupted run")
@@ -238,6 +266,10 @@ final class Demo {
     static let calendarName = "Speedate"
     static let title1 = "Syllabus → calendar in 3 seconds"
     static let title2 = "Quick-add from anywhere"
+    static let title3 = "One calendar for the whole batch"
+    static let classesName = "Classes"
+    /// What scene 3 saves (the office hours are unticked, the review session gets “fri 3pm”).
+    static let scene3Saved = ["CS 101 Lab 1", "ART 12 Lecture", "ART 12 Critique", "CS 101 Review"]
     static let calendarCaption = "In Google Calendar"
 
     /// The window must show the demo account, never your normal one (its page names the signed-in account).
@@ -249,7 +281,7 @@ final class Demo {
         }
     }
 
-    private func createCalendarInDemoChrome() async throws -> CalendarInfo {
+    private func createCalendarInDemoChrome(named name: String) async throws -> CalendarInfo {
         let window = DemoChrome(dataFolder: DemoSignIn.chromeFolder(out))
         let result: String
         do {
@@ -259,24 +291,25 @@ final class Demo {
             }
             _ = await window.dismissPrompts()
             try await requireDemoAccountOnly(window)  // before anything is created
-            result = try await window.createCalendar(named: Self.calendarName)
+            result = try await window.createCalendar(named: name)
         } catch {
             await window.quit()
             throw error
         }
         for _ in 0..<40 {
-            if let c = try await demoGoogle.listCalendars().calendars.first(where: { !$0.isPrimary && $0.name == Self.calendarName }) {
+            if let c = try await demoGoogle.listCalendars().calendars.first(where: { !$0.isPrimary && $0.name == name }) {
                 await window.quit()
                 return c
             }
             try await Task.sleep(nanoseconds: 500_000_000)
         }
         await window.quit()
-        throw Stop("Couldn't create the “\(Self.calendarName)” calendar in the demo account (\(result)). Create it by hand in the demo Chrome window (scripts/demo-sign-in.sh opens it), then record again.")
+        throw Stop("Couldn't create the “\(name)” calendar in the demo account (\(result)). Create it by hand in the demo Chrome window (scripts/demo-sign-in.sh opens it), then record again.")
     }
 
-    private func recordSaved(_ id: String) {
+    private func recordSaved(_ id: String, in calendarID: String) {
         savedIDs.append(id)
+        savedCalendar[id] = calendarID
         try? savedIDs.joined(separator: "\n").write(to: eventsFile, atomically: true, encoding: .utf8)
     }
 
@@ -285,7 +318,7 @@ final class Demo {
         guard let calendar = demoCalendar, !savedIDs.isEmpty else { return }
         var problems: [String] = []
         for id in savedIDs {
-            do { try await demoGoogle.delete(eventID: id, calendarID: calendar.id) } catch { problems.append(error.localizedDescription) }
+            do { try await demoGoogle.delete(eventID: id, calendarID: savedCalendar[id] ?? calendar.id) } catch { problems.append(error.localizedDescription) }
         }
         let left = ((try? await demoGoogle.upcoming(Self.window)) ?? []).filter { savedIDs.contains($0.id) }
         if problems.isEmpty && left.isEmpty {
@@ -352,10 +385,14 @@ final class Demo {
     }
 
     /// Loads a Google Calendar view in the demo window, still hidden behind the stage; true once `wanted` shows.
-    private func loadCalendar(_ view: String, waitingFor wanted: [String]) async -> Bool {
+    private func loadCalendar(_ view: String, waitingFor wanted: [String], scrollTo: String? = nil) async -> Bool {
         do { try await chrome.navigate(Self.calendarURL(view)) } catch { return false }
         let shown = await chrome.waitForText(wanted, timeout: 15)
         _ = await chrome.dismissPrompts()
+        if let scrollTo {
+            let found = await chrome.scrollIntoView(scrollTo)
+            note("Calendar window: scrolled to “\(scrollTo)”: \(found ? "yes" : "not found")")
+        }
         return shown
     }
 
@@ -417,10 +454,10 @@ final class Demo {
         calendarLabel = window
     }
 
-    private func readBack() async -> [CalendarEvent] {
-        guard let calendar = demoCalendar else { return [] }
+    private func readBack(in calendarID: String? = nil) async -> [CalendarEvent] {
+        guard let id = calendarID ?? demoCalendar?.id else { return [] }
         let events = (try? await demoGoogle.upcoming(Self.window)) ?? []  // a fresh look at what's really in the account
-        return events.filter { $0.destination.calendarID == calendar.id }.sorted { $0.start < $1.start }
+        return events.filter { $0.destination.calendarID == id }.sorted { $0.start < $1.start }
     }
 
     // MARK: Stage and the real app parts
@@ -468,16 +505,18 @@ final class Demo {
         model.destinationOverride = Destination(provider: .google, calendarID: calendar.id, calendarName: calendar.name)
         // Real saves, through the demo account's own sign-in (never the normal one), each remembered for clean-up.
         model.testSend = { [weak self] item in
-            guard let self, item.destination.calendarID == calendar.id else { return .failed("Not the demo account's calendar") }
+            guard let self, self.demoCalendarIDs.contains(item.destination.calendarID) else { return .failed("Not the demo account's calendar") }
             let result = await self.demoGoogle.send(item)
-            if case .sent(let id) = result { self.recordSaved(id) }
+            if case .sent(let id) = result { self.recordSaved(id, in: item.destination.calendarID) }
             return result
         }
         // Undo (never clicked in the recording) would also go through the demo account, never the normal sign-in.
         model.testDelete = { [weak self] item, eventID in
-            guard let self, item.destination.calendarID == calendar.id else { return }
-            try await self.demoGoogle.delete(eventID: eventID, calendarID: calendar.id)
+            guard let self, self.demoCalendarIDs.contains(item.destination.calendarID) else { return }
+            try await self.demoGoogle.delete(eventID: eventID, calendarID: item.destination.calendarID)
         }
+        // The calendar picker (⌘K) lists the demo account's own calendars (owned ones, as always).
+        model.testChoices = { [weak self] in (try? await self?.demoGoogle.ownedChoices()) ?? [] }
         }
         let parser = QuickAddParser()
         quickAdd = QuickAddController(parser: parser, calendarName: model.destinationName) { [weak self] draft, text, calendar in
@@ -622,7 +661,7 @@ final class Demo {
         await wait(0.15)
         mark("scene2", "bubble")
         expect(added && model.bubble.shownTitle == "Added “Dinner with sam”", "Scene 2: bubble “Added “Dinner with sam”” (got “\(model.bubble.shownTitle)”)")
-        let oct7 = Task { await self.loadCalendar("day/2026/10/7", waitingFor: ["October 7", "Dinner with sam"]) }
+        let oct7 = Task { await self.loadCalendar("day/2026/10/7", waitingFor: ["October 7", "Dinner with sam"], scrollTo: "Dinner with sam") }
         await wait(0.6)
         stageView.caption(nil)
         await wait(0.4)
@@ -637,6 +676,143 @@ final class Demo {
         await crossFadeToCalendar(scene: "scene2", what: "Oct 7")
         expect(day, "Scene 2: Google Calendar's Wed Oct 7 shows “Dinner with sam”")
         await wait(2.2)
+    }
+
+    // MARK: Scene 3: one calendar for the whole batch
+
+    private func sceneCalendar() async {
+        await stageView.fadeTitle(after: 1.3)
+        await wait(0.3)
+        stageView.caption("⇧⌘E")
+        mark("scene3", "⇧⌘E")
+        let box = StageView.weekDragArea
+        await animateDrag(box)
+        overlayView.box = .zero
+        capture.captureRegion(captureRect(box), dragEnd: screenPoint(NSPoint(x: box.maxX, y: box.maxY)))
+        let shown = await waitUntil(4) { self.checklist.isShown }
+        stageView.caption(nil)
+        await wait(0.3)
+        mark("scene3", "checklist")
+        expect(shown, "Scene 3: the checklist appears after the drag")
+        let rows = checklist.rows
+        note("Scene 3 rows: " + rows.map { "\($0.ticked ? "☑" : "☐") \($0.draft.title) · \($0.draft.isAllDay ? "all day" : Self.when($0.draft)) · \($0.draft.location)" }.joined(separator: " | "))
+        let titles = ["CS 101 Lab 1", "ART 12 Lecture", "CS 101 Office hours", "ART 12 Critique", "CS 101 Review"]
+        expect(rows.map(\.draft.title) == titles && rows.allSatisfy(\.ticked), "Scene 3: 5 ticked rows, one per session")
+        expect(stage.frame.contains(checklist.panelFrame), "Scene 3: the checklist is fully inside the recording")
+        expect(checklist.calendarText.hasPrefix("Calendar: ● \(Self.calendarName)"), "Scene 3: the footer starts on the last calendar used (“\(Self.calendarName)”)")
+        guard rows.count == 5 else { return }
+        await wait(1.2)
+
+        // Untick the office hours.
+        stageView.caption("Space")
+        while checklist.cursor > 2 { checklist.press(.up); await wait(0.18) }
+        while checklist.cursor < 2 { checklist.press(.down); await wait(0.18) }
+        await wait(0.3)
+        checklist.pressSpaceKey()
+        mark("scene3", "untick")
+        expect(!checklist.rows[2].ticked, "Scene 3: Space unticks “CS 101 Office hours”")
+        await wait(1.0)
+
+        // Fix the review session's time.
+        stageView.caption("fri 3pm")
+        checklist.press(.down); await wait(0.18)
+        checklist.press(.down); await wait(0.3)
+        for (i, ch) in "fri 3pm".enumerated() {
+            if i == 0 { checklist.press(.character(String(ch))) } else { checklist.typeInBox(String(ch)) }
+            await wait(ch == " " ? 0.12 : 0.085)
+        }
+        await wait(0.6)
+        checklist.press(.enter)
+        mark("scene3", "time")
+        expect(Self.when(checklist.rows[4].draft) == "Fri Oct 16, 3:00–4:00 PM" && checklist.rows[4].draft.title == "CS 101 Review",
+               "Scene 3: “fri 3pm” sets the review session to Fri Oct 16, 3:00–4:00 PM (got \(Self.when(checklist.rows[4].draft)))")
+        await wait(1.0)
+
+        // ⌘K: Classes.
+        stageView.caption("⌘K")
+        checklist.pressKey(40, "k", command: true)
+        let listed = await waitUntil(5) { self.checklist.picker.shownLines.contains { $0.contains(Self.classesName) } }
+        mark("scene3", "picker")
+        let captionRight = stage.frame.minX + 18 + 120  // the widest short caption ("fri 3pm") ends about here
+        expect(checklist.panelFrame.minX > captionRight, "Scene 3: the key captions sit clear of the checklist")
+        note("Scene 3 picker: \(checklist.picker.shownLines)")
+        expect(checklist.pickerIsOpen && listed, "Scene 3: ⌘K opens the picker listing the demo account's calendars")
+        await wait(0.9)
+        for (i, _) in "cla".enumerated() {
+            checklist.picker.type(String("cla".prefix(i + 1)))
+            await wait(0.14)
+        }
+        await wait(0.7)
+        mark("scene3", "search")
+        expect(checklist.picker.shownLines == ["▸ ● \(Self.classesName)"], "Scene 3: typing “cla” leaves only Classes (got \(checklist.picker.shownLines))")
+        stageView.caption("Enter")
+        checklist.picker.press(.enter)
+        await wait(0.25)
+        expect(checklist.batchCalendar == classesCalendar.map { Destination(provider: .google, calendarID: $0.id, calendarName: $0.name) }
+               && checklist.calendarText.hasPrefix("Calendar: ● \(Self.classesName)"), "Scene 3: Enter picks Classes for the whole list")
+        mark("scene3", "classes")
+        await wait(1.1)
+
+        stageView.caption("Enter")
+        model.lastBatchSummaryReset()
+        checklist.pressKey(36, "\r")
+        let added = await waitUntil(6) { self.model.lastBatchSummary != nil }
+        await wait(0.15)
+        mark("scene3", "bubble")
+        expect(added && model.lastBatchSummary == "Added 4 events", "Scene 3: bubble “Added 4 events” (got “\(model.lastBatchSummary ?? "none")”)")
+        await wait(0.6)
+        stageView.caption(nil)
+
+        // Ending: that week in the demo account's Google Calendar, every event in Classes' colour.
+        // Google's own prompts show a few seconds after a page loads: wait them out (and close them) before it's shown.
+        let week = Task { () -> Bool in
+            let shown = await self.loadCalendar("week/2026/10/12", waitingFor: ["Lab 1", "CS 101 Review"], scrollTo: "ART 12 Critique")
+            await self.wait(3)
+            let closed = await self.chrome.dismissPrompts()
+            if closed > 0 { self.note("Calendar window: dismissed \(closed) Google prompt(s)") }
+            return shown
+        }
+        let saved = await readBack(in: classesCalendar?.id)
+        note("Scene 3 read back from “\(Self.classesName)”: " + saved.map { "\($0.title) · \(Self.when($0))" }.joined(separator: " | "))
+        expect(saved.map(\.title) == Self.scene3Saved && saved.last.map(Self.when) == "Fri Oct 16, 3:00–4:00 PM",
+               "Scene 3: the 4 ticked events are really in the demo account's “Classes” calendar (office hours not added; review session Fri 3 PM)")
+        let inSpeedate = await readBack().filter { e in ["CS 101", "ART 12"].contains { e.title.hasPrefix($0) } }
+        expect(inSpeedate.isEmpty, "Scene 3: nothing from this list went to “\(Self.calendarName)”")
+        let shownWeek = await week.value
+        model.bubble.hide()
+        await wait(0.2)
+        await crossFadeToCalendar(scene: "scene3", what: "Week")
+        expect(shownWeek, "Scene 3: Google Calendar's week of Oct 12 shows the events")
+        for _ in 0..<5 {  // what covers the page, if anything, while it's recorded (into the report)
+            await wait(0.55)
+            note("Calendar window, scene 3 ending: " + (await chrome.coverReport()))
+        }
+    }
+
+    /// How much of a still is in a calendar's colour: the same hue and clearly coloured (Google fills each timed event
+    /// with a lighter shade of the calendar's colour in the week view, so the exact value isn't on screen).
+    private func colorShare(_ image: CGImage, hex: String) -> Double {
+        guard hex.count == 7, let v = Int(hex.dropFirst(), radix: 16), let data = image.dataProvider?.data,
+              let p = CFDataGetBytePtr(data) else { return 0 }
+        func hs(_ r: Int, _ g: Int, _ b: Int) -> (hue: CGFloat, saturation: CGFloat) {
+            let c = NSColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
+            return (c.hueComponent * 360, c.saturationComponent)
+        }
+        let want = hs((v >> 16) & 255, (v >> 8) & 255, v & 255)
+        let bpp = image.bitsPerPixel / 8, row = image.bytesPerRow
+        let bgr = image.bitmapInfo.contains(.byteOrder32Little)
+        var hits = 0, total = 0
+        for y in stride(from: 0, to: image.height, by: 3) {
+            for x in stride(from: 0, to: image.width, by: 3) {
+                let o = y * row + x * bpp
+                let (r, g, b) = bgr ? (Int(p[o + 2]), Int(p[o + 1]), Int(p[o])) : (Int(p[o]), Int(p[o + 1]), Int(p[o + 2]))
+                let got = hs(r, g, b)
+                let d = abs(got.hue - want.hue)
+                if got.saturation > 0.2 && min(d, 360 - d) < 12 { hits += 1 }
+                total += 1
+            }
+        }
+        return total == 0 ? 0 : Double(hits) / Double(total)
     }
 
     // MARK: Helpers
@@ -1030,7 +1206,7 @@ private final class OverlayView: NSView {
 /// title cards and key captions. Sized for an 800×500 stage that becomes a 1280×800 video.
 @MainActor
 final class StageView: NSView {
-    enum Scene { case syllabus, chat, editing }
+    enum Scene { case syllabus, chat, editing, week }
 
     override var isFlipped: Bool { true }
     var scene: Scene = .syllabus { didSet { needsDisplay = true } }
@@ -1045,6 +1221,8 @@ final class StageView: NSView {
     static let menuIcon = NSRect(x: 524, y: 0, width: 30, height: 24)
     /// The drag covers the "Exams and deadlines" heading and table.
     static let dragArea = NSRect(x: 96, y: 88, width: 500, height: 128)
+    /// Scene 3's drag: the page's title and the week's table.
+    static let weekDragArea = NSRect(x: 96, y: 30, width: 620, height: 190)
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -1104,6 +1282,7 @@ final class StageView: NSView {
         switch scene {
         case .syllabus: drawSyllabus()
         case .chat: drawChat()
+        case .week: drawWeek()
         case .editing:
             NSColor(calibratedWhite: 0.96, alpha: 1).setFill()
             bounds.fill()
@@ -1199,6 +1378,41 @@ final class StageView: NSView {
         text("Academic integrity", NSPoint(x: x, y: 286), size: 16.5, weight: .bold, serif: true)
         text("You may discuss ideas with classmates, but all code you submit must be your own. Cite any outside sources in your comments.",
              NSPoint(x: x, y: 312), size: 14.5, serif: true, width: w)
+    }
+
+    // A made-up course page: one week of two courses.
+    private func drawWeek() {
+        NSColor(calibratedRed: 0.32, green: 0.34, blue: 0.35, alpha: 1).setFill()
+        bounds.fill()
+        let page = NSRect(x: 62, y: 14, width: 676, height: 600)
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowBlurRadius = 10
+        shadow.shadowColor = NSColor(white: 0, alpha: 0.45)
+        shadow.set()
+        NSColor.white.setFill()
+        page.fill()
+        NSGraphicsContext.restoreGraphicsState()
+        let x: CGFloat = 108
+        text("Fall 2026 · CS 101 and ART 12", NSPoint(x: x, y: 38), size: 21, weight: .bold, serif: true)
+        text("This week's sessions", NSPoint(x: x, y: 72), size: 16.5, weight: .bold, serif: true)
+        let rows: [[String]] = [
+            ["CS 101 Lab 1", "Mon Oct 12", "2:00–3:50 PM", "Pine Hall 120"],
+            ["ART 12 Lecture", "Tue Oct 13", "10:00–11:15 AM", "Oak Hall 5"],
+            ["CS 101 Office hours", "Wed Oct 14", "4:00–5:00 PM", "Pine Hall 310"],
+            ["ART 12 Critique", "Thu Oct 15", "1:00–2:30 PM", "Oak Hall 5"],
+            ["CS 101 Review", "Fri Oct 16", "Time TBA", "Pine Hall 120"],
+        ]
+        let cols: [CGFloat] = [0, 190, 296, 432]
+        NSColor(white: 0.8, alpha: 1).setFill()
+        for (i, row) in rows.enumerated() {
+            let y = 101 + CGFloat(i) * 23
+            NSRect(x: x, y: y - 3, width: 560, height: 0.7).fill()
+            for (c, cell) in row.enumerated() { text(cell, NSPoint(x: x + cols[c], y: y), size: 15, serif: true) }
+        }
+        NSRect(x: x, y: 101 + 5 * 23 - 3, width: 560, height: 0.7).fill()
+        text("Office hours are optional. The review's time is posted on Thursday.",
+             NSPoint(x: x, y: 230), size: 14.5, serif: true, width: 584)
     }
 
     // A made-up chat app.

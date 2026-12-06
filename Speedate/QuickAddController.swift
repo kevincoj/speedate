@@ -122,6 +122,7 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         let top = panel.frame.maxY
         change()
         panel.layoutIfNeeded()
+        if let content = panel.contentView { panel.setContentSize(content.fittingSize) }
         if panel.isVisible { panel.setFrameOrigin(NSPoint(x: panel.frame.minX, y: top - panel.frame.height)) }
     }
 

@@ -503,9 +503,11 @@ enum SelfCheck {
         check(!checklist.pickerIsOpen && checklist.batchCalendar == classes.destination && checklist.calendarText.hasPrefix("Calendar: ● Classes")
               && checklist.keysGoToList, "Calendar: Enter picks Classes for the whole list; the keys go back to the list")
         while checklist.cursor < checklist.rows.count - 1 { checklist.press(.tab) }
+        let before = checklist.panelSize
         checklist.press(.tab)
-        check(checklist.pickerIsOpen, "Calendar: Tab past the last row opens the picker")
+        check(checklist.pickerIsOpen && checklist.panelSize.height > before.height, "Calendar: Tab past the last row opens the picker (the list grows to show it)")
         checklist.picker.press(.escape)
+        check(abs(checklist.panelSize.height - before.height) < 1, "Calendar: closing the picker shrinks the list back (\(Int(before.height)) → \(Int(checklist.panelSize.height)) pt)")
         check(!checklist.pickerIsOpen && checklist.batchCalendar == classes.destination && checklist.keysGoToList,
               "Calendar: Esc closes the picker without changing the calendar")
 

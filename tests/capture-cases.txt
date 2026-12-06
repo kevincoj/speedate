@@ -1789,3 +1789,21 @@ text:
 The first day of class is Monday Jan 4.
 expect:
 best: First day of class | * | * | -
+
+=== Demo scene 3: a made-up week of two courses (each row its own event; "Time TBA" is all day, to be fixed by typing)
+now: Tue Oct 6 2026 6:00 PM
+text:
+[21] Fall 2026 · CS 101 and ART 12
+This week's sessions
+CS 101 Lab 1 | Mon Oct 12 | 2:00–3:50 PM | Pine Hall 120
+ART 12 Lecture | Tue Oct 13 | 10:00–11:15 AM | Oak Hall 5
+CS 101 Office hours | Wed Oct 14 | 4:00–5:00 PM | Pine Hall 310
+ART 12 Critique | Thu Oct 15 | 1:00–2:30 PM | Oak Hall 5
+CS 101 Review | Fri Oct 16 | Time TBA | Pine Hall 120
+expect:
+events: 5
+event 1: CS 101 Lab 1 | Mon Oct 12 2:00 PM–3:50 PM | Pine Hall 120 | -
+event 2: ART 12 Lecture | Tue Oct 13 10:00 AM–11:15 AM | Oak Hall 5 | -
+event 3: CS 101 Office hours | Wed Oct 14 4:00 PM–5:00 PM | Pine Hall 310 | -
+event 4: ART 12 Critique | Thu Oct 15 1:00 PM–2:30 PM | Oak Hall 5 | -
+event 5: CS 101 Review | all-day Fri Oct 16 | Pine Hall 120 | -

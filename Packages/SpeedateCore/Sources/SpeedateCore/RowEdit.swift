@@ -16,7 +16,17 @@ public extension QuickAddParser {
                 ? repeated.draft : edit(repeated.draft, with: repeated.rest, now: now, calendar: calendar)
         }
 
-        let hit = finder.find(in: input, now: now, calendar: calendar).first
+        var hit = finder.find(in: input, now: now, calendar: calendar).first
+        // "fri 3pm" on a row that's already on a later Friday (Fri Oct 16): its own Friday, not the coming one.
+        if var h = hit, h.hasDay, let old = original.start,
+           Self.bareWeekday.firstMatch(in: h.ranges.map { input.substring($0) }.joined(separator: " ")) != nil,
+           calendar.component(.weekday, from: old) == calendar.component(.weekday, from: h.start) {
+            let shift = calendar.dateComponents([.day], from: calendar.startOfDay(for: h.start), to: calendar.startOfDay(for: old)).day ?? 0
+            if shift > 0, let moved = calendar.date(byAdding: .day, value: shift, to: h.start) {
+                h.start = moved
+                hit = h
+            }
+        }
         let saysDeadline = Patterns.deadline.matches(in: input)
         if let hit { draft.apply(Self.moved(original, to: hit, saysDeadline: saysDeadline, calendar: calendar)) }
 
@@ -128,6 +138,9 @@ public extension QuickAddParser {
         }
         return When(start: day, end: day, isAllDay: true, isDeadline: saysDeadline || old.isDeadline, confidence: .confident)
     }
+
+    /// A weekday on its own ("fri", "Friday 3pm"), not "next fri" or "this fri".
+    private static let bareWeekday = Patterns.regex(#"^(?!.*\b(?:next|this|nxt)\b).*\b(?:mon|tue|tues|wed|weds|thu|thur|thurs|fri|sat|sun)(?:day|nesday|sday|rsday|urday)?\b"#)
 
     private static func hasRoom(_ place: String) -> Bool {
         guard let last = place.split(whereSeparator: \.isWhitespace).last, last.count >= 3 else { return false }
