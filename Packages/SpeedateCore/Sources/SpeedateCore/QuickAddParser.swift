@@ -73,11 +73,12 @@ public final class QuickAddParser: @unchecked Sendable {  // only constants afte
         if isDeadline {
             // A deadline is a short entry that ends at the deadline time.
             return When(start: hit.start.addingTimeInterval(-deadlineLength), end: hit.start,
-                        isAllDay: false, isDeadline: true, confidence: hit.confidence)
+                        isAllDay: false, isDeadline: true, confidence: hit.confidence, amPMGuessed: hit.amPMGuessed)
         }
         let length = hit.duration > 0 ? hit.duration : defaultEventLength
         return When(start: hit.start, end: hit.start.addingTimeInterval(length),
-                    isAllDay: false, isDeadline: false, confidence: hit.confidence)
+                    isAllDay: false, isDeadline: false, confidence: hit.confidence,
+                    amPMGuessed: hit.amPMGuessed, hasTimeRange: hit.duration > 0)
     }
 
     private static let connectors: Set<String> = ["at", "on", "from", "by", "in", "for", "until", "till", "to", "this", "next", "@", "-", "–", "—", "|", "·", "&", "and"]

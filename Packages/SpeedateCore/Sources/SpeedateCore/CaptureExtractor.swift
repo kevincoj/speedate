@@ -442,6 +442,8 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             events[i].draft.end = due
             events[i].draft.start = due.addingTimeInterval(-QuickAddParser.deadlineLength)
             events[i].draft.dateConfidence = .confident
+            events[i].draft.classTimeMissing = false
+            events[i].draft.amPMGuessed = pick.draft.amPMGuessed
             events[i].isPast = due < now
         }
     }
@@ -1120,8 +1122,10 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                     draft.location += " " + text.substring(m.range(at: 2))
                 }
             }
+            draft.classTimeMissing = hit.beforeClass && draft.isDeadline && draft.isAllDay
             var event = CapturedEvent(draft: draft, isPast: Self.isPast(draft, now: now, calendar: calendar), reference: reference,
                                       startsUnticked: startsUnticked)
+            event.draft.amPMGuessed = hit.amPMGuessed
             event.basis = schedule == nil ? hit.basis : .relative
             event.said = Self.shortDays(hit.ranges.sorted { $0.location < $1.location }.map { text.substring($0) }.joined(separator: " "))
             let after = (text as NSString).substring(from: hit.ranges.map(NSMaxRange).max() ?? 0)
@@ -1296,6 +1300,8 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             } else {
                 session.start = at(day.start, meeting)
                 session.end = session.start!.addingTimeInterval(meeting.duration)
+                session.amPMGuessed = meeting.amPMGuessed
+                session.hasTimeRange = meeting.duration > 0
             }
             session.dateConfidence = .confident
             session.location = place ?? ""
@@ -1314,6 +1320,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                 d.end = when
                 d.isDeadline = true
                 d.dateConfidence = due == nil ? .guess : .confident
+                d.amPMGuessed = due?.amPMGuessed ?? false
                 d.notes = session.notes
                 var dueEvent = CapturedEvent(draft: d, isPast: when < now, reference: nil)
                 dueEvent.basis = dueHit.basis

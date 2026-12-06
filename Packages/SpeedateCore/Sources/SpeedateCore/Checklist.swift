@@ -3,7 +3,8 @@ import Foundation
 /// The checklist shown when a capture finds 2 or more events: what's ticked, where the cursor is, row editing,
 /// and what each key does. No UI here, so every key can be checked by the tests.
 ///
-/// Keys (outside editing): ↑/↓ or Tab/⇧Tab move · Space ticks · Enter adds the ticked ones · ⌘Enter adds all (not the
+/// Keys (outside editing): ↑/↓ or Tab/⇧Tab move · Space ticks · Enter checks guesses about when in big lists, then
+/// adds the ticked ones · ⌘Enter adds all (not the
 /// already-added ones unless ticked by hand) · ⌘A ticks all (not already-added ones), or unticks all if they're all
 /// ticked · ⌘E opens the row in the full popup · ⌘K (or Tab past the last row) picks the calendar · Esc cancels (with changes: the first Esc only warns) ·
 /// typing starts editing the row: what's typed is read like quick-add and changes only what it names.
@@ -86,6 +87,79 @@ public struct Checklist: Equatable {
     /// "Show details" (⌘I or the footer button): every row expanded inline with its details lines.
     public var showDetails = false
 
+    private var checkedGuessRows: Set<Int> = []
+    private var presentedGuessRow: Int?
+    private var beforeClassRows: Set<Int> = []
+
+    /// Ticked rows with an unchecked guess about when; one Enter checks a whole row.
+    public var rowsToCheck: Int { reviewApplies ? rows.indices.filter(needsGuessCheck).count : 0 }
+
+    /// Merely moving the cursor onto a guess doesn't acknowledge it: Enter must present it first.
+    public var guessReviewRow: Int? {
+        guard reviewApplies, let i = presentedGuessRow, i == cursor, needsGuessCheck(i) else { return nil }
+        return i
+    }
+
+    public var guessReviewFooter: String? {
+        guard reviewApplies else { return nil }
+        let count = rowsToCheck
+        if count == 0 { return "✓ Guesses checked · ⏎ add \(tickedCount)" }
+        if let i = guessReviewRow, let description = guessDescription(ofRow: i) {
+            return "⚠ \(count) to check · this one: \(description)"
+        }
+        return "⚠ \(count) to check · ⏎ check them"
+    }
+
+    /// The app shows this beneath the review line while a row is being checked.
+    public var guessReviewKeys: String? {
+        guessReviewRow == nil ? nil : "⏎ looks right · type to fix · ⌘⏎ add now without checking · Esc cancel"
+    }
+
+    private var reviewApplies: Bool {
+        rows.count >= 5 && (!checkedGuessRows.isEmpty || rows.indices.contains(where: hasGuessStop))
+    }
+
+    private func needsGuessCheck(_ i: Int) -> Bool {
+        rows[i].ticked && !checkedGuessRows.contains(i) && hasGuessStop(i)
+    }
+
+    private func hasGuessStop(_ i: Int) -> Bool {
+        let d = rows[i].draft
+        guard !rows[i].isWaiting else { return false }
+        return (d.amPMGuessed && !d.isAllDay && (d.isDeadline ? d.end : d.start) != nil)
+            || (d.repeats?.endConfidence == .guess && d.repeats?.until != nil)
+            || hasClassTimeGuess(d, row: i)
+    }
+
+    private func hasClassTimeGuess(_ d: EventDraft, row: Int) -> Bool {
+        d.isDeadline && d.isAllDay && (d.classTimeMissing
+            || (beforeClassRows.contains(row) && d.dateConfidence == .guess))
+    }
+
+    private func guessDescription(ofRow i: Int) -> String? {
+        let d = rows[i].draft
+        guard !rows[i].isWaiting else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = calendar
+        f.timeZone = calendar.timeZone
+        var parts: [String] = []
+        if d.amPMGuessed, !d.isAllDay, let time = d.isDeadline ? d.end : d.start {
+            f.dateFormat = "h:mm a"
+            var text = f.string(from: time)
+            if d.hasTimeRange, !d.isDeadline, let end = d.end { text += "–" + f.string(from: end) }
+            parts.append("\(text) (AM/PM guessed)")
+        }
+        if let r = d.repeats, r.endConfidence == .guess, let until = r.until {
+            f.dateFormat = "EEE MMM d"
+            parts.append("repeats until \(f.string(from: until)) (end date guessed)")
+        }
+        if hasClassTimeGuess(d, row: i) {
+            parts.append("all day (class time not on the page)")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     /// What a row's one line can't fit: the full place, and which parts are guesses. (The app adds the calendar.)
     public func details(ofRow i: Int) -> [String] {
         guard rows.indices.contains(i) else { return [] }
@@ -132,6 +206,7 @@ public struct Checklist: Equatable {
                        ticked: !e.isPast && !added && !e.startsUnticked && e.draft.pending == nil)
         }
         startsUnticked = events.map(\.startsUnticked)
+        beforeClassRows = Set(events.indices.filter { events[$0].beforeClass })
         for (i, e) in events.enumerated() where e.draft.pending != nil { waitingOriginals[i] = e.draft }
         let weeks = events.contains { if case .week? = $0.draft.pending?.need { return true } else { return false } }
         self.questions = questions.map { q in
@@ -285,8 +360,19 @@ public struct Checklist: Equatable {
         case .down: move(1)
         case .space:
             if rows[cursor].isWaiting { return .waiting }
-            rows[cursor].ticked.toggle()
+            setTicked(cursor, !rows[cursor].ticked)
         case .enter:
+            if reviewApplies {
+                let current = guessReviewRow
+                if let current { checkedGuessRows.insert(current) }
+                presentedGuessRow = nil
+                if let next = (0..<rows.count).map({ (cursor + $0) % rows.count }).first(where: needsGuessCheck) {
+                    cursor = next
+                    presentedGuessRow = next
+                    return .none
+                }
+                if current != nil { return .none }  // the next Enter adds, after showing the done line
+            }
             lastAddedRows = rows.indices.filter { rows[$0].ticked && !rows[$0].isWaiting }
             return lastAddedRows.isEmpty ? .none : .add(lastAddedRows.map { rows[$0].draft })
         case .commandEnter:
@@ -296,6 +382,7 @@ public struct Checklist: Equatable {
             let tickable = rows.indices.filter { !rows[$0].alreadyAdded && !rows[$0].isWaiting }
             if tickable.allSatisfy({ rows[$0].ticked }) {
                 for i in rows.indices { rows[i].ticked = false }
+                presentedGuessRow = nil
             } else {
                 for i in tickable { rows[i].ticked = true }
             }
@@ -348,6 +435,19 @@ public struct Checklist: Equatable {
         let phrase = waiting.map { String(text.dropLast($0.count)) } ?? text
         var r = before
         r.draft = parser.edit(before.draft, with: phrase, now: now, calendar: calendar)
+        if let time = parser.finder.find(in: Shorthand.expand(phrase), now: now, calendar: calendar).first(where: \.hasTime) {
+            r.draft.amPMGuessed = time.amPMGuessed
+            r.draft.hasTimeRange = time.duration > 0
+        } else {
+            // A day or repeat edit can replace When while keeping the original clock time.
+            r.draft.amPMGuessed = before.draft.amPMGuessed
+            r.draft.hasTimeRange = before.draft.hasTimeRange
+        }
+        if rows.count >= 5, beforeClassRows.contains(row), before.draft.isAllDay, before.draft.dateConfidence == .guess,
+           r.draft.isDeadline, r.draft.isAllDay {
+            // Moving the day doesn't supply the missing class time.
+            r.draft.dateConfidence = .guess
+        }
         r.isPast = Self.isPast(r.draft, now: now, calendar: calendar)
         r.alreadyAdded = isAdded(r.draft, before.calendar ?? batchCalendar)
         if r.alreadyAdded && !before.alreadyAdded {
@@ -399,7 +499,55 @@ public struct Checklist: Equatable {
     /// Ends editing, reading any waiting partial word first.
     public mutating func finishEditing() {
         settleEditing()
+        if let row = editing, let before = rowBeforeEditing {
+            checkGuessChanged(on: row, from: before.draft, typedPhrase: editText)
+        }
         endEditing()
+    }
+
+    /// Explicitly supplying a guessed part checks the row. Any guessed value that changes automatically reopens it,
+    /// even when the same edit explicitly fixes another guess on that row.
+    /// Full-popup replacements carry explicit fixes in the draft's guess markers; page answers can only reopen checks.
+    private mutating func checkGuessChanged(on row: Int, from before: EventDraft, typedPhrase: String? = nil,
+                                           allowsFix: Bool = true) {
+        guard rows.count >= 5 else { return }
+        let after = rows[row].draft
+        guard before.pending == nil, after.pending == nil else {
+            checkedGuessRows.remove(row)
+            if presentedGuessRow == row { presentedGuessRow = nil }
+            return
+        }
+        func clock(_ date: Date?) -> DateComponents? {
+            date.map { calendar.dateComponents([.hour, .minute], from: $0) }
+        }
+        var explicitTime = allowsFix && !after.amPMGuessed && !after.isAllDay
+        var explicitEnd = allowsFix && after.repeats?.endConfidence == .confident
+        if let typedPhrase {
+            let input = Shorthand.expand(typedPhrase)
+            let time = parser.finder.find(in: input, now: now, calendar: calendar).first(where: \.hasTime)
+            explicitTime = explicitTime && time != nil && time?.amPMGuessed == false
+            let repeatMatch = RepeatFinder.find(in: input, requireDays: false)
+            explicitEnd = explicitEnd && (repeatMatch?.untilRange != nil || repeatMatch?.forWeeks != nil)
+        }
+        let clockChanged = clock(before.isDeadline ? before.end : before.start)
+            != clock(after.isDeadline ? after.end : after.start)
+            || ((before.hasTimeRange || after.hasTimeRange) && clock(before.end) != clock(after.end))
+            || before.isAllDay != after.isAllDay || before.hasTimeRange != after.hasTimeRange
+        let timeChanged = before.amPMGuessed != after.amPMGuessed
+            || ((before.amPMGuessed || after.amPMGuessed) && clockChanged)
+        let repeatChanged = (before.repeats?.endConfidence == .guess || after.repeats?.endConfidence == .guess)
+            && (before.repeats?.until != after.repeats?.until || before.repeats?.endConfidence != after.repeats?.endConfidence)
+        let classChanged = hasClassTimeGuess(before, row: row) != hasClassTimeGuess(after, row: row)
+        if (timeChanged && !explicitTime) || (repeatChanged && !explicitEnd) || (classChanged && !explicitTime) {
+            checkedGuessRows.remove(row)
+            if presentedGuessRow == row { presentedGuessRow = nil }
+            return
+        }
+        if (explicitTime && (before.amPMGuessed || hasClassTimeGuess(before, row: row)))
+            || (explicitEnd && before.repeats?.endConfidence == .guess) {
+            checkedGuessRows.insert(row)
+            if presentedGuessRow == row { presentedGuessRow = nil }
+        }
     }
 
     private mutating func endEditing() {
@@ -413,6 +561,7 @@ public struct Checklist: Equatable {
         guard rows.indices.contains(row), !rows[row].isWaiting else { return }
         escapeArmed = false
         rows[row].ticked = ticked
+        if !ticked, presentedGuessRow == row { presentedGuessRow = nil }
     }
 
     public mutating func moveCursor(to row: Int) {
@@ -420,6 +569,7 @@ public struct Checklist: Equatable {
         if editing != nil { finishEditing() }
         escapeArmed = false
         focusedQuestion = nil
+        presentedGuessRow = nil
         cursor = row
     }
 
@@ -429,8 +579,10 @@ public struct Checklist: Equatable {
         let wasAdded = rows[row].alreadyAdded
         let wasPast = rows[row].isPast
         let wasWaiting = rows[row].isWaiting
+        let before = rows[row].draft
         filledBy[row] = nil
         rows[row].draft = draft
+        checkGuessChanged(on: row, from: before)
         if wasWaiting && !rows[row].isWaiting { rows[row].ticked = !isPast && !alreadyAdded }
         rows[row].isPast = isPast
         rows[row].alreadyAdded = alreadyAdded
@@ -501,7 +653,9 @@ public struct Checklist: Equatable {
         let filled = PageAnswers.apply(answer, to: affected.map { waitingOriginals[$0]! }, calendar: calendar)
         for (idx, draft) in zip(affected, filled) {
             let wasWaiting = rows[idx].isWaiting
+            let before = rows[idx].draft
             rows[idx].draft = draft
+            checkGuessChanged(on: idx, from: before, allowsFix: false)
             rows[idx].isPast = Self.isPast(draft, now: now, calendar: calendar)
             rows[idx].alreadyAdded = isAdded(draft, destination(ofRow: idx))
             if wasWaiting {
@@ -551,6 +705,7 @@ public struct Checklist: Equatable {
     private static let yearPattern = Patterns.regex(#"\b(?:20)?\d{2}\b"#)
 
     private mutating func move(_ by: Int) {
+        presentedGuessRow = nil
         cursor = min(max(cursor + by, 0), rows.count - 1)
     }
 

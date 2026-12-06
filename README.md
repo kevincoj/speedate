@@ -38,6 +38,8 @@ Both hotkeys can be changed in Settings.
 | Esc | Cancel |
 | ⌘Z · ⌘R · ⌘E | While a bubble shows: Undo (on "Added ✓") · Retry · Edit |
 
+In capture lists of 5 or more rows, Enter checks guesses about when before adding; type to fix a row, or ⌘Enter to add immediately.
+
 ## How it works
 
 ![Syllabus to calendar in four steps: press ⇧⌘E and drag over the dates, check the list, press Enter, and the events are in Google Calendar](docs/steps-syllabus.png)

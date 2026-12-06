@@ -466,6 +466,34 @@ enum SelfCheck {
         } else {
             check(false, "Schedule: couldn't draw the stand-in schedule")
         }
+        // Made-up drafts keep the footer check independent of text recognition and real calendars.
+        guard let reviewTemplate = result.events.first else {
+            check(false, "Checklist: no stand-in event for the five-row footer check")
+            return
+        }
+        var reviewResult = result
+        reviewResult.events = (0..<5).map { i in
+            var draft = EventDraft()
+            draft.title = "Practice session \(i + 1)"
+            draft.start = now.addingTimeInterval(Double(i + 1) * 86400)
+            draft.end = draft.start?.addingTimeInterval(3600)
+            draft.amPMGuessed = i == 1
+            var event = reviewTemplate
+            event.draft = draft
+            event.isPast = false
+            event.reference = nil
+            event.startsUnticked = false
+            return event
+        }
+        reviewResult.questions = []
+        checklist.show(reviewResult, summary: "Practice sessions", info: "", near: point, now: now)
+        let reviewCountShown = checklist.guessReviewText == "⚠ 1 to check · ⏎ check them"
+        checklist.press(.enter)
+        check(reviewCountShown && checklist.guessReviewText.hasPrefix("⚠ 1 to check · this one: ")
+              && checklist.hintText == "⏎ looks right · type to fix · ⌘⏎ add now without checking · Esc cancel"
+              && checklist.shownRows[1].contains("▸") && checklist.messageText.isEmpty,
+              "Checklist: a five-row list shows the guess count, current guess, marker and review keys")
+        checklist.close()
         checkCalendarPicker(check, model: model, checklist: checklist, quickAdd: quickAdd, capture: capture, result: result, point: point)
         checkPageQuestions(check, checklist: checklist, quickAdd: quickAdd, capture: capture, point: point)
     }

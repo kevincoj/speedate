@@ -40,6 +40,7 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
     private var scrollHeight: NSLayoutConstraint!
     private let calendarLabel = NSTextField(labelWithString: "")
     private let hint = NSTextField(labelWithString: "")
+    private let guessReview = NSTextField(labelWithString: "")
     private let message = NSTextField(labelWithString: "")
     /// "Show details ⌘I" / "Hide details ⌘I", in the footer; each new list starts compact.
     private let detailsButton = NSButton(title: "Show details ⌘I", target: nil, action: nil)
@@ -260,7 +261,7 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
                 self.render()
             }
         case .none:
-            if key == .enter && wasEditing == nil {
+            if key == .enter && wasEditing == nil && list.tickedCount == 0 {
                 message.stringValue = "Nothing is ticked. Space ticks a row; ⌘⏎ adds all."
             } else if key == .commandEnter && wasEditing == nil {
                 message.stringValue = "All of these were already added. Space ticks one to add it again."
@@ -487,8 +488,11 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
             // "Show details": the full place, the guesses and the calendar this row goes to.
             let goesTo = (row.calendar ?? list.batchCalendar).map { d in CalendarChoice(destination: d, colorHex: model.color(of: d)) }
             rowViews[i].show(row, isCursor: i == list.cursor, isEditing: i == list.editing, calendar: own,
-                             details: list.showDetails ? (list.details(ofRow: i), goesTo) : nil)
+                             details: list.showDetails ? (list.details(ofRow: i), goesTo) : nil,
+                             isGuessReview: i == list.guessReviewRow)
         }
+        guessReview.stringValue = list.guessReviewFooter ?? ""
+        guessReview.isHidden = list.guessReviewFooter == nil
         renderCalendar()
         detailsButton.title = list.showDetails ? "Hide details ⌘I" : "Show details ⌘I"
         for (i, q) in list.questions.enumerated() where questionViews.indices.contains(i) {
@@ -510,6 +514,7 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         }
         focusQuestionField()
         hint.textColor = .tertiaryLabelColor
+        hint.isHidden = false
         if newCaptureAsked {
             hint.stringValue = "⇧⌘E again for a new capture"
             hint.textColor = .labelColor
@@ -526,6 +531,11 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         } else if let q = list.focusedQuestion, list.questions.indices.contains(q) {
             let n = waitingCount(for: list.questions[q].kind)
             hint.stringValue = "⏎ \(list.questions[q].answered ? "change" : "fill in") \(n == 1 ? "1 row" : "\(n) rows") · Tab to the rows · ⌘⏎ add the others · Esc cancel"
+        } else if let keys = list.guessReviewKeys {
+            hint.stringValue = keys
+        } else if list.guessReviewFooter != nil {
+            hint.stringValue = ""
+            hint.isHidden = true  // the count or done line already gives Enter's action
         } else {
             let all = list.addAllRows.filter { !$0.isWaiting }.count
             let waiting = list.waitingCount
@@ -560,6 +570,7 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
 
     var isShown: Bool { panel.isVisible }
     var hintText: String { hint.stringValue }
+    var guessReviewText: String { guessReview.stringValue }
     /// The footer's keys fit without being cut off.
     var hintFits: Bool {
         panel.layoutIfNeeded()
@@ -702,6 +713,10 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         message.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         hint.textColor = .tertiaryLabelColor
         hint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        guessReview.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        guessReview.textColor = .labelColor
+        guessReview.lineBreakMode = .byTruncatingTail
+        guessReview.isHidden = true
         detailsButton.bezelStyle = .inline
         detailsButton.controlSize = .small
         detailsButton.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -713,7 +728,7 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         let status = NSStackView(views: [calendarLabel, message, spacer, detailsButton])
         status.orientation = .horizontal
         hint.lineBreakMode = .byTruncatingTail
-        let footer = NSStackView(views: [status, hint])
+        let footer = NSStackView(views: [status, guessReview, hint])
         footer.orientation = .vertical
         footer.alignment = .leading
         footer.spacing = 4
@@ -957,7 +972,7 @@ final class RowView: NSView, NSGestureRecognizerDelegate {
     private(set) var summary = ""
 
     func show(_ row: Checklist.Row, isCursor: Bool, isEditing: Bool, calendar: CalendarChoice? = nil,
-              details: (lines: [String], calendar: CalendarChoice?)? = nil) {
+              details: (lines: [String], calendar: CalendarChoice?)? = nil, isGuessReview: Bool = false) {
         let d = row.draft
         let size = NSFont.systemFontSize + 1
         let italic = NSFontManager.shared.convert(.systemFont(ofSize: size), toHaveTrait: .italicFontMask)
@@ -969,6 +984,7 @@ final class RowView: NSView, NSGestureRecognizerDelegate {
             // "Lectures meet Mon/Wed/Fri": no time was given, so the row says so (and starts unticked).
             when.stringValue = when.stringValue.replacingOccurrences(of: ", all day", with: ", no time")
         }
+        if isGuessReview { when.stringValue = "▸ " + when.stringValue }
         when.font = d.dateConfidence == .guess || (d.repeats != nil && d.isAllDay) ? italic : .systemFont(ofSize: size)
         title.stringValue = d.location.isEmpty ? d.title : "\(d.title) · \(d.location)"
         title.placeholderString = "No title"

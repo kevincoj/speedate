@@ -10,6 +10,8 @@ public struct DateHit: Equatable, Sendable {
     public var hasTime: Bool
     public var hasDay: Bool
     public var confidence: Confidence
+    /// A clock hour with no explicit AM/PM, rather than a general date or duration guess.
+    public var amPMGuessed: Bool = false
     /// Came from a word that depends on "now" (tomorrow, friday, next week, the 15th, or a time with no day),
     /// rather than a full date. Screenshots with no written-at time mark these as guesses.
     public var isRelative: Bool = false
@@ -710,7 +712,8 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         }
         let confidence: Confidence = (dayConfidence == .guess || time.confidence == .guess || endIsTypo) ? .guess : .confident
         return DateHit(ranges: ranges.isEmpty ? [time.range] : ranges, start: start, duration: duration,
-                       hasTime: true, hasDay: true, confidence: confidence)
+                       hasTime: true, hasDay: true, confidence: confidence,
+                       amPMGuessed: time.confidence == .guess && !time.vague)
     }
 
     static func basis(of kind: DayKind, resolved: Date, calendar: Calendar) -> DayBasis {
