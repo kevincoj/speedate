@@ -22,7 +22,7 @@ public struct DateHit: Equatable, Sendable {
 public enum DayBasis: Equatable, Sendable {
     /// A full date with its year, or a count from now ("in 3 days").
     case written
-    /// A month and day with the year written ("Mar 22 2027"): it also tells a page's yearless dates their year.
+    /// A month and day with the year written ("Mar 19 2027"): it also tells a page's yearless dates their year.
     case withYear(year: Int, month: Int)
     /// Month and day without a year. `weekdayFits`: the page also named the weekday and it matches, which fixes the year.
     case noYear(month: Int, day: Int, weekdayFits: Bool)

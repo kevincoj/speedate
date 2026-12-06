@@ -771,24 +771,24 @@ text:
 Lecture: TR 11:00 AM–12:15 PM, Birch 1340
 
 Midterm: Thu Feb 4, 11:00 AM–12:15 PM, Birch 1340
-Final exam: Mon Mar 15, 8:00–11:00 AM, Royce 190
+Final exam: Fri Mar 19, 8:00–11:00 AM, Royce 190
 expect:
 events: 3
 questions: week
 unknown: 1
 event 1: STATS 10 Lecture | unknown · Weekly · when do classes start? | Birch 1340 | weekly Tue Thu until Tue Feb 9 2027 (guess) · start (guess)
 event 2: STATS 10 Midterm | Thu Feb 4 2027 11:00 AM–12:15 PM | Birch 1340 | -
-event 3: STATS 10 Final exam | Mon Mar 22 2027 8:00 AM–11:00 AM | * | -
+event 3: STATS 10 Final exam | Fri Mar 19 2027 8:00 AM–11:00 AM | * | -
 # (A room after a comma with no "in" and an unknown building name isn't read as a place on exam lines yet.)
 
-=== Schedule: club flyer, "every Wednesday … starting Jan 7" (Jan 7 2027 is a Thursday: first meeting Wed Jan 13)
+=== Schedule: club flyer, "every Wednesday … starting Jan 7" (Jan 14 2027 is a Thursday: first meeting Wed Jan 20)
 now: Thu Dec 3 2026 10:00 AM
 text:
 [32] CHESS CLUB
-Meets every Wednesday 6–7 PM, Ackerman 2408, starting Jan 7
+Meets every Wednesday 6–7 PM, Ackerman 2408, starting Jan 14
 expect:
 events: 1
-best: Chess Club | Wed Jan 13 2027 6:00 PM–7:00 PM | Ackerman 2408 | weekly Wed until Wed Mar 24 2027 (guess)
+best: Chess Club | Wed Jan 20 2027 6:00 PM–7:00 PM | Ackerman 2408 | weekly Wed until Wed Mar 24 2027 (guess)
 
 === Schedule: one-time labels on a single day stay one-off (midterm, review session)
 now: Thu Dec 3 2026 10:00 AM
@@ -1303,12 +1303,12 @@ Winter 2027 - Scheduled assessments
 Assessment | Date | Time | Location
 Midterm 1 | Tuesday, Jan 26, 2027 | 9:00-10:15 AM | Pine 201
 Practical exam | Friday, Mar 5, 2027 | 10:00-11:30 AM | Optic Lab 4
-Final | Wednesday, Mar 24, 2027 | 1:00 PM to 3:00 PM | Pine 300
+Final | Friday, Mar 19, 2027 | 1:00 PM to 3:00 PM | Pine 300
 expect:
 events: 3
 event 1: GLS 216 Midterm 1 | Tue Jan 26 2027 9:00 AM–10:15 AM | Pine 201 | -
 event 2: GLS 216 Practical exam | Fri Mar 5 2027 10:00 AM–11:30 AM | Optic Lab 4 | -
-event 3: GLS 216 Final | Wed Mar 24 2027 1:00 PM–3:00 PM | Pine 300 | -
+event 3: GLS 216 Final | Fri Mar 19 2027 1:00 PM–3:00 PM | Pine 300 | -
 
 === Course pages: deadline rows take the course; "Online" is neither title nor place
 now: Thu Dec 3 2026 10:00 AM
@@ -1373,10 +1373,10 @@ text:
 [24] GLS 161 · Arguments
 Lecture: MW 11:00–11:50 AM in Pine 8; Jan 4–Mar 12
 Date | Topic / notice
-Wed Mar 17 | Final · 11:00 AM–1:00 PM · Reason 8
+Fri Mar 19 | Final · 11:00 AM–1:00 PM · Reason 8
 expect:
 events: 2
-event 2: GLS 161 Final | Wed Mar 24 2027 11:00 AM–1:00 PM | Reason 8 | -
+event 2: GLS 161 Final | Fri Mar 19 2027 11:00 AM–1:00 PM | Reason 8 | -
 
 === Course pages: a two-line course cell ("CSE" over "M37C") names the class
 now: Thu Dec 3 2026 10:00 AM
@@ -2359,3 +2359,83 @@ events: 3
 event 1: Session 1 | Tue Jan 12 2027 6:00 PM–7:30 PM | Oak Hall 5 | -
 event 2: Session 2 | Tue Jan 19 2027 6:00 PM–7:30 PM | Oak Hall 5 | -
 event 3: Session 3 | Tue Jan 26 2027 6:00 PM–7:30 PM | Oak Hall 5 | -
+
+# Review 2026-12-06: a time above a table applies only when it describes the table's rows (same kind, or a "Time:" line
+# right above it); never to homework, assignments or exams, nor rows with their own time.
+=== Shared time review: office hours above a Homework | Date table don't time the homework
+now: Thu Dec 3 2026 10:00 AM
+text:
+[28] PSY 120 · Winter 2027
+Office hours 3:00–4:00 PM right after class in Pine Hall 120
+
+Homework | Date
+HW 1 | Jan 15
+HW 2 | Jan 29
+expect:
+events: 3
+# (The office-hours line itself is still read as a time-only guess for today, as before: a known limit.)
+event 2: PSY 120 HW 1 | all-day Fri Jan 15 2027 | - | -
+event 3: PSY 120 HW 2 | all-day Fri Jan 29 2027 | - | -
+
+=== Shared time review: review-session times above an Exam | Date table don't time the exams
+now: Thu Dec 3 2026 10:00 AM
+text:
+[28] PSY 120 · Winter 2027
+Review sessions 5:00–6:00 PM
+
+Exam | Date
+Midterm | Feb 3
+Final | Mar 19
+expect:
+events: 3
+event 2: PSY 120 Midterm | all-day Wed Feb 3 2027 | - | -
+event 3: PSY 120 Final | all-day Fri Mar 19 2027 | - | -
+
+=== Shared time review: a row with its own "(all day)" keeps it
+now: Thu Dec 3 2026 10:00 AM
+text:
+[28] Outdoors club · Winter 2027
+When: 6:00–7:00 PM unless noted
+
+Event | Date
+Trail talk | Jan 12
+Hike (all day) | Jan 16
+expect:
+events: 2
+event 1: Trail talk | Tue Jan 12 2027 6:00 PM–7:00 PM | - | -
+event 2: Hike | all-day Sat Jan 16 2027 | - | -
+
+# Review 2026-12-06: line runs only when every line after the first has its own date (a room or a name on its own
+# line belongs to the event above, read the usual way).
+=== Line runs review: a room on its own line under each event
+now: Thu Dec 3 2026 10:00 AM
+text:
+Midterm Thu Dec 10 6pm
+Pine Hall 120
+Final Mon Dec 14 3pm
+Oak Hall 5
+expect:
+events: 2
+event 1: Midterm | Thu Dec 10 6:00 PM–7:00 PM | Pine Hall 120 | -
+event 2: Final | Mon Dec 14 3:00 PM–4:00 PM | Oak Hall 5 | -
+
+=== Line runs review: a flyer with a rain date keeps its name and place
+now: Thu Dec 3 2026 10:00 AM
+text:
+[36] Winter Bake Sale
+Fri Dec 11 10am–2pm
+Student Union Plaza
+Rain date Sat Dec 12
+expect:
+events: 2
+event 1: Winter Bake Sale | Fri Dec 11 10:00 AM–2:00 PM | Student Union Plaza | -
+event 2: * | * | * | -
+
+# Review 2026-12-06: only an -ing word naming a kind of class or task joins ("Reading quiz"), not activities around a meal.
+=== Titles review: "cooking dinner" isn't a kind of dinner
+now: Thu Dec 3 2026 10:00 AM
+text:
+Sam: I'm cooking dinner Fri Dec 11 at 7pm
+expect:
+events: 1
+best: Dinner | Fri Dec 11 7:00 PM–8:00 PM | - | -

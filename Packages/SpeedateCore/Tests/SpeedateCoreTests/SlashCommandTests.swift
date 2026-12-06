@@ -85,16 +85,16 @@ final class SlashCommandTests: XCTestCase {
         for week in 0..<8 {
             for (day, label) in [(13, "tue"), (8, "thu")] {
                 let start = cal.date(byAdding: .day, value: week * 7, to: date(10, day, 10))!
-                events.append(event("Math 47 lecture", start, minutes: 75, id: "math61_\(label)_\(week)", recurring: true))
+                events.append(event("Math 47 lecture", start, minutes: 75, id: "math47_\(label)_\(week)", recurring: true))
             }
         }
         // Today's class (Tue Oct 6, 10–11:15 AM) is already over.
-        events.append(event("Math 47 lecture", date(10, 6, 10), minutes: 75, id: "math61_today", recurring: true))
+        events.append(event("Math 47 lecture", date(10, 6, 10), minutes: 75, id: "math47_today", recurring: true))
         // Tuesday Oct 6 at 6 PM: today's 10 AM class is over, so "tue" is next Tuesday, Oct 13.
         let tue = EventSearch.matches(events, query: "math 47 tue", now: now, calendar: cal)
-        XCTAssertEqual(tue.map(\.id), ["math61_tue_0"])
+        XCTAssertEqual(tue.map(\.id), ["math47_tue_0"])
         let thu = EventSearch.matches(events, query: "math 47 thu", now: now, calendar: cal)
-        XCTAssertEqual(thu.map(\.id), ["math61_thu_0"])
+        XCTAssertEqual(thu.map(\.id), ["math47_thu_0"])
         let all = EventSearch.matches(events, query: "math 47", now: now, calendar: cal)
         XCTAssertEqual(all.count, 5)
     }

@@ -36,15 +36,31 @@ if [[ ! -s $cache || $newest -nt $cache || $0 -nt $cache ]]; then
   grep -oE '\b([A-Z]{2,6}( [A-Z]{2,6})?|[A-Z][a-z]{3,}( [A-Z][a-z]{3,})?) [A-Z]?[0-9]{2,3}[A-Z]{0,2}\b' $raw \
     | grep -vE '^(Hall|Building|Room|Week|Midterm|Section|Final|Problem|Lecture|Discussion|Units|Total|Page|Quiz|Exam|Pavilion|Center|Library)\b|\b(Hall|Building|Room|Pavilion|Center|Library) ' \
     | sort -u > ${cache%.txt}-courses.txt
+  # Shortened forms (review 2026-12-06), also matched as whole words:
+  #  - a building's first word and its room ("Oak Hall 1234" → "Oak 1234");
+  #  - a course number on its own when it has letters in it ("M7B", "27B");
+  #  - an instructor's surname ("Lee, K" → "Lee");
+  #  - a written date in its short form ("May 2, 2031" → "May 2 2031", "May 2, 2031").
+  { grep -oE '\b[A-Z][a-z]+( [A-Z][a-z]+){0,2} [0-9]{3,4}[A-Z]?\b' $raw | grep -vE '^(Week|Units?|Total|Page|Section|Lecture|Discussion|Problem|Quiz|Exam|Final|Midterm)\b' \
+      | sed -E 's/^([A-Z][a-z]+).* ([0-9]{3,4}[A-Z]?)$/\1 \2/'
+    grep -oE '\b[A-Z]?[0-9]{1,3}[A-Z]{1,2}\b|\b[A-Z][0-9]{1,3}[A-Z]?\b' $raw | grep -vE '^[0-9]+(AM|PM|ST|ND|RD|TH|A|P)$' | awk 'length($0) >= 3'
+    grep -oE '^[A-Z][a-z]{2,}, [A-Z]\.?$' $raw | sed -E 's/,.*//'
+    grep -oE '\b(January|February|March|April|May|June|July|August|September|October|November|December) [0-9]{1,2}, 20[0-9]{2}\b' $raw \
+      | while read m d y; do echo "${m:0:3} ${d%,} $y"; echo "${m:0:3} $d $y"; done
+  } | sort -u > ${cache%.txt}-short.txt
+  if [[ -s $fixtures/allow.txt ]]; then grep -vxF -f $fixtures/allow.txt ${cache%.txt}-short.txt > $cache.tmp; mv $cache.tmp ${cache%.txt}-short.txt; fi
+  cat ${cache%.txt}-short.txt >> ${cache%.txt}-courses.txt; sort -u -o ${cache%.txt}-courses.txt ${cache%.txt}-courses.txt
   rm -f $raw
 fi
 courses=${cache%.txt}-courses.txt
 
+# Whole files to skip (the owner's own made-up syllabi that happen to share a course number): "file:<path>" lines in allow.txt.
+skip=(); [[ -s $fixtures/allow.txt ]] && for f in $(sed -nE 's/^file://p' $fixtures/allow.txt); do skip+=(":!$f"); done
 if [[ $1 == --all ]]; then
-  text=$(git grep -nIF -f $cache -- . ':!tests/private-fixtures' 2>/dev/null; git grep -nIiwF -f $courses -- . ':!tests/private-fixtures' 2>/dev/null)
+  text=$(git grep -nIiF -f $cache -- . ':!tests/private-fixtures' $skip 2>/dev/null; git grep -nIiwF -f $courses -- . ':!tests/private-fixtures' $skip 2>/dev/null)
 else
   # Added lines of the staged change, with their file names.
-  text=$(git diff --cached -U0 --no-color -- . ':!tests/private-fixtures' | awk '/^\+\+\+ /{f=substr($0,7)} /^\+[^+]/{print f": "substr($0,2)}' \
+  text=$(git diff --cached -U0 --no-color -- . ':!tests/private-fixtures' $skip | awk '/^\+\+\+ /{f=substr($0,7)} /^\+[^+]/{print f": "substr($0,2)}' \
          | { tee >(grep -iF -f $cache) >(grep -iwF -f $courses) >/dev/null; } | sort -u)
 fi
 if [[ -n $text ]]; then
@@ -53,4 +69,4 @@ if [[ -n $text ]]; then
   echo "  Matched pieces:"; { echo "$text" | grep -oiF -f $cache; echo "$text" | grep -oiwF -f $courses; } | sort -u | head -20 | sed 's/^/    /'
   exit 1
 fi
-echo "✓ Nothing from the private screenshots ($(wc -l < $cache | tr -d ' ') distinctive pieces and $(wc -l < $courses | tr -d ' ') course codes checked)."
+echo "✓ Nothing from the private screenshots ($(wc -l < $cache | tr -d ' ') distinctive pieces and $(wc -l < $courses | tr -d ' ') course codes, rooms, names and dates checked)."
