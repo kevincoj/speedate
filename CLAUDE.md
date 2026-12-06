@@ -39,6 +39,7 @@ At the start of every session, read `docs/brief.md`: what this is, the standing 
 - Codex: whole features from the spec, test cases first (written by Codex, approved by Claude, then frozen), implementation, checks and debugging, the first-pass review, fixtures and README/doc updates. It never commits. If it hits a real decision, it stops and lists the question.
 - How: `/delegate` (`.claude/skills/delegate/SKILL.md`, runner `scripts/delegate.sh`). Sandbox: this folder only, no network, no approval prompts, plugins off; effort low for trivial runs, high for features. Codex's sandbox can't run text recognition or the app, so Claude runs the full `scripts/check.sh` at sign-off.
 - Claude reads only Codex's report and spot-checks the riskiest parts of the diff; no full logs unless something looks wrong.
+- "Find everything" tasks (privacy scrubs, renames): Claude writes the complete list of what to find before delegating (Codex changes exactly that list and reports anything else it notices), and Claude runs the final scan itself. Task notes must not quote private values: name them by placeholder and keep the values in git-ignored evidence/.
 - One agent works at a time. Every handoff gets a row in `docs/delegation-log.md` (task, first attempt passed?, what Claude fixed, time, tokens).
 
 ## Technical notes

@@ -4,7 +4,7 @@ A Mac menu bar app that turns a date you see on screen into a calendar event in 
 
 Press a hotkey, drag a box around anything with a date in it (an email, a course page, a flyer, a group chat), check what Speedate found, press Enter. It's in your calendar. A second hotkey opens a quick-add box for typing an event in plain words.
 
-![Speedate demo: a syllabus table captured into four calendar events that then show in Google Calendar, and a quick-add typed in plain words landing on Wed Oct 7](docs/demo.gif)
+![Speedate demo: a syllabus table captured into four calendar events that then show in Google Calendar, a quick-add typed in plain words landing on Wed Oct 7, and a week of classes captured and sent to one chosen calendar](docs/demo.gif)
 
 *The real app with scripted input, recorded by `scripts/record-demo.sh`; the events are really saved to a throwaway Google account and shown in its Google Calendar.*
 
