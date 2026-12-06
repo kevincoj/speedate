@@ -709,14 +709,14 @@ text:
 [24] Study List · Winter 2027
 Course | Section | Days | Time | Location
 CS 31 | LEC 1 | MW | 2:00pm-3:50pm | Boelter 3400
-CS 31 | DIS 3A | F | 10:00am-11:50am | Royce 156
+CS 31 | DIS 2A | F | 10:00am-11:50am | Royce 156
 MATH 32A | LEC 2 | TR | 9:30am-10:45am | Bunche 1209B
 expect:
 events: 3
 questions: week
 unknown: 1, 2, 3
 event 1: CS 31 LEC 1 | unknown · Weekly · when do classes start? | Boelter 3400 | weekly Mon Wed until Wed Feb 10 2027 (guess) · start (guess)
-event 2: CS 31 DIS 3A | unknown · Weekly · when do classes start? | Royce 156 | weekly Fri until Fri Feb 5 2027 (guess) · start (guess)
+event 2: CS 31 DIS 2A | unknown · Weekly · when do classes start? | Royce 156 | weekly Fri until Fri Feb 5 2027 (guess) · start (guess)
 event 3: MATH 32A LEC 2 | unknown · Weekly · when do classes start? | Bunche 1209B | weekly Tue Thu until Thu Feb 11 2027 (guess) · start (guess)
 
 # Owner 2026-12-06: weekly classes ask "Classes start" also in small captures
@@ -1341,7 +1341,7 @@ text:
 WINTER 2027 • Classes begin Jan 4 • Last day of instruction Mar 12
 Type | Days | Time | Location
 Lecture • LEC 1 | MWF | 10:00-10:50 AM | Vale 190
-Discussion • DIS 3A | R | 1:00-1:50 PM | Thread 24
+Discussion • DIS 2A | R | 1:00-1:50 PM | Thread 24
 expect:
 events: 2
 event 1: GLS 71B Lecture | Mon Jan 4 2027 10:00 AM–10:50 AM | Vale 190 | weekly Mon Wed Fri until Fri Mar 12 2027

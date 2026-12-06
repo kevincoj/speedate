@@ -30,7 +30,9 @@ run() {
     failed+=("$name")
     if [[ $VERBOSE -eq 0 ]]; then
       echo "FAILED: $name (full output: ${log#$ROOT/})"
-      grep -iE "FAIL|DIFF|error:|slipped|wrong|missing" "$log" | grep -vE "^ PASS |with 0 failures" | head -n 40 | sed 's/^/  /'
+      # Capture cases: the fast-reader section isn't counted, so show only what follows it.
+      { [[ $name == "Capture cases" ]] && sed -n '/accurate text recognition$/,$p' "$log" || cat "$log"; } \
+        | grep -iE "FAIL|DIFF|error:|slipped|wrong|missing|✗" | grep -vE "^ PASS |with 0 failures" | head -n 40 | sed 's/^/  /'
     fi
   fi
 }
