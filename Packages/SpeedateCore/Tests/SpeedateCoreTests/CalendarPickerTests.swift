@@ -58,9 +58,9 @@ final class CalendarPickerTests: XCTestCase {
 
     private func list(_ added: [String: Set<String>] = [:]) -> Checklist {
         let lines = CaptureCases.layout([
-            "Midterm 1:    11:00 am – 11:50 am Friday, December 11",
-            "Midterm 2:    11:00 am – 11:50 am Friday, December 18",
-            "Final exam:   11:30 am – 2:30 pm Monday, January 4, 2027",
+            "Midterm 1:    9:00 am – 9:50 am Friday, December 11",
+            "Midterm 2:    9:00 am – 9:50 am Friday, December 18",
+            "Final exam:   3:00 pm – 6:00 pm Monday, January 4, 2027",
         ])
         let events = CaptureExtractor().extract(lines, now: ChecklistTests.now, calendar: CaseTable.calendar).events
         return Checklist(events: events, now: ChecklistTests.now, calendar: CaseTable.calendar, destination: main.destination) { d, dest in

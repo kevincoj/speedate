@@ -10,7 +10,7 @@ public extension TextReader {
     /// Reads two sample pictures and finds their events once, on the calling thread (~300–500 ms when cold).
     static func warmUp() {
         let extractor = CaptureExtractor()  // its own copy: never shared with a capture
-        let lines = ["Warm up: study group tmr 4pm in Powell Library", "Quiz 2: 9:00 am - 9:50 am Friday, October 9"]
+        let lines = ["Warm up: study group tmr 4pm in Powell Library", "Quiz 2: 9:00 am - 9:50 am Wednesday, October 21"]
         for (size, width) in [(20.0, 640.0), (13.0, 420.0)] {
             guard let image = samplePicture(lines, fontSize: size, width: width) else { continue }
             _ = extractor.extract((try? read(image)) ?? [])

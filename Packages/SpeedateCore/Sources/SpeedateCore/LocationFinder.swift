@@ -45,12 +45,12 @@ public enum LocationFinder {
     /// "in Royce 190" / "at Kaplan 169": a building and room number after "in"/"at".
     private static let buildingAfterPreposition = Patterns.regex(#"\b(?:at|in)\s+([A-Za-z]{2,12}\.?\s?\#(room))\b"#)
 
-    /// "MS 6229", "Boelter 3400": a word followed by a 4-digit room number.
+    /// "MS 4120", "Boelter 3400": a word followed by a 4-digit room number.
     /// (Shorter numbers are left alone here so course codes like "CS 161" aren't taken for rooms.)
     private static let buildingRoom = Patterns.regex(#"\b([A-Za-z]{2,12}\.?\s?\d{4}[A-Za-z]?)\b"#)
 
     /// The text right after the date: "fri 7pm ackerman ballroom" → "ackerman ballroom".
-    /// It must be short and end in a place word (plus optional room), or be "building room" ("ms 6229").
+    /// It must be short and end in a place word (plus optional room), or be "building room" ("ms 4120").
     private static let trailingSegment = Patterns.regex(#"^[\s,]*(?:(?:at|in)\s+)?([^,;.!?\n]+?)\s*(?=$|[,;.!?\n]|\s(?:with|for|about|re|to)\b)"#)
     /// The whole text is a place name: "Royce Hall", "Student Activities Center", "Boelter Lab 2444".
     /// Weak place words (lab, room, park) need a 3–4 digit room, so "physics lab", "Lab 6" and "study room" aren't.
@@ -136,7 +136,7 @@ public enum LocationFinder {
 
     private static let keepLowercase: Set<String> = ["the", "of", "and", "at", "on", "in", "for", "to", "with", "by"]
 
-    /// "ms 6229" → "MS 6229", "dodd hall 166" → "Dodd Hall 166"; mixed-case text is left as typed.
+    /// "ms 4120" → "MS 4120", "dodd hall 166" → "Dodd Hall 166"; mixed-case text is left as typed.
     static func tidy(_ raw: String) -> String {
         let s = raw.split(whereSeparator: \.isWhitespace).joined(separator: " ")
             .trimmingCharacters(in: CharacterSet.whitespaces.union(.punctuationCharacters))

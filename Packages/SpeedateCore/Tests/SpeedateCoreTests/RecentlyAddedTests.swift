@@ -36,8 +36,8 @@ final class RecentlyAddedTests: XCTestCase {
 
     func testUndoRemovesIt() {
         var r = list()
-        r.add(draft("Midterm 1", date(10, 9, 9), date(10, 9, 9, 50)), eventID: "a", in: demo)
-        r.add(draft("Midterm 2", date(11, 6, 9), date(11, 6, 9, 50)), eventID: "b", in: demo)
+        r.add(draft("Midterm 1", date(10, 21, 9), date(10, 21, 9, 50)), eventID: "a", in: demo)
+        r.add(draft("Midterm 2", date(11, 18, 9), date(11, 18, 9, 50)), eventID: "b", in: demo)
         r.remove(eventID: "a", in: demo)
         XCTAssertEqual(r.items.map(\.title), ["Midterm 2"])
         r.remove(eventID: "zzz", in: demo)  // unknown: nothing happens
@@ -62,26 +62,26 @@ final class RecentlyAddedTests: XCTestCase {
 
     func testLines() {
         var r = list()
-        r.add(draft("Midterm 1", date(10, 9, 9), date(10, 9, 9, 50)), eventID: "1", in: demo)
+        r.add(draft("Midterm 1", date(10, 21, 9), date(10, 21, 9, 50)), eventID: "1", in: demo)
         r.add(draft("Project", date(12, 4, 23, 44), date(12, 4, 23, 59), deadline: true), eventID: "2", in: demo)
         r.add(draft("Reading day", date(12, 5, 0), date(12, 6, 0), allDay: true), eventID: "3", in: demo)
         r.add(draft("", date(10, 7, 19), date(10, 7, 20)), eventID: "4", in: demo)
         XCTAssertEqual(r.items.map { r.line(for: $0).title }, ["Untitled event", "Reading day", "Project", "Midterm 1"])
         XCTAssertEqual(r.items.map { r.line(for: $0).detail },
-                       ["Wed Oct 7, 7:00 PM", "Sat Dec 5", "due Fri Dec 4, 11:59 PM", "Fri Oct 9, 9:00 AM"])
+                       ["Wed Oct 7, 7:00 PM", "Sat Dec 5", "due Fri Dec 4, 11:59 PM", "Wed Oct 21, 9:00 AM"])
     }
 
     func testCalendarNameOnlyWhenMoreThanOneCalendar() {
         var r = list()
-        r.add(draft("Midterm 1", date(10, 9, 9), date(10, 9, 9, 50)), eventID: "1", in: demo)
-        r.add(draft("Midterm 2", date(11, 6, 9), date(11, 6, 9, 50)), eventID: "2", in: demo)
+        r.add(draft("Midterm 1", date(10, 21, 9), date(10, 21, 9, 50)), eventID: "1", in: demo)
+        r.add(draft("Midterm 2", date(11, 18, 9), date(11, 18, 9, 50)), eventID: "2", in: demo)
         XCTAssertFalse(r.showsCalendar)
-        XCTAssertEqual(r.line(for: r.items[0]).detail, "Fri Nov 6, 9:00 AM")
+        XCTAssertEqual(r.line(for: r.items[0]).detail, "Wed Nov 18, 9:00 AM")
 
         r.add(draft("Dinner with sam", date(10, 7, 19), date(10, 7, 20)), eventID: "3", in: home)
         XCTAssertTrue(r.showsCalendar)
         XCTAssertEqual(r.items.map { r.line(for: $0).detail },
-                       ["Wed Oct 7, 7:00 PM · Home", "Fri Nov 6, 9:00 AM · Speedate Demo", "Fri Oct 9, 9:00 AM · Speedate Demo"])
+                       ["Wed Oct 7, 7:00 PM · Home", "Wed Nov 18, 9:00 AM · Speedate Demo", "Wed Oct 21, 9:00 AM · Speedate Demo"])
 
         // Once the other calendar's event has been undone, the names go again.
         r.remove(eventID: "3", in: home)
@@ -106,7 +106,7 @@ final class RecentlyAddedTests: XCTestCase {
 
     func testLinks() {
         var r = list()
-        r.add(draft("Midterm 1", date(10, 9, 9), date(10, 9, 9, 50)), eventID: "AB12:CD-34", in: demo)
+        r.add(draft("Midterm 1", date(10, 21, 9), date(10, 21, 9, 50)), eventID: "AB12:CD-34", in: demo)
         r.add(draft("Dinner", date(10, 7, 19), date(10, 7, 20)), eventID: "spd0a1b2c3", in: google)
         // Google: the event's page (eid = base64url of "<event id> <calendar id>", no padding).
         let eid = Data("spd0a1b2c3 abc123@group.calendar.google.com".utf8).base64EncodedString()

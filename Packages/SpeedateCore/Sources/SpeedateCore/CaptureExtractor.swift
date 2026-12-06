@@ -121,7 +121,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         let hasSchedule = rows.contains { row in
             let text = Shorthand.expand(Self.expandDayLetters(row.text))
             if RepeatFinder.find(in: text) != nil { return true }
-            // Only a labelled class line ("Office hours: Mon 3–3:50pm, Fri 2–3pm"), not a sentence in an email.
+            // Only a labelled class line ("Office hours: Tue 4–4:50pm, Thu 1–2pm"), not a sentence in an email.
             guard let m = Self.lineLabel.firstMatch(in: text), Self.scheduleWord.matches(in: text.substring(m.range(at: 1))),
                   Self.weekdayWord.matches(in: text) else { return false }
             return finder.find(in: text, now: now, calendar: calendar).contains { $0.hasTime }
@@ -203,7 +203,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
 
         // A list is one event per line, each with its own title and date, so a date never takes the next line's time:
         // every line has its own day, and either every line has its own time or none does
-        // ("Midterm 1: 9:00 am – 9:50 am Friday, October 9" / "Final exam: 3:00 pm – 6:00 pm Monday, December 14").
+        // ("Midterm 1: 9:00 am – 9:50 am Wednesday, October 21" / "Final exam: 3:00 pm – 6:00 pm Tuesday, December 8").
         // Anything else (a flyer's "Friday, December 4" above "7–10 PM", a paragraph that wraps) joins across lines.
         // A list can sit inside a bigger block (a heading above, a paragraph below): only its run of dated lines splits.
         blocks = blocks.flatMap { block -> [Block] in
@@ -516,7 +516,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
               first.contains(where: \.isLetter), !Self.isLabel(first),
               finder.find(in: Shorthand.expand(first), now: now, calendar: calendar).isEmpty else { return nil }
         // Only when the other cells are just the date, time and place: with another text cell ("Week 9 | Tue Nov 24 |
-        // Midterm 2 | MS 6229") the first column is a label like "Week 9" and the usual rules pick the title.
+        // Midterm 2 | MS 4120") the first column is a label like "Week 9" and the usual rules pick the title.
         let others = row.cells.dropFirst().map { $0.text.trimmingCharacters(in: .whitespaces) }
         let hasOtherText = others.contains { cell in
             cell.contains(where: \.isLetter) && !Self.notAPlace.matches(in: cell) && !Self.allDayCell.matches(in: cell)
@@ -810,7 +810,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                 c.confident && (block.heading != nil && !block.isListItem || Self.hasLargestLine(block)) ? c : nil
             }
             if let title = rowNameCell(block.rows[rowIndex], now: now, calendar: calendar) {
-                // A table row that names itself in its first cell ("Midterm 1 | Fri Oct 9 | …"): that's its title,
+                // A table row that names itself in its first cell ("Midterm 1 | Wed Oct 21 | …"): that's its title,
                 // even under a bigger heading ("Exams and deadlines"), which stays context.
                 draft.title = title
                 draft.titleConfidence = .confident
@@ -933,7 +933,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                     }
                 }
                 if Self.notAPlace.matches(in: draft.location) { draft.location = "" }
-                // On a course's page, exams and deadlines take its code ("PHY 216 Midterm 1", "MTH 61 Problem Set 8").
+                // On a course's page, exams and deadlines take its code ("PHY 216 Midterm 1", "MTH 47 Problem Set 8").
                 let named = Self.examTitle.matches(in: draft.title) || draft.isDeadline || (row.isTable && rowNameCell(row, now: readAt, calendar: calendar) != nil)
                 if named, !draft.title.isEmpty, !(Self.speaker.matches(in: row.clean) && !Self.isLabel(row.clean)),
                    let course = course(above: row, block: block, allRows: allRows, now: readAt, calendar: calendar, headingsOnly: true),
@@ -982,7 +982,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                 } else if hits.count > 1 {
                     draft.location = ""
                 }
-                // "Office hours: Mon 3–3:50pm, Fri 2–3pm" / "Both in Paper Hall 212.": the next line gives the place.
+                // "Office hours: Tue 4–4:50pm, Thu 1–2pm" / "Both in Paper Hall 212.": the next line gives the place.
                 if draft.location.isEmpty, let next = allRows.filter({ $0.y > row.y }).min(by: { $0.y < $1.y }),
                    let m = Self.sharedPlaceLine.firstMatch(in: next.clean) {
                     draft.location = next.clean.substring(m.range(at: 1)).trimmingCharacters(in: .whitespaces)

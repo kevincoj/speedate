@@ -188,9 +188,9 @@ enum SelfCheck {
 
         // A Math 47 exam list, as if captured on Tue Dec 1 2026 at 9 AM, at the text size of the real capture
         // (about 12–13 pt on screen; the real 1010 × 174 px capture reads and finds its events in about 120 ms).
-        guard let picture = CaptureController.picture(["Midterm 1: 9:00 am - 9:50 am Friday, October 9",
-                                                       "Midterm 2: 9:00 am - 9:50 am Friday, November 6",
-                                                       "Final exam: 3:00 pm - 6:00 pm Monday, December 14"], fontSize: 13, width: 420)
+        guard let picture = CaptureController.picture(["Midterm 1: 9:00 am - 9:50 am Wednesday, October 21",
+                                                       "Midterm 2: 9:00 am - 9:50 am Wednesday, November 18",
+                                                       "Final exam: 3:00 pm - 6:00 pm Tuesday, December 8"], fontSize: 13, width: 420)
         else { check(false, "Checklist: draw the test picture"); return }
         let now = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 9))!
         let extractor = CaptureExtractor()
@@ -365,7 +365,7 @@ enum SelfCheck {
         check(!checklist.holdForNewCapture() && !quickAdd.isShown && !checklist.isShown,
               "Checklist: no changes anywhere, a row open in the full popup: ⇧⌘E goes straight to a new capture")
         capture.present(result, near: point)
-        checklist.press(.character("3"))
+        checklist.press(.character("4"))
         checklist.typeInBox("pm")
         checklist.press(.enter)
 
@@ -411,7 +411,7 @@ enum SelfCheck {
         StatusMenu.fill(menu, model: model, .init())
         let recent = recentLines(menu)
         print("      Menu: Recently added = \(recent)")
-        check(recent == ["Midterm 2\tFri Nov 6, 9:00 AM", "Midterm 1\tFri Oct 9, 9:00 AM"],
+        check(recent == ["Midterm 2\tWed Nov 18, 9:00 AM", "Midterm 1\tWed Oct 21, 9:00 AM"],
               "Menu: “Recently added” lists the 2 events just added, newest first, with date and time (one calendar: no name)")
         check(menu.items.first { $0.title.hasPrefix("Midterm 2") }?.isEnabled == true, "Menu: a recent event can be clicked")
 
@@ -661,8 +661,8 @@ enum SelfCheck {
         let classes = Destination(provider: .google, calendarID: "classes", calendarName: "Classes")
         let home = Destination(provider: .apple, calendarID: "Home", calendarName: "Home")
         let events = [
-            CalendarEvent(id: "m1", destination: classes, title: "Midterm 1", start: at(10, 9, 9), end: at(10, 9, 9, 50)),
-            CalendarEvent(id: "m2", destination: classes, title: "Midterm 2", start: at(11, 6, 9), end: at(11, 6, 9, 50), guestCount: 3, isRecurring: true),
+            CalendarEvent(id: "m1", destination: classes, title: "Midterm 1", start: at(10, 21, 9), end: at(10, 21, 9, 50)),
+            CalendarEvent(id: "m2", destination: classes, title: "Midterm 2", start: at(11, 18, 9), end: at(11, 18, 9, 50), guestCount: 3, isRecurring: true),
             CalendarEvent(id: "d1", destination: home, title: "Dinner with Sam", start: at(10, 7, 19), end: at(10, 7, 20)),
             CalendarEvent(id: "r1", destination: home, title: "Review", start: at(10, 8, 10), end: at(10, 8, 11), guestCount: 2),
             CalendarEvent(id: "s1", destination: Destination(provider: .apple, calendarID: "speedtest changes", calendarName: "speedtest changes"),
@@ -725,7 +725,7 @@ enum SelfCheck {
         quickAdd.typeInTopBox("/move mid")
         settle()
         print("      /move mid: \(quickAdd.shownCommandLines)")
-        check(quickAdd.shownCommandLines.count == 2 && quickAdd.shownCommandLines[0] == "Midterm 1    Fri Oct 9, 9:00–9:50 AM    Classes"
+        check(quickAdd.shownCommandLines.count == 2 && quickAdd.shownCommandLines[0] == "Midterm 1    Wed Oct 21, 9:00–9:50 AM    Classes"
               && quickAdd.shownCommandLines[1].hasPrefix("Midterm 2"), "Commands: “/move mid” lists the matches, soonest first, each with its calendar's name")
         check(fetches == 1, "Commands: your calendar is read once when “/” is typed, then filtered as you type (\(fetches) reads)")
         quickAdd.pressKey(125, String(Character(UnicodeScalar(NSDownArrowFunctionKey)!)))
@@ -737,7 +737,7 @@ enum SelfCheck {
               && quickAdd.shownCommandLines.contains("Repeating event: only this one changes."),
               "Commands: guests and repeating-event warnings show before confirming")
         quickAdd.typeInTopBox("/move Midterm 2 to fri 3pm")
-        check(quickAdd.shownCommandLines.dropFirst().first == "Fri Nov 6, 9:00–9:50 AM  →  Fri Oct 9, 3:00–3:50 PM",
+        check(quickAdd.shownCommandLines.dropFirst().first == "Wed Nov 18, 9:00–9:50 AM  →  Fri Oct 9, 3:00–3:50 PM",
               "Commands: the popup shows old → new, keeping the length")
         quickAdd.pressKey(36, "\r")
         waitFor { model.lastCommandBubble != nil }

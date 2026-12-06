@@ -13,9 +13,9 @@ Press a hotkey, drag a box around anything with a date in it (an email, a course
 - **Capture (⇧⌘E):** drag over part of the screen. Speedate reads the text on your Mac, finds the dates and builds events from what's around them: title, date and time, place, and a note with the text it read.
   - One event opens a small popup with the fields filled in. Fields it's unsure of are shown as guesses, ready to be typed over.
   - Two or more open a checklist: upcoming events are ticked and past ones aren't. Type on a row to change it ("fri 3pm", "in Royce 190"), Space to tick, Enter to add.
-- **Quick-add (⇧⌘D):** type `math 27b office hours thurs 3-4pm ms 6229` and press Enter.
+- **Quick-add (⇧⌘D):** type `math 27b office hours thurs 3-4pm ms 4120` and press Enter.
 - **Deadlines vs. events:** "due Fri 11:59pm" becomes a short deadline entry ending at that time, not a one-hour meeting.
-- **Reads dates the way people write them:** "tmr 7p", "next Tuesday 2–3pm", "Thu 29-Oct", "Dec 6 from 12–3pm", "Due Date: Saturday, December 12, 2026 9:00 AM". Relative dates in a chat or email count from when the message was written ("Yesterday 9:41 PM … dinner tmr?"), not from when you capture it.
+- **Reads dates the way people write them:** "tmr 7p", "next Tuesday 2–3pm", "Thu 29-Oct", "Dec 6 from 12–3pm", "Due Date: Friday, December 11, 2026 9:00 AM". Relative dates in a chat or email count from when the message was written ("Yesterday 9:41 PM … dinner tmr?"), not from when you capture it.
 - **Move or delete an event (/move, /delete):** in quick-add, type `/move midterm` or `/delete dinner` (also /mv, /reschedule, /del, /rm, /cancel). Your upcoming events (next 60 days, or the day you name: `/delete math 47 tue`, `/cancel lecture dec 15`), show as you type with their calendar's name (Google: only calendars you own; Apple: calendars you can change, with a warning on events someone else organized); ↑/↓ and Enter pick one. For a move, type the new time (`fri 3pm`): the length stays the same and the popup shows old → new (a bare hour like "9" takes morning or evening from the event, marked as a guess). A delete asks once more. Guests are never notified, a repeating event changes only that occurrence, and both end with Undo (plus "Undo delete" in the menu for 10 minutes).
 - **Click a bubble** ("Added", "Moved"…) to open that event in your calendar.
 - **Recently added:** the menu bar menu lists the last 5 events Speedate added; click one to open it in your calendar.
@@ -80,7 +80,7 @@ You need macOS 14 or later and Xcode 27 (what it is developed and tested with; o
 
 ## Known limits
 
-- English only, and dates in US style (month first for "12/5"; "12-Nov" is day-month).
+- English only, and dates in US style (month first for "12/5"; "29-Oct" is day-month).
 - Repeating events ("every Tue/Thu 2–3:15") aren't understood yet: only the next one is found.
 - The rules are tuned on real screenshots but are still rules: an unusual layout can give a wrong title or miss a date. Guesses are shown as guesses, and the full text is kept in the notes.
 - A first capture several seconds after the last one can take up to ~200 ms longer than the next one, while the system's text reader wakes up. Very large captures (a whole page of text) can exceed the 300 ms target.

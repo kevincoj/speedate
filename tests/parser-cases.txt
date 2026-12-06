@@ -33,7 +33,7 @@ cs 35l project due dec 10               | *                      | deadline all-
 midterm in 2 days dodd hall 6969        | Midterm                | all-day Wed Dec 2                    | Dodd Hall 6969
 study group fri 4pm dodd hall 166       | *                      | *                                    | Dodd Hall 166
 club social fri 7pm ackerman ballroom   | *                      | *                                    | Ackerman Ballroom
-math 27b office hours thurs 3-4pm ms 6229 | Math 27b office hours | *                                   | MS 6229
+math 27b office hours thurs 3-4pm ms 4120 | Math 27b office hours | *                                   | MS 4120
 lab meeting thurs 2pm boelter 3400A     | *                      | *                                    | Boelter 3400A
 coffee w/ alex sat 10am @ blue bottle   | *                      | *                                    | Blue Bottle
 meet at 5pm at royce hall               | *                      | * 5:00 PM–*                          | Royce Hall
@@ -125,15 +125,15 @@ OH 3P-4P FRI                            | *                      | Fri Dec 4 3:0
 FINAL EXAM DEC 5 9A                     | *                      | Sat Dec 5 9:00 AM–10:00 AM           | *
 
 # Bug 2026-12-01 (class schedule table): day-month dates. The date wins over a weekday; a weekday that doesn't match makes it a guess.
-quiz 12-Nov                             | Quiz                   | all-day Thu Nov 12                   | -
-quiz 12 Nov                             | Quiz                   | all-day Thu Nov 12                   | -
-quiz Nov-12                             | Quiz                   | all-day Thu Nov 12                   | -
-quiz 12-Nov-2026                        | Quiz                   | all-day Thu Nov 12                   | -
-Thu 29-Oct No Class                     | No Class               | all-day Thu Nov 12                   | -
-Wed 12-Nov No Class                     | No Class               | all-day Wed Nov 12 2025              | -
+quiz 26-Nov                             | Quiz                   | all-day Thu Nov 26                   | -
+quiz 26 Nov                             | Quiz                   | all-day Thu Nov 26                   | -
+quiz Nov-26                             | Quiz                   | all-day Thu Nov 26                   | -
+quiz 26-Nov-2026                        | Quiz                   | all-day Thu Nov 26                   | -
+Thu 26-Nov No Class                     | No Class               | all-day Thu Nov 26                   | -
+Wed 26-Nov No Class                     | No Class               | all-day Wed Nov 26 2025              | -
 Thu 12-Feb quiz                         | Quiz                   | all-day Thu Feb 12                   | -
 Fri 12-Feb quiz                         | Quiz                   | all-day Fri Feb 12 2027 (sure)       | -
-Fri 12-Nov party                        | Party                  | all-day Thu Nov 12 (guess)           | -
+Fri 26-Nov party                        | Party                  | all-day Thu Nov 26 (guess)           | -
 review 3-Dec 5pm                        | Review                 | Thu Dec 3 5:00 PM–6:00 PM            | -
 
 # Session 2 rules (decided 2026-11-30): hour before a day needs a context word; bare ranges; ordinals
@@ -156,8 +156,8 @@ dentist on the 15th 3pm                 | Dentist                | Tue Dec 15 3:
 [now Tue Dec 1 2026 9:00 AM] test tmr 3pm  | Test               | Wed Dec 2 3:00 PM–4:00 PM (sure)     | *
 [now Tue Oct 6 2026 6:00 PM] dinner with sam tmr 7 | Dinner with sam | Wed Oct 7 7:00 PM–8:00 PM | -
 
-[now Tue Oct 6 2026 6:00 PM] midterm fri oct 9 9:00–9:50 AM | Midterm | Fri Oct 9 9:00 AM–9:50 AM | -
-[now Tue Oct 6 2026 6:00 PM] midterm fri oct 9 9:00-9:50 AM | Midterm | Fri Oct 9 9:00 AM–9:50 AM | -
+[now Tue Oct 6 2026 6:00 PM] midterm wed oct 21 9:00–9:50 AM | Midterm | Wed Oct 21 9:00 AM–9:50 AM | -
+[now Tue Oct 6 2026 6:00 PM] midterm wed oct 21 9:00-9:50 AM | Midterm | Wed Oct 21 9:00 AM–9:50 AM | -
 
 # /move (bug 2026-12-02, rule refined by owner same day): what's typed after "to", for the event in [move Title · its time].
 # A bare hour: a context word (typed, else in the title: dinner → PM, breakfast → AM) first; then an evening original

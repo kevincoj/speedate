@@ -104,7 +104,7 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
     private static let numeric = Patterns.regex(#"(?:\b(\#(wd))\.?,?\s+)?(?<![\d/.:])\b(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?(?![\d/])"#)
     /// "Nov 12", "Nov-12", "Thu, Nov 12, 2026".
     private static let monthFirst = Patterns.regex(#"(?:\b(\#(wd))\.?,?\s+)?\b(\#(mon))\.?(?:\s+|-)(\d{1,2})(?:st|nd|rd|th)?\b(?:(?:,?\s+|-)((?:19|20)\d{2})\b)?"#)
-    /// "12 Nov", "12-Nov", "12-Nov-2026", "Thu 29-Oct" (class schedules).
+    /// "12 Nov", "29-Oct", "29-Oct-2026", "Thu 29-Oct" (class schedules).
     private static let dayFirst = Patterns.regex(#"(?:\b(\#(wd))\.?,?\s+)?(?<![\d/:.-])\b(\d{1,2})(?:st|nd|rd|th)?(?:\s+(?:of\s+)?|-)(\#(mon))\b\.?(?:(?:,?\s+|-)((?:19|20)\d{2})\b)?"#)
     private static let nextWeek = Patterns.regex(#"\bnext\s+week\b"#)
     private static let inN = Patterns.regex(#"\bin\s+(\d{1,2}|\#(numberWords))\s+(days?|weeks?)\b"#)
@@ -254,7 +254,7 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         }
         for m in dayLetters.allMatches(in: text) where free(m.range) {
             let code = text.substring(m.range(at: 1)).lowercased()
-            // "MTH 61 •": a course code made of day letters, not days.
+            // "MTH 47 •": a course code made of day letters, not days.
             let after = (text as NSString).substring(from: NSMaxRange(m.range))
             if Self.courseNumberAfter.firstMatch(in: after) != nil { continue }
             if let days = Self.classDays(code) {
@@ -708,7 +708,7 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
                 date = calendar.date(from: c) ?? date
                 movedAhead = true
             }
-            // No year, and the weekday only fits an earlier year: a schedule that has already happened ("Wed 12-Nov"
+            // No year, and the weekday only fits an earlier year: a schedule that has already happened ("Wed 29-Oct"
             // on last year's syllabus → 2025; "Thu 12-Feb" → this past February, not next). An upcoming date is never
             // moved ("Saturday, Dec 6" stays Sun Dec 6, as a guess).
             if year == nil, let named, named != calendar.component(.weekday, from: date) {

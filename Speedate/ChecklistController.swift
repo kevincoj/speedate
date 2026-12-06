@@ -547,7 +547,7 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
     var messageText: String { message.stringValue }
     var rows: [Checklist.Row] { list.rows }
     var cursor: Int { list.cursor }
-    /// What each row shows on screen: "☑ Mon Dec 14, 3:00 PM–6:00 PM · Final exam · <tag>".
+    /// What each row shows on screen: "☑ Tue Dec 8, 3:00–6:00 PM · Final exam · <tag>".
     var shownRows: [String] { rowViews.map(\.summary) }
     /// The question boxes as shown: "⚠ Which year? [2026] · 4 rows wait …" or "✓ Year: 2026".
     var shownQuestions: [String] { questionViews.map(\.summary) }

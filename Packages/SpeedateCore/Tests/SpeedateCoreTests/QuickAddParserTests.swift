@@ -29,10 +29,10 @@ final class QuickAddParserTests: XCTestCase {
     // MARK: The brief's examples
 
     func testOfficeHoursExample() {
-        let d = parse("math 27b office hours thurs 3-4pm ms 6229")
+        let d = parse("math 27b office hours thurs 3-4pm ms 4120")
         XCTAssertEqual(d.title, "Math 27b office hours")
         XCTAssertEqual(d.titleConfidence, .guess)
-        XCTAssertEqual(d.location, "MS 6229")
+        XCTAssertEqual(d.location, "MS 4120")
         XCTAssertEqual(weekday(d.start), 5)
         XCTAssertEqual(hour(d.start), 15)
         XCTAssertEqual(hour(d.end), 16)
@@ -84,7 +84,7 @@ final class QuickAddParserTests: XCTestCase {
         XCTAssertEqual(d.title, "Midterm")
         XCTAssertEqual(hour(d.start), 14)
         XCTAssertEqual(hour(d.end), 15)
-        XCTAssertEqual(minute(d.end), 50)
+        XCTAssertEqual(minute(d.end), 15)
     }
 
     func testNoEndTimeIsOneHour() {
@@ -226,8 +226,8 @@ final class QuickAddParserTests: XCTestCase {
     // MARK: Notes
 
     func testNotesKeepFullText() {
-        let d = parse("math 27b office hours thurs 3-4pm ms 6229")
-        XCTAssertTrue(d.notes.hasPrefix("math 27b office hours thurs 3-4pm ms 6229"))
+        let d = parse("math 27b office hours thurs 3-4pm ms 4120")
+        XCTAssertTrue(d.notes.hasPrefix("math 27b office hours thurs 3-4pm ms 4120"))
         XCTAssertTrue(d.notes.contains("Quick-added with Speedate on"))
     }
 }

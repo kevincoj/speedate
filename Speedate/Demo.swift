@@ -570,10 +570,10 @@ final class Demo {
         expect(shown, "Scene 1: the checklist appears after the drag")
         let rows = checklist.rows
         let wanted: [(String, String, String, Bool)] = [
-            ("Midterm 1", "Fri Oct 9, 9:00–9:50 AM", "Pine Hall 120", false),
-            ("Midterm 2", "Fri Nov 6, 9:00–9:50 AM", "Pine Hall 120", false),
+            ("Midterm 1", "Wed Oct 21, 9:00–9:50 AM", "Pine Hall 120", false),
+            ("Midterm 2", "Wed Nov 18, 9:00–9:50 AM", "Pine Hall 120", false),
             ("Project", "Fri Dec 4, 11:59 PM", "", true),
-            ("Final exam", "Mon Dec 14, 3:00 PM–6:00 PM", "Pine Hall 120", false),
+            ("Final exam", "Tue Dec 8, 3:00–6:00 PM", "Pine Hall 120", false),
         ]
         note("Scene 1 rows: " + rows.map { "\($0.ticked ? "☑" : "☐") \($0.draft.title) · \(Self.when($0.draft)) · \($0.draft.location)\($0.draft.isDeadline ? " · deadline" : "")" }.joined(separator: " | "))
         expect(rows.count == 4, "Scene 1: 4 rows (got \(rows.count))")
@@ -602,7 +602,7 @@ final class Demo {
         note("Scene 1 read back from the demo account: " + saved.map { "\($0.title) · \(Self.when($0))" }.joined(separator: " | "))
         expect(saved.map(\.title) == ["Midterm 1", "Midterm 2", "Project", "Final exam"], "Scene 1: the 4 events are really in the demo account's Google Calendar")
 
-        // Ending: the demo account's Google Calendar, Schedule view: all four (Oct 23 → Dec 7) on one screen.
+        // Ending: the demo account's Google Calendar, Schedule view: all four (Oct 21 → Dec 8) on one screen.
         let listed = await schedule.value
         model.bubble.hide()
         await wait(0.2)
@@ -1357,10 +1357,10 @@ final class StageView: NSView {
 
         text("Exams and deadlines", NSPoint(x: x, y: 96), size: 16.5, weight: .bold, serif: true)
         let rows: [[String]] = [
-            ["Midterm 1", "Fri Oct 9", "9:00–9:50 AM", "Pine Hall 120"],
-            ["Midterm 2", "Fri Nov 6", "9:00–9:50 AM", "Pine Hall 120"],
+            ["Midterm 1", "Wed Oct 21", "9:00–9:50 AM", "Pine Hall 120"],
+            ["Midterm 2", "Wed Nov 18", "9:00–9:50 AM", "Pine Hall 120"],
             ["Project", "Due Fri Dec 4, 11:59 PM", "", ""],
-            ["Final exam", "Mon Dec 14", "3:00 PM–6:00 PM", "Pine Hall 120"],
+            ["Final exam", "Tue Dec 8", "3:00–6:00 PM", "Pine Hall 120"],
         ]
         let cols: [CGFloat] = [0, 104, 214, 362]
         NSColor(white: 0.8, alpha: 1).setFill()

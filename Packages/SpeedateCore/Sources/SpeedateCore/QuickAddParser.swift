@@ -1,6 +1,6 @@
 import Foundation
 
-/// Turns typed text ("math 27b office hours thurs 3-4pm ms 6229") into an event draft.
+/// Turns typed text ("math 27b office hours thurs 3-4pm ms 4120") into an event draft.
 /// Rules only, no AI: fast enough to run on every keystroke.
 public final class QuickAddParser: @unchecked Sendable {  // only constants after init: safe to share between threads
     public static let deadlineLength: TimeInterval = 15 * 60

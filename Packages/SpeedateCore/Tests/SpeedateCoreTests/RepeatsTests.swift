@@ -67,7 +67,7 @@ final class RepeatsTests: XCTestCase {
     /// Capture, row edits and /move call the date reading directly, so it's checked there too.
     func testDayLettersWithoutATimeDontCrashTheDateReading() {
         let finder = DateFinder(screenText: true)
-        for text in ["ft meeting fri 2pm", "mr smith meeting fri 3pm", "Lecture MWF\nMidterm Fri Oct 9", "TTh section, final Mon Dec 14 3:00pm"] {
+        for text in ["ft meeting fri 2pm", "mr smith meeting fri 3pm", "Lecture MWF\nMidterm Wed Oct 21", "TTh section, final Tue Dec 8 3pm"] {
             let hits = finder.find(in: text, now: CaseTable.now, calendar: cal)
             XCTAssertTrue(hits.allSatisfy { !$0.ranges.isEmpty }, text)
         }

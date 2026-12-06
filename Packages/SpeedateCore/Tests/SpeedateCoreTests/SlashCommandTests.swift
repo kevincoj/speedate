@@ -46,9 +46,9 @@ final class SlashCommandTests: XCTestCase {
 
     func testWordStartsAnyCaseSoonestFirst() {
         let events = [
-            event("Midterm 2", date(11, 6, 9), minutes: 50),
-            event("Midterm 1", date(10, 9, 9), minutes: 50),
-            event("Math 47 midterm review", date(10, 22, 16)),
+            event("Midterm 2", date(11, 18, 9), minutes: 50),
+            event("Midterm 1", date(10, 21, 9), minutes: 50),
+            event("Math 47 midterm review", date(10, 20, 16)),
             event("Dinner with Sam", date(10, 7, 19)),
         ]
         func titles(_ q: String) -> [String] { EventSearch.matches(events, query: q, now: now, calendar: cal).map(\.title) }
@@ -120,7 +120,7 @@ final class SlashCommandTests: XCTestCase {
         XCTAssertEqual(q.words, ["midterm", "2"])
         XCTAssertNil(q.day)
         let math = EventSearch.parse("math 47 tue", now: now, calendar: cal)
-        XCTAssertEqual(math.words, ["math", "61"])
+        XCTAssertEqual(math.words, ["math", "47"])
         XCTAssertEqual(math.day, date(10, 6, 0))       // "tue" on a Tuesday is today, as in quick-add…
         XCTAssertEqual(math.nextWeek, date(10, 13, 0))  // …and next Tuesday if nothing is left today
         XCTAssertNil(EventSearch.parse("math 47 today", now: now, calendar: cal).nextWeek)
@@ -151,7 +151,7 @@ final class SlashCommandTests: XCTestCase {
     // MARK: The move parser (keeps the length)
 
     func testMoveKeepsTheLength() {
-        let midterm = event("Midterm 2", date(11, 6, 9), minutes: 50)
+        let midterm = event("Midterm 2", date(11, 18, 9), minutes: 50)
         let plan = MovePlanner.plan(midterm, typed: "fri 3pm", now: now, calendar: cal)!
         XCTAssertEqual(plan.start, date(10, 9, 15))
         XCTAssertEqual(plan.end, date(10, 9, 15, 50))
@@ -160,13 +160,13 @@ final class SlashCommandTests: XCTestCase {
     }
 
     func testMoveDayOnlyKeepsTheTimeAndTimeOnlyKeepsTheDay() {
-        let midterm = event("Midterm 2", date(11, 6, 9), minutes: 50)
+        let midterm = event("Midterm 2", date(11, 18, 9), minutes: 50)
         let dayOnly = MovePlanner.plan(midterm, typed: "fri", now: now, calendar: cal)!
-        XCTAssertEqual(dayOnly.start, date(10, 9, 11))
-        XCTAssertEqual(dayOnly.end, date(10, 9, 11, 50))
+        XCTAssertEqual(dayOnly.start, date(10, 9, 9))
+        XCTAssertEqual(dayOnly.end, date(10, 9, 9, 50))
         let timeOnly = MovePlanner.plan(midterm, typed: "3pm", now: now, calendar: cal)!
-        XCTAssertEqual(timeOnly.start, date(11, 6, 15))
-        XCTAssertEqual(timeOnly.end, date(11, 6, 15, 50))
+        XCTAssertEqual(timeOnly.start, date(11, 18, 15))
+        XCTAssertEqual(timeOnly.end, date(11, 18, 15, 50))
         let dated = MovePlanner.plan(midterm, typed: "dec 1 9:30am", now: now, calendar: cal)!
         XCTAssertEqual(dated.start, date(12, 1, 9, 30))
     }
@@ -338,7 +338,7 @@ final class SlashCommandTests: XCTestCase {
     func testFetchesOnceOnSlashThenFiltersLocally() async {
         var fetches = 0
         var clock = now
-        let events = [event("Midterm 1", date(10, 9, 9), minutes: 50), event("Midterm 2", date(11, 6, 9), minutes: 50)]
+        let events = [event("Midterm 1", date(10, 21, 9), minutes: 50), event("Midterm 2", date(11, 18, 9), minutes: 50)]
         let session = SlashSession(now: { clock }, calendar: cal) { _ in fetches += 1; return events }
         session.textChanged("/")
         await session.waitForFetches()
@@ -364,8 +364,8 @@ final class SlashCommandTests: XCTestCase {
 
     @MainActor
     func testPickMoveAndConfirm() async {
-        let midterm = event("Midterm 2", date(11, 6, 9), minutes: 50, guests: 3, recurring: true)
-        let session = SlashSession(now: { self.now }, calendar: cal) { _ in [midterm, self.event("Midterm 1", self.date(10, 9, 9))] }
+        let midterm = event("Midterm 2", date(11, 18, 9), minutes: 50, guests: 3, recurring: true)
+        let session = SlashSession(now: { self.now }, calendar: cal) { _ in [midterm, self.event("Midterm 1", self.date(10, 21, 9))] }
         session.textChanged("/")
         XCTAssertEqual(session.enter(), .setText("/move "))  // Enter fills in the command
         session.textChanged("/mv mid")
@@ -381,7 +381,7 @@ final class SlashCommandTests: XCTestCase {
         guard case .move(_, let plan?, let notes, nil) = session.state else { return XCTFail("\(session.state)") }
         XCTAssertEqual(plan.start, date(10, 9, 15))
         XCTAssertEqual(notes, ["Has 3 guests: they won't be notified.", "Repeating event: only this one changes."])
-        XCTAssertEqual(session.oldToNew, "Fri Nov 6, 9:00–9:50 AM  →  Fri Oct 9, 3:00–3:50 PM")
+        XCTAssertEqual(session.oldToNew, "Wed Nov 18, 9:00–9:50 AM  →  Fri Oct 9, 3:00–3:50 PM")
         XCTAssertEqual(session.enter(), .perform(.move(midterm, start: date(10, 9, 15), end: date(10, 9, 15, 50), isAllDay: false)))
 
         // Backspace into the event's name goes back to searching.
@@ -457,7 +457,7 @@ final class SlashCommandTests: XCTestCase {
 
     @MainActor
     func testUndoMove() async throws {
-        let midterm = event("Midterm 2", date(11, 6, 9), minutes: 50)
+        let midterm = event("Midterm 2", date(11, 18, 9), minutes: 50)
         let fake = FakeCalendar([midterm])
         var recent = RecentlyAdded(timeZone: Self.la)
         let runner = CommandRunner(editor: fake)
@@ -467,8 +467,8 @@ final class SlashCommandTests: XCTestCase {
         XCTAssertEqual(done.bubbleDetail(calendar: cal), "Fri Oct 9, 3:00 PM")
         XCTAssertEqual(recent.items.map { recent.line(for: $0).detail }, ["Fri Oct 9, 3:00 PM"])  // to the top, new time
         try await runner.undo(done, recent: &recent)
-        XCTAssertEqual(fake.events[midterm.id]?.start, date(11, 6, 9))
-        XCTAssertEqual(fake.events[midterm.id]?.end, date(11, 6, 9, 50))
+        XCTAssertEqual(fake.events[midterm.id]?.start, date(11, 18, 9))
+        XCTAssertEqual(fake.events[midterm.id]?.end, date(11, 18, 9, 50))
         XCTAssertTrue(recent.items.isEmpty)  // it wasn't listed before
     }
 
@@ -538,7 +538,7 @@ final class SlashCommandTests: XCTestCase {
         let json = """
         {"items":[
           {"id":"a1","status":"confirmed","summary":"Midterm 2","location":"Pine Hall 120",
-           "start":{"dateTime":"2026-11-06T09:00:00-08:00"},"end":{"dateTime":"2026-11-06T09:50:00-08:00"},
+           "start":{"dateTime":"2026-11-18T09:00:00-08:00"},"end":{"dateTime":"2026-11-18T09:50:00-08:00"},
            "organizer":{"email":"classes@group.calendar.google.com","self":true},
            "attendees":[{"email":"me@example.com","self":true},{"email":"a@example.com"},{"email":"b@example.com"},
                         {"email":"room@resource.calendar.google.com","resource":true}]},
@@ -558,7 +558,7 @@ final class SlashCommandTests: XCTestCase {
         XCTAssertEqual(page.events.map(\.id), ["a1", "b2_20261013T170000Z", "c3", "e5"])
         XCTAssertEqual(page.events[0].guestCount, 2)  // not you, not the room
         XCTAssertEqual(page.events[0].location, "Pine Hall 120")
-        XCTAssertEqual(page.events[0].end, date(11, 6, 9, 50))
+        XCTAssertEqual(page.events[0].end, date(11, 18, 9, 50))
         XCTAssertTrue(page.events[1].isRecurring)
         XCTAssertTrue(page.events[2].isAllDay)
         XCTAssertEqual(page.events[2].start, date(10, 20, 0))

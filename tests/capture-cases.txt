@@ -38,13 +38,13 @@ now: Tue Dec 1 2026 10:00 AM
 text:
 [20] CS 35L Schedule
 Week | Date | Topic | Room
-Week 9 | Tue Nov 24 | Midterm 2 | MS 6229
-Week 10 | Tue Dec 8 | Final review | MS 6229
+Week 9 | Tue Nov 24 | Midterm 2 | Pine Hall 214
+Week 10 | Tue Dec 8 | Final review | Pine Hall 214
 Finals | Mon Dec 14 | Final exam | Royce Hall 190
 expect:
 events: 3
 past: 1
-best: Final review | all-day Tue Dec 8 | MS 6229
+best: Final review | all-day Tue Dec 8 | Pine Hall 214
 # Exams on a course's page take its code (owner's syllabi, 2026-12-04).
 event 3: CS 35L Final exam | all-day Mon Dec 14 | Royce Hall 190
 
@@ -67,11 +67,11 @@ From: CS 35L TA
 Sent: Monday, November 23, 2026 3:02 PM
 Subject: Review session
 
-Hi all, the review session is tomorrow at 5 in MS 6229.
+Hi all, the review session is tomorrow at 5 in MS 4120.
 expect:
 events: 1
 past: 1
-best: Review session | Tue Nov 24 5:00 PM–6:00 PM | MS 6229
+best: Review session | Tue Nov 24 5:00 PM–6:00 PM | MS 4120
 reference: Sent: Monday
 notes: From: CS 35L TA
 notes: Subject: Review session
@@ -177,15 +177,15 @@ reference: none
 === Exam times list: time before the date on each line (a Math 47 exam list; each line is its own event)
 now: Tue Dec 1 2026 4:55 AM
 text:
-Midterm 1:    9:00 am – 9:50 am Friday, October 9
-Midterm 2:    9:00 am – 9:50 am Friday, November 6
-Final exam:   3:00 pm – 6:00 pm Monday, December 14
+Midterm 1:    9:00 am – 9:50 am Wednesday, October 21
+Midterm 2:    9:00 am – 9:50 am Wednesday, November 18
+Final exam:   3:00 pm – 6:00 pm Tuesday, December 8
 expect:
 events: 3
 past: 2
-best: Final exam | Mon Dec 14 3:00 PM–6:00 PM | -
-event 1: Midterm 1 | Fri Oct 9 9:00 AM–9:50 AM | -
-event 2: Midterm 2 | Fri Nov 6 9:00 AM–9:50 AM | -
+best: Final exam | Tue Dec 8 3:00 PM–6:00 PM | -
+event 1: Midterm 1 | Wed Oct 21 9:00 AM–9:50 AM | -
+event 2: Midterm 2 | Wed Nov 18 9:00 AM–9:50 AM | -
 
 === Flyer title above a list of dated lines: every line keeps the title
 now: Tue Dec 1 2026 9:00 AM
@@ -238,10 +238,10 @@ event 2: Quiz | Mon Dec 7 2:00 PM–3:00 PM | -
 === Weekdays joined by "and" are a set: one weekly event that keeps the title and place (was 3 one-offs before milestone 6)
 now: Tue Dec 1 2026 9:00 AM
 text:
-Office hours Mon, Wed and Fri 3pm in MS 6229
+Office hours Mon, Wed and Fri 3pm in MS 4120
 expect:
 events: 1
-best: Office hours | Wed Dec 2 3:00 PM–4:00 PM | MS 6229 | weekly Mon Wed Fri until Mon Feb 8 2027 (guess) · start (guess)
+best: Office hours | Wed Dec 2 3:00 PM–4:00 PM | MS 4120 | weekly Mon Wed Fri until Mon Feb 8 2027 (guess) · start (guess)
 
 === A comma list of dates with a place at the end
 now: Tue Dec 1 2026 9:00 AM
@@ -315,17 +315,17 @@ text:
 27 | 9.8 | Isomorphism of trees
 
 [18] Exact times and rules of exams
-Midterm 1:    9:00 am – 9:50 am Friday, October 9
-Midterm 2:    9:00 am – 9:50 am Friday, November 6
-Final exam:   3:00 pm – 6:00 pm Monday, December 14
+Midterm 1:    9:00 am – 9:50 am Wednesday, October 21
+Midterm 2:    9:00 am – 9:50 am Wednesday, November 18
+Final exam:   3:00 pm – 6:00 pm Tuesday, December 8
 For each exam, you are allowed to bring a reference sheet. For the midterms, the reference sheet must be
 a single 3" × 5" index card (double-sided). For the final exam, it may consist of one side of a single sheet.
 expect:
 events: 3
 past: 2
-best: Final exam | Mon Dec 14 3:00 PM–6:00 PM | -
-event 1: Midterm 1 | Fri Oct 9 9:00 AM–9:50 AM | -
-event 2: Midterm 2 | Fri Nov 6 9:00 AM–9:50 AM | -
+best: Final exam | Tue Dec 8 3:00 PM–6:00 PM | -
+event 1: Midterm 1 | Wed Oct 21 9:00 AM–9:50 AM | -
+event 2: Midterm 2 | Wed Nov 18 9:00 AM–9:50 AM | -
 notes: Exact times and rules of exams
 notes: Final exam:
 notes not: Midterm 1
@@ -339,7 +339,7 @@ event 1 notes: Midterm 1:
 === Best: the first upcoming one in reading order
 now: Tue Dec 1 2026 10:00 AM
 text:
-Midterm 1 was on Tue Nov 17.
+Midterm 1 was on Tue Nov 3.
 Midterm 2 is Thu Dec 10 at 6pm in Dodd Hall 161.
 Final exam is Mon Dec 14 at 8am.
 expect:
@@ -351,7 +351,7 @@ event 3: Final exam | Mon Dec 14 8:00 AM–9:00 AM | -
 === Best: a past one only when nothing is upcoming
 now: Tue Dec 1 2026 10:00 AM
 text:
-Midterm 1 was on Tue Nov 17.
+Midterm 1 was on Tue Nov 3.
 Midterm 2 was on Tue Nov 24.
 expect:
 events: 2
@@ -512,12 +512,12 @@ From: CS 35L TA
 Sent: Monday, November 30, 2026 3:02 PM
 Subject: Review sessions
 
-The first is Thursday at 5 in MS 6229.
+The first is Thursday at 5 in MS 4120.
 
 The second is Friday at 3 in Boelter 3400.
 expect:
 events: 2
-best: Review session* | Thu Dec 3 5:00 PM–6:00 PM | MS 6229
+best: Review session* | Thu Dec 3 5:00 PM–6:00 PM | MS 4120
 event 2: Review session* | Fri Dec 4 3:00 PM–4:00 PM | Boelter 3400
 notes: From: CS 35L TA
 notes: The second is Friday
@@ -640,29 +640,29 @@ event 3: Volcanoes - Lava and Ash | all-day Thu Nov 5 | -
 === Last year's schedule: weekdays that only fit 2025 pick 2025 (review 2026-12-01)
 now: Tue Dec 1 2026 11:00 PM
 text:
-Wed 12-Nov | No Class
-Thu 13-Nov | Discussion
+Wed 29-Oct | No Class
+Thu 30-Oct | Discussion
 expect:
 # ("No Class" is a skipped day since 2026-12-03, not a row.)
 events: 1
 past: 1
-event 1: Discussion | all-day Thu Nov 13 2025 | -
+event 1: Discussion | all-day Thu Oct 30 2025 | -
 
 === Demo scene 1: the "Exams and deadlines" table dragged over on a syllabus page (demo 2026-12-02)
 now: Tue Oct 6 2026 6:00 PM
 text:
 [20] Exams and deadlines
-Midterm 1 | Fri Oct 9 | 9:00–9:50 AM | Pine Hall 120
-Midterm 2 | Fri Nov 6 | 9:00–9:50 AM | Pine Hall 120
+Midterm 1 | Wed Oct 21 | 9:00–9:50 AM | Pine Hall 120
+Midterm 2 | Wed Nov 18 | 9:00–9:50 AM | Pine Hall 120
 Project | Due Fri Dec 4, 11:59 PM
-Final exam | Mon Dec 14 | 3:00 PM–6:00 PM | Pine Hall 120
+Final exam | Tue Dec 8 | 3:00–6:00 PM | Pine Hall 120
 expect:
 events: 4
 past: 0
-event 1: Midterm 1 | Fri Oct 9 9:00 AM–9:50 AM | Pine Hall 120
-event 2: Midterm 2 | Fri Nov 6 9:00 AM–9:50 AM | Pine Hall 120
+event 1: Midterm 1 | Wed Oct 21 9:00 AM–9:50 AM | Pine Hall 120
+event 2: Midterm 2 | Wed Nov 18 9:00 AM–9:50 AM | Pine Hall 120
 event 3: Project | deadline Fri Dec 4 ending 11:59 PM | -
-event 4: Final exam | Mon Dec 14 3:00 PM–6:00 PM | Pine Hall 120
+event 4: Final exam | Tue Dec 8 3:00 PM–6:00 PM | Pine Hall 120
 
 # ── Milestone 6 step 2: class schedules captured as repeating events (owner 2026-12-03) ──
 # An event line may add a 4th column: its repeat, in the phrase table's notation ("-" = must not repeat),
@@ -733,11 +733,11 @@ event 1: Lecture | unknown · Weekly · when do classes start? | Royce 190 | wee
 === Schedule: a different time on each day is two weekly events
 now: Thu Dec 3 2026 10:00 AM
 text:
-Office hours: Monday 3–3:50pm, Friday 2–3pm
+Office hours: Tuesday 4–4:50pm, Thursday 1–2pm
 expect:
 events: 2
-best: Office hours | Mon Dec 14 4:00 PM–4:50 PM | - | weekly Mon until Mon Feb 8 2027 (guess) · start (guess)
-event 2: Office hours | Fri Dec 4 2:00 PM–3:00 PM | - | weekly Fri until Fri Feb 5 2027 (guess) · start (guess)
+best: Office hours | Tue Dec 8 4:00 PM–4:50 PM (guess) | - | weekly Tue until Tue Feb 9 2027 (guess) · start (guess)
+event 2: Office hours | Thu Dec 3 1:00 PM–2:00 PM (guess) | - | weekly Thu until Thu Feb 4 2027 (guess) · start (guess)
 
 # Owner 2026-12-06: weekly classes ask "Classes start" also in small captures
 === Schedule: days without a time repeat but start unticked, "No time" as a guess
@@ -923,8 +923,8 @@ now: Tue Dec 1 2026 10:00 AM
 text:
 Page 2 of 3
 Exact times of exams
-Midterm 1: 9:00 am - 9:50 am Friday, October 9
-Final exam: 3:00 pm - 6:00 pm Monday, December 14
+Midterm 1: 9:00 am - 9:50 am Wednesday, October 21
+Final exam: 3:00 pm - 6:00 pm Tuesday, December 8
 expect:
 event 1: Midterm 1 | * | * | -
 event 2: Final exam | * | * | -
@@ -1114,18 +1114,18 @@ best: LING 20 Lecture | Mon Jan 4 2027 2:00 PM–3:15 PM | Royce 156 | weekly Mo
 event 2: LING 20 Discussion 1A | Fri Jan 8 2027 12:00 PM–12:50 PM | Kinsey Pavilion 1220B | weekly Fri until Fri Mar 12 2027 · skips Fri Jan 22 2027
 
 === Skips: a schedule table row titled "No Class" is a skip, not a row (owner's class-schedule screenshot shape)
-now: Sun Nov 1 2026 10:00 AM
+now: Sun Oct 18 2026 10:00 AM
 text:
 [24] EE 10 · Fall 2026
-Classes begin Nov 3 · Last day of instruction Dec 10
+Classes begin Oct 20 · Last day of instruction Dec 10
 Lecture: TR 2:00–3:50 PM, Boelter 3400
 Date | Topic
-Tue 10-Nov | Adders
+Tue 27-Oct | Adders
 Thu 29-Oct | No Class
 Tue 3-Nov | Counters
 expect:
 events: 3
-best: EE 10 Lecture | Tue Nov 3 2:00 PM–3:50 PM | Boelter 3400 | weekly Tue Thu until Thu Dec 10 · skips Thu Nov 12
+best: EE 10 Lecture | Tue Oct 20 2:00 PM–3:50 PM | Boelter 3400 | weekly Tue Thu until Thu Dec 10 · skips Thu Oct 29
 
 === Skips: "No Class" rows with no class in the capture just aren't rows
 now: Wed Dec 2 2026 2:01 AM
@@ -1362,10 +1362,10 @@ now: Thu Dec 3 2026 10:00 AM
 text:
 [24] GLS 61 • Assignment details
 Problem Set 8
-Due Date: Saturday, December 12, 2026 9:00 AM
+Due Date: Friday, December 11, 2026 9:00 AM
 expect:
 events: 1
-best: GLS 61 Problem Set 8 | deadline Sat Dec 12 ending 9:00 AM | - | -
+best: GLS 61 Problem Set 8 | deadline Fri Dec 11 ending 9:00 AM | - | -
 
 === Course pages: "Final · 11:00 AM–1:00 PM · Reason 8" in a dated row takes the course and room
 now: Thu Dec 3 2026 10:00 AM
@@ -1475,11 +1475,11 @@ now: Thu Dec 3 2026 10:00 AM
 text:
 [24] GLS 61 • Assignment details
 Problem Set 8
-Due Date: Saturday, December 12, 2026 9:00 AM
+Due Date: Friday, December 11, 2026 9:00 AM
 Submit online. Available from Tuesday, December 1, 2026 at 9:00 AM.
 expect:
 events: 1
-best: GLS 61 Problem Set 8 | deadline Sat Dec 12 ending 9:00 AM | - | -
+best: GLS 61 Problem Set 8 | deadline Fri Dec 11 ending 9:00 AM | - | -
 
 === Clutter: "Screenshot captured: Monday, January 18, 2027, 10:00 AM." isn't an event
 now: Thu Dec 3 2026 10:00 AM
@@ -1497,16 +1497,16 @@ Winter quarter 2027 • January 4-March 12
 expect:
 events: 0
 
-=== Clutter: a course code made of day letters ("TTH 61") isn't Mon/Thu
+=== Clutter: a course code made of day letters ("TTH 47") isn't Mon/Thu
 now: Thu Dec 3 2026 10:00 AM
 text:
-[24] TTH 61 • Assignment details
-TTH 61 • LEC 1 • DIS 3A
+[24] TTH 47 • Assignment details
+TTH 47 • LEC 1 • DIS 3A
 Problem Set 8
-Due Date: Saturday, December 12, 2026 9:00 AM
+Due Date: Friday, December 11, 2026 9:00 AM
 expect:
 events: 1
-best: TTH 61 Problem Set 8 | deadline Sat Dec 12 ending 9:00 AM | - | -
+best: TTH 47 Problem Set 8 | deadline Fri Dec 11 ending 9:00 AM | - | -
 
 === Clutter: a deadline phrase wrapped over two lines ("Upload the final" / "report no later than …")
 now: Thu Dec 3 2026 10:00 AM
@@ -1674,12 +1674,12 @@ text:
 These three workshops meet 1:00-2:00 PM in Ledger 7.
 Submissions close at 11:59 PM on the due date.
 Week | Date | Topic | Due
-1 | Thu 29-Oct | Catalogues | Nov 13
+1 | Thu 26-Nov | Catalogues | Nov 27
 expect:
 events: 2
 past: 2
-event 1: GLS 209 Catalogues | Thu Nov 12 1:00 PM–2:00 PM | Ledger 7 | -
-event 2: GLS 209 Catalogues due | deadline Fri Nov 13 ending 11:59 PM | - | -
+event 1: GLS 209 Catalogues | Thu Nov 26 1:00 PM–2:00 PM | Ledger 7 | -
+event 2: GLS 209 Catalogues due | deadline Fri Nov 27 ending 11:59 PM | - | -
 
 === Emails: a "Sent:" date with its year is kept as written (even after today), and "The first/second review session" take the subject's course (syllabi 2026-12-04)
 now: Thu Dec 3 2026 10:00 AM
@@ -2202,7 +2202,7 @@ now: Sun Dec 6 2026 1:00 AM
 text:
 [20] Botany
 [20] 12 - Plants and People
-Final Exam: Wednesday March 24, 2027 11:30am-2:30pm
+Final Exam: Friday March 19, 2027 8am-11am
 
 Section | Status | Days | Time | Location
 Lec 3 | Enrolled | TR | 10am-11:15am | Oak Hall 12
@@ -2219,7 +2219,7 @@ now: Sun Dec 6 2026 1:00 AM
 text:
 [20] Botany
 [20] 12 - Plants and People
-Final Exam: Wednesday March 24, 2027 11:30am-2:30pm
+Final Exam: Friday March 19, 2027 8am-11am
 Room posted on 02/22/2027 (Monday of 8th week)
 
 Section | Status | Days | Time | Location

@@ -7,9 +7,9 @@ final class ChecklistTests: XCTestCase {
     /// A Math 47 exam list, as captured on Tue Dec 1 2026: both midterms past, the final upcoming.
     private func exams() -> [CapturedEvent] {
         let lines = CaptureCases.layout([
-            "Midterm 1:    9:00 am – 9:50 am Friday, October 9",
-            "Midterm 2:    9:00 am – 9:50 am Friday, November 6",
-            "Final exam:   3:00 pm – 6:00 pm Monday, December 14",
+            "Midterm 1:    9:00 am – 9:50 am Wednesday, October 21",
+            "Midterm 2:    9:00 am – 9:50 am Wednesday, November 18",
+            "Final exam:   8:00 am – 11:00 am Tuesday, December 8",
         ])
         let now = CaseTable.calendar.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 9))!
         let result = CaptureExtractor().extract(lines, now: now, calendar: CaseTable.calendar)
@@ -67,7 +67,7 @@ final class ChecklistTests: XCTestCase {
         XCTAssertEqual(c.rows[2].draft.title, "Final exam", "“M” could still become “mon”: the title waits")
         _ = c.handle(.character("a")); _ = c.handle(.character("t")); _ = c.handle(.character("h"))
         _ = c.handle(.space)
-        _ = c.handle(.character("6")); _ = c.handle(.character("1"))
+        _ = c.handle(.character("4")); _ = c.handle(.character("7"))
         XCTAssertEqual(c.rows[2].draft.title, "Math 47", "Space types a space while editing")
         XCTAssertTrue(c.rows[2].ticked, "Space didn't untick the row while editing")
         XCTAssertEqual(c.rows[2].draft.titleConfidence, .confident)
@@ -259,9 +259,9 @@ final class ChecklistRowEditTests: XCTestCase {
     private let cal = CaseTable.calendar
     private func list(alreadyAdded: @escaping (EventDraft) -> Bool = { _ in false }) -> Checklist {
         let lines = CaptureCases.layout([
-            "Midterm 1:    9:00 am – 9:50 am Friday, October 9",
-            "Midterm 2:    9:00 am – 9:50 am Friday, November 6",
-            "Final exam:   3:00 pm – 6:00 pm Monday, December 14",
+            "Midterm 1:    9:00 am – 9:50 am Wednesday, October 21",
+            "Midterm 2:    9:00 am – 9:50 am Wednesday, November 18",
+            "Final exam:   8:00 am – 11:00 am Tuesday, December 8",
         ])
         let events = CaptureExtractor().extract(lines, now: ChecklistTests.now, calendar: cal).events
         return Checklist(events: events, start: 2, now: ChecklistTests.now, calendar: cal, alreadyAdded: alreadyAdded)
@@ -322,24 +322,24 @@ final class ChecklistRowEditTests: XCTestCase {
         c = list()
         type("Midterm 2 thu", on: 2, &c)
         XCTAssertEqual(c.rows[2].draft.title, "Midterm 2")
-        XCTAssertEqual(c.rows[2].draft.start, date(3, 12, 11, 30), "a day alone keeps the time")
+        XCTAssertEqual(c.rows[2].draft.start, date(3, 12, 8), "a day alone keeps the time")
     }
 
     func testTimeOnlyKeepsDayAndLength() {
         var c = list()
         type("3pm", on: 2, &c)
-        XCTAssertEqual(c.rows[2].draft.start, date(14, 12, 15), "same day (Mon Dec 7), new time")
-        XCTAssertEqual(c.rows[2].draft.end, date(14, 12, 18), "same length (3 hours)")
+        XCTAssertEqual(c.rows[2].draft.start, date(8, 12, 15), "same day (Tue Dec 8), new time")
+        XCTAssertEqual(c.rows[2].draft.end, date(8, 12, 18), "same length (3 hours)")
         XCTAssertEqual(c.rows[2].draft.title, "Final exam")
     }
 
     func testRowChangesLiveAsYouType() {
         var c = list()
         type("thu", on: 2, &c)
-        XCTAssertEqual(c.rows[2].draft.start, date(3, 12, 11, 30), "after “thu” the row already shows Thursday")
+        XCTAssertEqual(c.rows[2].draft.start, date(3, 12, 8), "after “thu” the row already shows Thursday")
         type(" in Royce 190", on: 2, &c)
         XCTAssertEqual(c.rows[2].draft.location, "Royce 190")
-        XCTAssertEqual(c.rows[2].draft.start, date(3, 12, 11, 30))
+        XCTAssertEqual(c.rows[2].draft.start, date(3, 12, 8))
         XCTAssertEqual(c.rows[2].draft.title, "Final exam")
     }
 
@@ -358,7 +358,7 @@ final class ChecklistRowEditTests: XCTestCase {
         type("nov 2", on: 2, &c)
         XCTAssertTrue(c.rows[2].isPast)
         XCTAssertFalse(c.rows[2].ticked)
-        XCTAssertEqual(c.rows[2].draft.start, date(2, 11, 11, 30), "Nov 2, same time")
+        XCTAssertEqual(c.rows[2].draft.start, date(2, 11, 8), "Nov 2, same time")
     }
 
     func testAPlaceWordAloneIsATitle() {
@@ -369,7 +369,7 @@ final class ChecklistRowEditTests: XCTestCase {
     }
 
     func testBuildingWithRoomIsAPlaceEvenWithoutIn() {
-        for (phrase, place) in [("thu 3pm ms 6229", "MS 6229"), ("ms 6229", "MS 6229"), ("in Royce 190", "Royce 190")] {
+        for (phrase, place) in [("thu 3pm ms 4120", "MS 4120"), ("ms 4120", "MS 4120"), ("in Royce 190", "Royce 190")] {
             var c = list()
             type(phrase, on: 2, &c)
             XCTAssertEqual(c.rows[2].draft.title, "Final exam", "“\(phrase)”: the title stays")
@@ -433,15 +433,15 @@ final class ChecklistRowEditTests: XCTestCase {
         var c = list()
         type("fri", on: 0, &c)
         XCTAssertEqual(c.handle(.tab), .none, "Tab never adds")
-        XCTAssertEqual(c.rows[0].draft.start, date(4, 12, 11), "the edit is kept")
+        XCTAssertEqual(c.rows[0].draft.start, date(4, 12, 9), "the edit is kept")
         XCTAssertEqual(c.editing, 1, "the next row's box opens right away")
         XCTAssertEqual(c.cursor, 1)
         XCTAssertEqual(c.editText, "", "the new box starts empty: typing a date changes only the date")
         type("thu", on: 1, &c)
-        XCTAssertEqual(c.rows[1].draft.start, date(3, 12, 11))
+        XCTAssertEqual(c.rows[1].draft.start, date(3, 12, 9))
         _ = c.handle(.escape)
         XCTAssertEqual(c.rows[1].draft.start, list().rows[1].draft.start, "Esc undoes only this row's edit")
-        XCTAssertEqual(c.rows[0].draft.start, date(4, 12, 11), "the row before keeps its edit")
+        XCTAssertEqual(c.rows[0].draft.start, date(4, 12, 9), "the row before keeps its edit")
         XCTAssertNil(c.editing)
     }
 
@@ -449,7 +449,7 @@ final class ChecklistRowEditTests: XCTestCase {
         var c = list()
         type("3pm", on: 2, &c)
         _ = c.handle(.backTab)
-        XCTAssertEqual(c.rows[2].draft.start, date(14, 12, 15))
+        XCTAssertEqual(c.rows[2].draft.start, date(8, 12, 15))
         XCTAssertEqual(c.editing, 1)
         _ = c.handle(.backTab)
         XCTAssertEqual(c.editing, 0)
@@ -464,7 +464,7 @@ final class ChecklistRowEditTests: XCTestCase {
         _ = c.handle(.tab)
         XCTAssertNil(c.editing)
         XCTAssertEqual(c.cursor, 2)
-        XCTAssertEqual(c.rows[2].draft.start, date(14, 12, 15))
+        XCTAssertEqual(c.rows[2].draft.start, date(8, 12, 15))
     }
 
     func testEnterSavesAndStays() {
@@ -496,7 +496,7 @@ final class ChecklistRowEditTests: XCTestCase {
         c.beginEditing(at: 2)
         c.setEditingText(c.editText + " 3pm")
         XCTAssertEqual(c.rows[2].draft.title, "Final exam")
-        XCTAssertEqual(c.rows[2].draft.start, date(14, 12, 15))
+        XCTAssertEqual(c.rows[2].draft.start, date(8, 12, 15))
     }
 
     func testCommandATicksAllThenUnticksAll() {

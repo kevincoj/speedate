@@ -44,7 +44,7 @@ public struct CalendarEvent: Equatable, Sendable {
     /// The same event, wherever its times move to.
     var key: String { "\(destination.provider.rawValue)\u{1F}\(destination.calendarID)\u{1F}\(id)\u{1F}\(handle)" }
 
-    /// "Fri Nov 6, 9:00–9:50 AM" or "Tue Oct 20, all day" (the year only when it isn't this year's).
+    /// "Wed Nov 18, 9:00–9:50 AM" or "Tue Oct 20, all day" (the year only when it isn't this year's).
     public func whenText(now: Date, calendar: Calendar = .current) -> String {
         WhenFormatter.string(for: When(start: start, end: isAllDay ? start : end, isAllDay: isAllDay, isDeadline: false, confidence: .confident),
                              now: now, calendar: calendar)

@@ -131,7 +131,7 @@ public final class SlashSession {
         }
     }
 
-    /// "Fri Nov 6, 9:00–9:50 AM  →  Fri Oct 9, 3:00–3:50 PM"
+    /// "Wed Nov 18, 9:00–9:50 AM  →  Fri Oct 9, 3:00–3:50 PM"
     public var oldToNew: String? {
         guard case .move(let event, let plan?, _, _) = state else { return nil }
         var moved = event

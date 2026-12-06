@@ -72,7 +72,7 @@ public extension QuickAddParser {
         if let place = LocationFinder.find(in: rest, afterDate: hit?.ranges.map(NSMaxRange).max()) {
             let without = rest.blanking([place.range])
             // A place that would be the whole phrase only counts when it says so ("in Royce Hall", "at Powell") or has a
-            // room number ("Royce 190", "ms 6229"): "physics lab" or "Lab 6" on its own is a title.
+            // room number ("Royce 190", "ms 4120"): "physics lab" or "Lab 6" on its own is a title.
             if !Self.cleanTitle(without).isEmpty || Self.saysPlace(rest, place.range) || Self.hasRoom(place.value) {
                 draft.location = place.value
                 draft.locationConfidence = .confident
