@@ -1746,6 +1746,10 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
     private static let status = Patterns.regex(#"\s*\((?:open|closed|completed|submitted|missing|late)\b\)?[.\s]*$"#)
 
     /// Extends an event word to its neighbouring nouns, adjectives and numbers (stopping at gaps left by dates).
+    private static let actionWords: Set<String> = ["having", "getting", "going", "attending", "skipping", "missing", "doing", "taking",
+        "making", "grabbing", "hosting", "throwing", "holding", "joining", "starting", "finishing", "eating", "bringing", "planning",
+        "leaving", "coming", "meeting", "moving", "rescheduling", "cancelling", "canceling", "booking", "seeing", "visiting"]
+
     func eventPhrase(in text: String) -> String? {
         guard let m = Self.eventWords.firstMatch(in: text) else { return nil }
         let tagger = NLTagger(tagSchemes: [.lexicalClass])
@@ -1770,7 +1774,14 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         }
         func isNumberLike(_ word: Substring) -> Bool { word.range(of: #"^\d{1,3}[a-zA-Z]?$"#, options: .regularExpression) != nil }
         var lo = first, hi = last
-        while lo > 0, lo > first - 3, let tag = tokens[lo - 1].tag, joinable.contains(tag), !filler(lo - 1), adjacent(tokens[lo - 1].range, tokens[lo].range) { lo -= 1 }
+        // "Reading quiz", "Writing workshop", "Coding interview": an -ing word naming the kind joins (the tagger calls it a
+        // verb), not an action ("having dinner", "attending lecture"). Owner 2026-12-06.
+        func kindWord(_ i: Int) -> Bool {
+            let w = text[tokens[i].range].lowercased()
+            return tokens[i].tag == .verb && w.count > 5 && w.hasSuffix("ing") && !Self.actionWords.contains(w)
+        }
+        while lo > 0, lo > first - 3, let tag = tokens[lo - 1].tag, joinable.contains(tag) || kindWord(lo - 1), !filler(lo - 1),
+              adjacent(tokens[lo - 1].range, tokens[lo].range) { lo -= 1 }
         // "No class", "no lecture": the "no" changes the meaning, so it stays.
         if lo > 0, text[tokens[lo - 1].range].lowercased() == "no", adjacent(tokens[lo - 1].range, tokens[lo].range) { lo -= 1 }
         while hi + 1 < tokens.count, hi < last + 2, let tag = tokens[hi + 1].tag,
