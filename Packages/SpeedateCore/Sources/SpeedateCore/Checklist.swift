@@ -476,10 +476,15 @@ public struct Checklist: Equatable {
         }
         let filled = PageAnswers.apply(answer, to: affected.map { waitingOriginals[$0]! }, calendar: calendar)
         for (idx, draft) in zip(affected, filled) {
+            let wasWaiting = rows[idx].isWaiting
             rows[idx].draft = draft
             rows[idx].isPast = Self.isPast(draft, now: now, calendar: calendar)
             rows[idx].alreadyAdded = isAdded(draft, destination(ofRow: idx))
-            rows[idx].ticked = !rows[idx].isPast && !rows[idx].alreadyAdded && !startsUnticked[idx]
+            if wasWaiting {
+                rows[idx].ticked = !rows[idx].isPast && !rows[idx].alreadyAdded && !startsUnticked[idx]
+            } else if rows[idx].isPast || rows[idx].alreadyAdded {
+                rows[idx].ticked = false  // re-answered: a row you unticked stays unticked
+            }
             filledBy[idx] = q.kind
         }
         questions[i].answered = true

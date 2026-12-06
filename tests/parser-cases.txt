@@ -371,6 +371,10 @@ yoga tth 7                              | Yoga 7                 | all-day Tue D
 study group tr 4                        | Study group 4          | all-day Tue Dec 1                     | -  | weekly Tue Thu no end
 read Cities of Tomorrow fri             | Read Cities of Tomorrow | all-day Fri Dec 4                    | -
 agenda for today: standup 9:30am        | *                      | Mon Nov 30 9:30 AM–*                  | *
+# Review 2026-12-06 (accuracy step 1): week numbers are read only in captures; quick-add keeps its old guessing.
+lab report due friday of week 3         | *                      | deadline all-day Fri Dec 4            | *
+week 5 wed quiz                         | *                      | all-day Wed Dec 2                     | *
+math hw due wk 2 fri 5pm                | *                      | deadline Fri Dec 4 ending 5:00 PM     | *
 
 ## open
 # Known limit (owner chose not to fix, 2026-12-02): more words after the hour, so no default for it.

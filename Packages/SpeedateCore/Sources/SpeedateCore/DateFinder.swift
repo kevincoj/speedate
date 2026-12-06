@@ -180,7 +180,7 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
     // MARK: Finding
 
     public func find(in text: String, now: Date = Date(), calendar: Calendar = .current) -> [DateHit] {
-        let days = Self.findDays(in: text)
+        let days = Self.findDays(in: text, weekNumbers: screenText)
         let (times, vagueTimes) = Self.findTimes(in: text, days: days, screenText: screenText)
 
         var hits = pair(days: days, times: times, vague: vagueTimes, now: now, calendar: calendar)
@@ -190,7 +190,8 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         return hits
     }
 
-    static func findDays(in text: String) -> [DayMatch] {
+    /// `weekNumbers`: read "Friday of week 3" / "Week 5 Wed" (captures only; quick-add keeps its old guessing).
+    static func findDays(in text: String, weekNumbers: Bool = false) -> [DayMatch] {
         var found: [DayMatch] = []
         func free(_ r: NSRange) -> Bool { !found.contains { NSIntersectionRange($0.range, r).length > 0 } }
         func int(_ m: NSTextCheckingResult, _ i: Int) -> Int? {
@@ -260,11 +261,11 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
                 found.append(DayMatch(range: m.range, kind: .anyOf(days), keepInTitle: true))
             }
         }
-        for m in weekOfWeekday.allMatches(in: text) where free(m.range) {
+        for m in weekOfWeekday.allMatches(in: text) where weekNumbers && free(m.range) {
             guard let w = weekdayGroup(m, 1), let n = int(m, 2), (1...20).contains(n) else { continue }
             found.append(DayMatch(range: m.range, kind: .weekNumber(n, weekday: w)))
         }
-        for m in weekThenWeekday.allMatches(in: text) where free(m.range) {
+        for m in weekThenWeekday.allMatches(in: text) where weekNumbers && free(m.range) {
             guard let n = int(m, 1), (1...20).contains(n), let w = weekdayGroup(m, 2) else { continue }
             found.append(DayMatch(range: m.range, kind: .weekNumber(n, weekday: w)))
         }

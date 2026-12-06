@@ -34,6 +34,8 @@ public struct PendingDate: Codable, Equatable, Sendable {
     public var hour: Int?
     public var minute: Int?
     public var length: TimeInterval
+    /// The date words as read ("Mon 4pm"), shown on a row waiting for a typed date.
+    public var said: String?
 
     public var question: PageQuestion? {
         switch need {
@@ -51,7 +53,7 @@ public struct PendingDate: Codable, Equatable, Sendable {
         case .week(let n, let w): return "\(days[w]) of week \(n) · which week?"
         case .classesStart: return "Weekly · when do classes start?"
         case .year(let m, let d): return "\(months[m]) \(d) · which year?"
-        case .date: return "Which date?"
+        case .date: return said.map { "\($0) · which week?" } ?? "Which date?"
         }
     }
 

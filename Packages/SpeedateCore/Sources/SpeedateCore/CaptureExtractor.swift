@@ -41,6 +41,8 @@ public struct CapturedEvent: Equatable, Sendable {
     var possessiveDay = false
     /// What the date rested on (decides sure / guess / unknown once the whole page is read).
     var basis: DayBasis = .written
+    /// The date words as read ("Mon 4pm"): a waiting row still shows them.
+    var said: String?
     /// Blocked until a page question is answered or a date is typed: the date itself isn't known.
     public var isUnknown: Bool { draft.pending != nil }
 }
@@ -353,7 +355,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                  calendar: Calendar) -> [PageQuestion: PageAnswer] {
         var out: [PageQuestion: PageAnswer] = [:]
         if questions.contains(.year) {
-            if let m = Self.yearOnPage.firstMatch(in: allText), let y = Int(allText.substring(m.range)) {
+            if let y = Self.termYears(in: allText).first {
                 out[.year] = .year(y)
             } else if let first = events.lazy.compactMap({ e -> (Int, Int)? in
                 if case .year(let m, let d)? = e.draft.pending?.need { return (m, d) } else { return nil }
@@ -399,8 +401,8 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             default: return nil
             }
         }.first
-        let years = Set(Self.yearOnPage.allMatches(in: allText).compactMap { Int(allText.substring($0.range)) })
-        let pageYear = sureDate?.year ?? (years.count == 1 ? years.first : nil)
+        let years = Self.termYears(in: allText)
+        let pageYear = sureDate?.year ?? (Set(years).count == 1 ? years.first : nil)
         let anchorMonth = sureDate?.month ?? events.lazy.compactMap { e -> Int? in
             if case .noYear(let m, _, _) = e.basis { return m } else { return nil }
         }.first
@@ -431,6 +433,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                 case .relative:
                     if !stamped && isList && !term.line && d.repeats == nil {
                         d.pending = PendingDate(.date, from: d, calendar: calendar)
+                        d.pending?.said = events[i].said
                         d.dateConfidence = .unknown
                     }
                 case .written, .withYear, .timeOnly:
@@ -444,7 +447,14 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         }
     }
 
-    private static let yearOnPage = Patterns.regex(#"\b20\d{2}\b"#)
+    /// Years the page names next to a term word ("Fall 2026", "Winter quarter 2027", "2026 Spring"), in reading order.
+    /// A bare number isn't a year: rooms ("Boelter 2044"), phone numbers, footers ("© 2025") and editions aren't.
+    static func termYears(in text: String) -> [Int] {
+        termYear.allMatches(in: text).compactMap { m in
+            [1, 2].lazy.compactMap { i in m.range(at: i).location == NSNotFound ? nil : Int(text.substring(m.range(at: i))) }.first
+        }
+    }
+    private static let termYear = Patterns.regex(#"\b(?:fall|winter|spring|summer|autumn)(?:\s+(?:quarter|semester|term|session))?\s*[,'’]?\s*(20\d{2})\b|\b(20\d{2})\s+(?:fall|winter|spring|summer|autumn)\b"#)
 
     // MARK: Rows and blocks
 
@@ -996,10 +1006,21 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             var event = CapturedEvent(draft: draft, isPast: Self.isPast(draft, now: now, calendar: calendar), reference: reference,
                                       startsUnticked: startsUnticked)
             event.basis = schedule == nil ? hit.basis : .relative
+            event.said = Self.shortDays(hit.ranges.sorted { $0.location < $1.location }.map { text.substring($0) }.joined(separator: " "))
             let after = (text as NSString).substring(from: hit.ranges.map(NSMaxRange).max() ?? 0)
             event.possessiveDay = !hit.hasTime && (after.hasPrefix("'s") || after.hasPrefix("’s"))
             return event
         }
+    }
+
+    /// "wednesday 4pm" → "Wed 4pm" (what a waiting row shows of what was read).
+    static func shortDays(_ text: String) -> String {
+        var out = text
+        for m in Patterns.weekday.allMatches(in: text).reversed() {
+            guard let n = Patterns.weekdayNumber(text.substring(m.range)), let r = Range(m.range, in: out) else { continue }
+            out.replaceSubrange(r, with: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][n - 1])
+        }
+        return out
     }
 
     /// A repeating event is past only when its last day has gone (a finished term's schedule).

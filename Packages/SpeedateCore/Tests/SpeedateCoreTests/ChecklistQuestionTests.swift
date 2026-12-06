@@ -117,6 +117,27 @@ final class ChecklistQuestionTests: XCTestCase {
         XCTAssertEqual(c.rows[2].draft.start, day(2027, 3, 1, 11), "typed over: left alone")
     }
 
+    /// Review 2026-12-06: re-answering keeps a row you unticked unticked.
+    func testReanswerKeepsUnticks() {
+        var c = weekList()
+        _ = c.handle(.enter)
+        c.setTicked(2, false)
+        c.focusQuestion(0)
+        c.setAnswerText(0, "Mon Jan 11 2027")
+        _ = c.handle(.enter)
+        XCTAssertFalse(c.rows[2].ticked, "unticked by hand: stays unticked")
+        XCTAssertTrue(c.rows[1].ticked)
+    }
+
+    /// Review 2026-12-06: a weekday row waiting on a list still shows the day and time that was read.
+    func testWaitingWeekdayRowShowsWhatWasRead() {
+        let text = ["[24] Study group", "Mon 4pm · Algebra review · Oak Hall 12", "Wed 4pm · Geometry · Oak Hall 12",
+                    "Thu 6pm · Practice test · Oak Hall 12", "Sat 10am · Final review · Oak Hall 12"]
+        let r = CaptureExtractor().extract(CaptureCases.layout(text), now: now, calendar: cal)
+        XCTAssertEqual(r.events.map { $0.draft.pending?.label }, ["Mon 4pm · which week?", "Wed 4pm · which week?",
+                                                                  "Thu 6pm · which week?", "Sat 10am · which week?"])
+    }
+
     func testYearQuestion() {
         let text = ["[24] Review sessions",
                     "Session 1 | Oct 6 | 4:00–5:00 PM | Oak Hall 5",
