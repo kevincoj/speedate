@@ -423,7 +423,15 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         for i in events.indices where events[i].beforeClass {
             guard let day = events[i].draft.end ?? events[i].draft.start else { continue }
             let weekday = calendar.component(.weekday, from: day)
-            let meeting = classes.filter { $0.draft.repeats!.weekdays.contains(weekday) }
+            // Only classes that meet that day: not before they start, not after they end, not on a skipped day
+            // ("no class", holidays). Review 2026-12-06.
+            let meeting = classes.filter { c in
+                let r = c.draft.repeats!
+                guard r.weekdays.contains(weekday), let first = c.draft.start else { return false }
+                if calendar.startOfDay(for: day) < calendar.startOfDay(for: first) { return false }
+                if let until = r.until, calendar.startOfDay(for: day) > calendar.startOfDay(for: until) { return false }
+                return !r.skipped.contains { calendar.isDate($0, inSameDayAs: day) }
+            }
             let course = Self.courseCode.firstMatch(in: events[i].draft.title).map { events[i].draft.title.substring($0.range) }
             guard let pick = meeting.first(where: { c in course.map { c.draft.title.hasPrefix($0) } ?? false })
                     ?? meeting.min(by: { calendar.component(.hour, from: $0.draft.start!) < calendar.component(.hour, from: $1.draft.start!) }),

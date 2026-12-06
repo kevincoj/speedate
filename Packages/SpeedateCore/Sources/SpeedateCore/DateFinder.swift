@@ -192,12 +192,12 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         if hits.isEmpty {
             hits = detectorFallback(in: text, calendar: calendar, now: now)
         }
-        return hits.map { Self.dueWords(in: text, hit: Self.timeZone(in: text, hit: $0, calendar: calendar)) }
+        return hits.map { Self.dueWords(in: text, hit: Self.timeZone(in: text, hit: $0, now: now, calendar: calendar)) }
     }
 
     /// Accuracy step 2 (owner's plan 2026-12-05): "11:59 PM ET" (also CT, MT, PT, EST, EDT…) is converted to local time,
     /// and the original kept in `writtenTime`. Capitals only, unless right after am/pm ("11:59pm et").
-    static func timeZone(in text: String, hit: DateHit, calendar: Calendar) -> DateHit {
+    static func timeZone(in text: String, hit: DateHit, now: Date, calendar: Calendar) -> DateHit {
         guard hit.hasTime else { return hit }
         let ns = text as NSString
         for r in hit.ranges {
@@ -205,24 +205,37 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
             guard let m = zoneAfterTime.firstMatch(in: tail) else { continue }
             let code = tail.substring(m.range(at: 1))
             let timeText = ns.substring(with: r)
-            guard code == code.uppercased() || timeText.lowercased().hasSuffix("m"),
+            // Lowercase ("11:59pm et") only right after am/pm and at the end of the phrase ("3pm et al", "3pm pt 2" aren't
+            // zones); "MT" only at the end too ("4pm MT review" is a midterm). Review 2026-12-06.
+            let rest = (tail as NSString).substring(from: NSMaxRange(m.range)).trimmingCharacters(in: .whitespaces)
+            let atEnd = rest.isEmpty || rest.first.map { ".,;)!?·|".contains($0) } == true
+            let isUpper = code == code.uppercased()
+            guard isUpper ? (code != "MT" || atEnd) : (timeText.lowercased().hasSuffix("m") && atEnd),
                   let zone = usZones[code.uppercased()] else { continue }
             var hit = hit
             var there = calendar
             there.timeZone = zone
             let c = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: hit.start)
-            if let moved = there.date(from: c) {
+            if !hit.hasDay {
+                // No day written: the next time it's that time there (review 2026-12-06).
+                if let next = there.nextDate(after: now.addingTimeInterval(-60), matching: DateComponents(hour: c.hour, minute: c.minute), matchingPolicy: .nextTime) {
+                    hit.start = next
+                }
+            } else if let moved = there.date(from: c) {
                 hit.start = moved
             }
             let time = timeOnly.firstMatch(in: timeText).map { timeText.substring($0.range) } ?? timeText
-            hit.writtenTime = "\(time.uppercased().replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "AM", with: " AM").replacingOccurrences(of: "PM", with: " PM")) \(code.uppercased())"
+            let tidy = time.uppercased().replacingOccurrences(of: " ", with: "").replacingOccurrences(of: ".", with: "")
+                .replacingOccurrences(of: "-", with: "–").replacingOccurrences(of: "—", with: "–")
+                .replacingOccurrences(of: "AM", with: " AM").replacingOccurrences(of: "PM", with: " PM")
+            hit.writtenTime = "\(tidy) \(code.uppercased())"
             hit.ranges.append(NSRange(location: NSMaxRange(r) + m.range.location, length: m.range.length))
             return hit
         }
         return hit
     }
     private static let zoneAfterTime = Patterns.regex(#"^\s*\(?\s*(et|est|edt|ct|cst|cdt|mt|mst|mdt|pt|pst|pdt)\s*\)?(?![A-Za-z])"#)
-    private static let timeOnly = Patterns.regex(#"\d{1,2}(?::\d{2})?\s*(?:[ap]\.?m\.?)?\s*$"#)
+    private static let timeOnly = Patterns.regex(#"\d{1,2}(?::\d{2})?\s*(?:[ap]\.?m\.?)?(?:\s*[-–—]\s*\d{1,2}(?::\d{2})?\s*(?:[ap]\.?m\.?)?)?\s*$"#)
     /// ET/CT/MT/PT follow daylight saving; EST/EDT and the like are what they say.
     private static let usZones: [String: TimeZone] = [
         "ET": TimeZone(identifier: "America/New_York")!, "CT": TimeZone(identifier: "America/Chicago")!,

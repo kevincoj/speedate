@@ -2,7 +2,7 @@ import Foundation
 
 /// Accuracy step 4 (owner's plan 2026-12-05): every batch of adds, moves and deletes, with "Undo this batch" that works
 /// days later. Kept 60 days, only on this Mac (Application Support/Speedate/history.json). Replaces the 10-minute
-/// "Undo delete" menu item.
+/// "Undo delete" menu item. Titles, times, places and calendars only; a deleted event also keeps its notes.
 public struct HistoryEntry: Codable, Equatable, Identifiable, Sendable {
     public enum Kind: String, Codable, Sendable { case added, moved, deleted }
     public struct Item: Codable, Equatable, Sendable {
@@ -69,8 +69,15 @@ public final class BatchHistory {
     }
 
     /// Newest first; anything older than 60 days goes.
+    /// No captured text or event notes are kept, except a deleted event's (needed to put it back). Review 2026-12-06.
     public func add(_ entry: HistoryEntry, now: Date = Date()) {
         guard !entry.items.isEmpty else { return }
+        var entry = entry
+        for i in entry.items.indices {
+            entry.items[i].draft?.notes = ""
+            entry.items[i].before?.notes = ""
+            if entry.kind != .deleted { entry.items[i].event.notes = "" }
+        }
         entries.insert(entry, at: 0)
         prune(now: now)
     }

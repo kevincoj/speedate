@@ -59,7 +59,7 @@ Native Swift (AppKit + SwiftUI for Settings), macOS 14 or later, menu bar only.
 - The only thing sent anywhere is the event you confirm, to the calendar you chose.
 - /move and /delete read your upcoming events (from your Mac for Apple Calendar, from Google for Google Calendar) only while you type a command, keep them in memory only, and change only the event you pick and confirm.
 - Google sign-in is stored only in the macOS Keychain. Speedate has no accounts or servers of its own.
-- On disk (in `~/Library/Application Support/Speedate`): events waiting to be sent; fingerprints of events already added (so the checklist can say "already added"; these are hashes, not titles); and History, the last 60 days of what Speedate added, moved or deleted (titles, dates, places, calendars), so it can be undone later. Older entries are deleted. History never leaves your Mac.
+- On disk (in `~/Library/Application Support/Speedate`): events waiting to be sent; fingerprints of events already added (so the checklist can say "already added"; these are hashes, not titles); and History, the last 60 days of what Speedate added, moved or deleted (titles, dates, places, calendars, the first line of what was captured or typed; a deleted event's notes too, so it can be put back), so it can be undone later. Older entries are deleted. History never leaves your Mac.
 
 ## Building it yourself
 

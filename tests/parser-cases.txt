@@ -43,6 +43,15 @@ report due end of day fri               | Report                 | deadline all-
 report due fri end of day               | Report                 | deadline all-day Fri Dec 4           | -
 ps 4 due fri before class               | Ps 4                   | deadline all-day Fri Dec 4 (guess)   | -
 ps 5 due fri at the start of lecture    | Ps 5                   | deadline all-day Fri Dec 4 (guess)   | -
+# Review 2026-12-06: a zone time with no day is the next time it happens there (9 PM in LA is already past 11:59 PM ET);
+# lowercase zone words that mean something else ("et al", "pt 2") and "MT" before more words aren't zones; a range keeps both ends.
+essay due 11:59pm ET                    | Essay                  | deadline Tue Dec 1 ending 8:59 PM    | -
+[now Tue Dec 1 2026 7:00 PM] essay due 11:59pm ET | Essay        | deadline Tue Dec 1 ending 8:59 PM    | -
+paper discussion fri 3pm et al          | *                      | Fri Dec 4 3:00 PM–4:00 PM            | -
+quiz fri 3pm pt 2                       | *                      | Fri Dec 4 3:00 PM–4:00 PM            | *
+review fri 4pm MT review                | *                      | Fri Dec 4 4:00 PM–5:00 PM            | -
+essay due fri 11:59pm et                | Essay                  | deadline Fri Dec 4 ending 8:59 PM    | -
+lab fri 2-4pm ET                        | Lab                    | Fri Dec 4 11:00 AM–1:00 PM           | -
 midterm in 2 days dodd hall 6969        | Midterm                | all-day Wed Dec 2                    | Dodd Hall 6969
 study group fri 4pm dodd hall 166       | *                      | *                                    | Dodd Hall 166
 club social fri 7pm ackerman ballroom   | *                      | *                                    | Ackerman Ballroom

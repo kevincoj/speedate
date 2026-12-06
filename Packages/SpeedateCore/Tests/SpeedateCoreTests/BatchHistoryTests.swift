@@ -90,6 +90,20 @@ final class BatchHistoryTests: XCTestCase {
         XCTAssertEqual(fake.events["d"]?.title, "Lab", "put back")
     }
 
+    /// Review 2026-12-06: History keeps no captured text and no notes, except a deleted event's (needed to put it back).
+    func testKeepsNoNotesExceptDeletedEvents() {
+        let store = BatchHistory(fileURL: nil)
+        var draft = EventDraft(); draft.title = "Quiz 1"; draft.notes = "WHOLE CAPTURED PAGE"
+        var added = event("a", "Quiz 1", at(12, 9, 10)); added.notes = "WHOLE CAPTURED PAGE"
+        store.add(HistoryEntry(date: at(12, 5, 16), kind: .added, source: "Page", items: [.init(event: added, draft: draft)]), now: at(12, 5, 16))
+        var old = event("m", "Review", at(12, 9, 10)); old.notes = "Existing description"
+        store.add(HistoryEntry(date: at(12, 5, 16), kind: .moved, source: "Review", items: [.init(event: old, before: old)]), now: at(12, 5, 16))
+        store.add(HistoryEntry(date: at(12, 5, 16), kind: .deleted, source: "Review", items: [.init(event: old)]), now: at(12, 5, 16))
+        let added0 = store.entries[2].items[0], moved0 = store.entries[1].items[0], deleted0 = store.entries[0].items[0]
+        XCTAssertEqual([added0.draft?.notes, added0.event.notes, moved0.event.notes, moved0.before?.notes], ["", "", "", ""])
+        XCTAssertEqual(deleted0.event.notes, "Existing description", "a deleted event keeps its notes, to be put back")
+    }
+
     func testMarkUndone() {
         let store = BatchHistory(fileURL: nil)
         store.add(addedBatch(), now: at(12, 5, 16))

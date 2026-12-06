@@ -2468,3 +2468,15 @@ expect:
 events: 1
 best: Essay 2 | deadline Fri Jan 15 2027 ending 8:59 PM | - | -
 notes: Due 11:59 PM ET (as written)
+
+# Review 2026-12-06: "before class" on a day with no class stays an all-day guess.
+=== Due rules: "before class" on a no-class day stays all day
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] CS 101 · Winter 2027
+Classes begin Tue Jan 5 2027
+Lecture: TR 2:00–3:15 PM, Birch 1340
+Tue Jan 19 2027: no class (campus holiday)
+Problem set 3 due Tue Jan 19 2027 before class
+expect:
+event 2: CS 101 Problem set 3 | deadline all-day Tue Jan 19 2027 (guess) | - | -

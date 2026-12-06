@@ -55,5 +55,6 @@ final class DueRulesTests: XCTestCase {
         XCTAssertEqual(d.writtenTime, "11:59 PM ET")
         XCTAssertTrue(d.notes.hasPrefix("Due 11:59 PM ET (as written)"), d.notes)
         XCTAssertNil(parse("essay due fri 11:59pm").writtenTime)
+        XCTAssertEqual(parse("lab fri 2-4pm ET").writtenTime, "2–4 PM ET", "a range keeps both ends (review 2026-12-06)")
     }
 }
