@@ -1147,12 +1147,18 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
     /// read again. Only when the table has Date and Due columns and the page gives a meeting time with no day.
     func topicTable(rows: [Row], allText: String, now: Date, calendar: Calendar) -> (events: [CapturedEvent], skip: Set<Double>) {
         func cellText(_ c: OCRLine) -> String { c.text.trimmingCharacters(in: .whitespaces) }
+        // A "Date | Topic | Due" table, or (owner 2026-12-06) a plain "<Name> | Date" table with no time column of its own
+        // ("Workshop | Date", "Session | Date"): the time written once above applies to every row.
         guard let header = rows.first(where: { r in
-            r.cells.contains { Self.dateHeader.matches(in: cellText($0)) } && r.cells.contains { Self.dueHeader.matches(in: cellText($0)) }
-        }), let dateX = header.cells.first(where: { Self.dateHeader.matches(in: cellText($0)) })?.x,
-              let dueX = header.cells.first(where: { Self.dueHeader.matches(in: cellText($0)) })?.x else { return ([], []) }
-        // Only with a Topic column (a "Milestone | Date | Due" table keeps its own row names, read the usual way).
-        guard let topicX = header.cells.first(where: { Self.topicHeader.matches(in: cellText($0)) })?.x else { return ([], []) }
+            r.cells.contains { Self.dateHeader.matches(in: cellText($0)) } && (r.cells.contains { Self.dueHeader.matches(in: cellText($0)) }
+                || r.cells.count >= 2 && r.cells.contains { Self.plainDateHeader.matches(in: cellText($0)) }
+                   && !r.cells.contains { Self.timeHeader.matches(in: cellText($0)) })
+        }), let dateX = header.cells.first(where: { Self.dateHeader.matches(in: cellText($0)) })?.x else { return ([], []) }
+        let dueX = header.cells.first(where: { Self.dueHeader.matches(in: cellText($0)) })?.x
+        // The row's name: the Topic column; in a plain table, its first column. (A "Milestone | Date | Due" table keeps
+        // its own row names, read the usual way.)
+        guard let topicX = header.cells.first(where: { Self.topicHeader.matches(in: cellText($0)) })?.x
+                ?? (dueX == nil ? header.cells.filter({ $0.x != dateX }).min(by: { $0.x < $1.x })?.x : nil) else { return ([], []) }
         // The time sentences above the table: times with no day.
         let above = rows.filter { $0.y < header.y }
         var timeRows: [Row] = []
@@ -1168,9 +1174,12 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                 let sentence = joined.substring(Self.sentence(containing: h.ranges[0], in: joined))
                 if Self.dueWordsAnywhere.matches(in: clause) || Self.dueWordsAnywhere.matches(in: sentence) && !Self.meetWords.matches(in: clause) {
                     due = due ?? h
-                } else if Self.meetWords.matches(in: sentence), h.duration > 0 {
+                } else if Self.meetWords.matches(in: sentence) || Self.timeLabel.matches(in: r.clean), h.duration > 0 {
                     meeting = meeting ?? h
-                    place = place ?? LocationFinder.find(in: sentence.blanking(hits.flatMap(\.ranges).filter { NSLocationInRange($0.location, Self.sentence(containing: h.ranges[0], in: joined)) }.map {
+                    let labelled = Self.placeLabel.firstMatch(in: joined).map { m in
+                        (joined as NSString).substring(from: NSMaxRange(m.range)).components(separatedBy: CharacterSet(charactersIn: "·•|\n")).first ?? ""
+                    }.map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 }
+                    place = place ?? labelled ?? LocationFinder.find(in: sentence.blanking(hits.flatMap(\.ranges).filter { NSLocationInRange($0.location, Self.sentence(containing: h.ranges[0], in: joined)) }.map {
                         NSRange(location: $0.location - Self.sentence(containing: h.ranges[0], in: joined).location, length: $0.length) }))?.value
                 }
             }
@@ -1208,7 +1217,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             var sessionEvent = CapturedEvent(draft: session, isPast: session.end! < now, reference: nil)
             sessionEvent.basis = day.basis
             out.append(sessionEvent)
-            if let dueCell = cell(near: dueX), let dueHit = finder.find(in: dueCell, now: now, calendar: calendar).first(where: \.hasDay) {
+            if let dueX, let dueCell = cell(near: dueX), let dueHit = finder.find(in: dueCell, now: now, calendar: calendar).first(where: \.hasDay) {
                 let words = cleanedTitle(dueCell.blanking(dueHit.ranges).trimmingCharacters(in: CharacterSet(charactersIn: " •·|,-–—")))
                 var d = EventDraft()
                 d.title = titled(words ?? (topicText.isEmpty ? "Due" : "\(topicText) due"))
@@ -1227,6 +1236,9 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         return out.isEmpty ? ([], []) : (out, skip)
     }
     private static let dateHeader = Patterns.regex(#"^(?:date|day|when)s?$"#)
+    private static let plainDateHeader = Patterns.regex(#"^(?:date|dates|when)$"#)
+    private static let timeHeader = Patterns.regex(#"^(?:time|times|hours?|start|starts)$"#)
+    private static let timeLabel = Patterns.regex(#"^\s*(?:time|times|when)\s*:"#)
     private static let dueHeader = Patterns.regex(#"^(?:due|deadline|due\s+date|assignment\s+due|hw\s+due)$"#)
     private static let topicHeader = Patterns.regex(#"^(?:topic|topics|subject|reading|session|title)(?:\s*/.*)?$"#)
     private static let dueWordsAnywhere = Patterns.regex(#"\b(?:due|close|closes|submit|submissions?|deadline)\b"#)

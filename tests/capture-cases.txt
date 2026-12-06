@@ -2322,3 +2322,40 @@ expect:
 events: 2
 event 1: PSY 120 Lab safety quiz | deadline all-day Mon Jan 11 2027 | - | -
 event 2: Group project presentation | Thu Mar 4 2027 2:00 PM–3:00 PM | Birch Hall 14 | -
+
+# Owner 2026-12-06 (queue): a time (and place) written once above a table of dates applies to every row.
+=== Shared time: "All workshops 3:00–4:00 PM in Cedar Hall 2" above a Workshop | Date table
+now: Thu Dec 3 2026 10:00 AM
+text:
+[28] Writing Center workshops · Fall 2026
+All workshops 3:00–4:00 PM in Cedar Hall 2
+
+Workshop | Date
+Thesis statements | Oct 13
+Using sources | Nov 10
+Revising drafts | Dec 8
+Citations | Dec 15
+expect:
+events: 4
+questions: none
+past: 2
+event 1: Thesis statements | Tue Oct 13 3:00 PM–4:00 PM | Cedar Hall 2 | -
+event 2: Using sources | Tue Nov 10 3:00 PM–4:00 PM | Cedar Hall 2 | -
+event 3: Revising drafts | Tue Dec 8 3:00 PM–4:00 PM | Cedar Hall 2 | -
+event 4: Citations | Tue Dec 15 3:00 PM–4:00 PM | Cedar Hall 2 | -
+
+=== Shared time: a "Time:" line above a Session | Date table
+now: Thu Dec 3 2026 10:00 AM
+text:
+[28] Tutoring · Winter 2027
+Time: 6–7:30 PM · Place: Oak Hall 5
+
+Session | Date
+Session 1 | Jan 12
+Session 2 | Jan 19
+Session 3 | Jan 26
+expect:
+events: 3
+event 1: Session 1 | Tue Jan 12 2027 6:00 PM–7:30 PM | Oak Hall 5 | -
+event 2: Session 2 | Tue Jan 19 2027 6:00 PM–7:30 PM | Oak Hall 5 | -
+event 3: Session 3 | Tue Jan 26 2027 6:00 PM–7:30 PM | Oak Hall 5 | -
