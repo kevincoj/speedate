@@ -10,6 +10,10 @@ final class QuickAddParserTests: XCTestCase {
     var now: Date { cal.date(bySettingHour: 12, minute: 0, second: 0, of: Date())! }
 
     private func parse(_ s: String) -> EventDraft { parser.parse(s, now: now, calendar: cal) }
+    /// Examples that name a fixed date ("Thu Dec 4") are read on the phrase table's day, Mon Nov 30 2026: against the
+    /// real clock they expire once that date has passed.
+    private var fixedNow: Date { cal.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 12))! }
+    private func parseFixed(_ s: String) -> EventDraft { parser.parse(s, now: fixedNow, calendar: cal) }
     private func hour(_ d: Date?) -> Int { cal.component(.hour, from: d!) }
     private func minute(_ d: Date?) -> Int { cal.component(.minute, from: d!) }
     private func weekday(_ d: Date?) -> Int { cal.component(.weekday, from: d!) }
@@ -38,7 +42,7 @@ final class QuickAddParserTests: XCTestCase {
     }
 
     func testCanvasDeadlineExample() {
-        let d = parse("PS6 due Thu Dec 4, 11:59pm")
+        let d = parseFixed("PS6 due Thu Dec 4, 11:59pm")
         XCTAssertEqual(d.title, "PS6")
         XCTAssertEqual(d.titleConfidence, .confident)
         XCTAssertTrue(d.isDeadline)
@@ -47,13 +51,13 @@ final class QuickAddParserTests: XCTestCase {
         XCTAssertEqual(hour(d.end), 23)
         XCTAssertEqual(minute(d.end), 59)
         XCTAssertEqual(d.end!.timeIntervalSince(d.start!), 15 * 60)
-        XCTAssertGreaterThanOrEqual(d.start!, cal.startOfDay(for: now))
+        XCTAssertGreaterThanOrEqual(d.start!, cal.startOfDay(for: fixedNow))
         XCTAssertEqual(d.location, "")
     }
 
     func testBBQParagraph() {
         let text = "We're hosting a BBQ for the Habitat charity! It will take place on Saturday, Dec 6 from 12–3pm. We're looking to have it at Sunset Park. Posted Nov 28."
-        let d = parse(text)
+        let d = parseFixed(text)
         XCTAssertEqual(month(d.start), 12)
         XCTAssertEqual(dayOfMonth(d.start), 6)
         XCTAssertEqual(hour(d.start), 12)

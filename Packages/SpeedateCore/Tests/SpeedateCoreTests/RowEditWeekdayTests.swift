@@ -29,4 +29,11 @@ final class RowEditWeekdayTests: XCTestCase {
         XCTAssertEqual(QuickAddParser().edit(row(on: 16), with: "tmr 3pm", now: now, calendar: cal).start, day(7, 15))
         XCTAssertEqual(QuickAddParser().edit(row(on: 9), with: "fri 3pm", now: now, calendar: cal).start, day(9, 15))
     }
+
+    /// Review 2026-12-05: a weekday typed with its own date is taken as written.
+    func testWeekdayWithADateIsTakenAsWritten() {
+        for typed in ["fri oct 9 3pm", "fri 10/9 3pm", "friday the 9th 3pm", "Fri, Oct 9 at 3pm"] {
+            XCTAssertEqual(QuickAddParser().edit(row(on: 16), with: typed, now: now, calendar: cal).start, day(9, 15), typed)
+        }
+    }
 }
