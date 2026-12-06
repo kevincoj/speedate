@@ -2273,3 +2273,32 @@ events: 2
 questions: none
 event 1: Midterm | all-day Fri Feb 5 2027 | * | -
 event 2: Lecture | Tue Jan 5 2027 2:00 PM–3:15 PM | Pine Hall 120 | *
+
+# Owner 2026-12-06 (queue): lines with no blank line or punctuation between them are each their own item; one line's
+# words never end up in another line's title.
+=== Line runs: unpunctuated lines stacked with no gaps keep their own titles
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] CS 101
+Problem set 1 due Fri Jan 15 2027
+Midterm Wed Feb 3 2027 11:00 AM Pine Hall 120
+Final project due Fri Mar 12 2027
+expect:
+events: 3
+event 1: CS 101 Problem set 1 | deadline all-day Fri Jan 15 2027 | - | -
+event 2: CS 101 Midterm | Wed Feb 3 2027 11:00 AM–12:00 PM | Pine Hall 120 | -
+event 3: CS 101 Final project | deadline all-day Fri Mar 12 2027 | - | -
+
+=== Line runs: week-number lines stacked with no gaps keep their own titles
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] CS 101 · Winter 2027
+Instruction begins Mon Jan 4 · Instruction ends Fri Mar 12
+Problem set 1 due Friday of week 2
+Midterm: Week 5 Wed, 11:00 AM, Pine Hall 120
+Final project due Friday of week 10
+expect:
+events: 3
+event 1: CS 101 Problem set 1 | deadline all-day Fri Jan 15 2027 | - | -
+event 2: CS 101 Midterm | Wed Feb 3 2027 11:00 AM–12:00 PM | Pine Hall 120 | -
+event 3: CS 101 Final project | deadline all-day Fri Mar 12 2027 | - | -

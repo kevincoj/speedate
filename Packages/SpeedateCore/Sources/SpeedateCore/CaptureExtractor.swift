@@ -777,6 +777,37 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
 
     // MARK: Events in a block
 
+    /// A run of stacked item lines with no punctuation between them (owner 2026-12-06): when 2+ dates each sit on their
+    /// own line and every line ends where the next starts fresh (a capital or a number, not "and"/","/a lowercase
+    /// continuation), each line is its own sentence, so titles, places and "due" don't run across lines. Nil otherwise.
+    static func lineItems(_ hits: [DateHit], in text: String) -> [NSRange]? {
+        let ns = text as NSString
+        var lines: [NSRange] = []
+        var location = 0
+        for line in ns.components(separatedBy: "\n") {
+            let length = (line as NSString).length
+            lines.append(NSRange(location: location, length: length))
+            location += length + 1
+        }
+        guard lines.count >= 2, hits.count >= 2 else { return nil }
+        func line(of r: NSRange) -> Int? { lines.firstIndex { NSLocationInRange(r.location, $0) && NSMaxRange(r) <= NSMaxRange($0) } }
+        let hitLines = hits.map { h in Set(h.ranges.map(line)) }
+        guard hitLines.allSatisfy({ $0.count == 1 && $0.first! != nil }) else { return nil }
+        let owners = hitLines.compactMap { $0.first! }
+        guard Set(owners).count == hits.count else { return nil }
+        // Lines with nothing left to read (a blanked term line, a lone "·") are skipped.
+        let readable = lines.map { ns.substring(with: $0).trimmingCharacters(in: .whitespaces) }
+            .filter { $0.contains { $0.isLetter || $0.isNumber } }
+        for i in readable.indices.dropLast() {
+            let this = readable[i]
+            let next = readable[i + 1]
+            guard let first = next.first, first.isUppercase || first.isNumber,
+                  !Self.continuesOnNextLine.matches(in: this) else { return nil }
+        }
+        return lines
+    }
+    private static let continuesOnNextLine = Patterns.regex(#"(?:[,;:–—-]|\b(?:and|or|to|from|the|a|an|at|in|on|by|of|for|with|until|through))\s*$"#)
+
     private func events(in block: Block, allRows: [Row], allText: String, term: Term, now: Date, calendar: Calendar) -> [CapturedEvent] {
         let reference = block.reference
         let readAt = reference?.date ?? now
@@ -788,8 +819,10 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             r.length > 1 && (text as NSString).character(at: NSMaxRange(r) - 1) == 46 ? NSRange(location: r.location, length: r.length - 1) : r
         })
 
+        let itemLines = Self.lineItems(hits, in: text)
         return scheduleHits(hits, in: text, block: block, now: readAt, calendar: calendar).map { hit, schedule in
-            let sentenceRange = Self.part(of: Self.sentence(containing: hit.ranges[0], in: text), for: hit, among: hits, in: text)
+            let sentenceRange = itemLines.flatMap { lines in lines.first { NSLocationInRange(hit.ranges[0].location, $0) } }
+                ?? Self.part(of: Self.sentence(containing: hit.ranges[0], in: text), for: hit, among: hits, in: text)
             let sentence = text.substring(sentenceRange)
             // The block's line the date is on ("Due Date: …"): a label line takes its title from the nearest line above.
             let rowIndex = min(block.rows.count - 1, (text as NSString).substring(to: hit.ranges[0].location).filter { $0 == "\n" }.count)
@@ -805,8 +838,9 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             let blankedSentence = blanked.substring(sentenceRange)
             let titleAbove = label == nil ? nil : block.rows[..<rowIndex].last { !Self.isLabel($0.clean) && $0.clean.contains(where: \.isLetter) }
             // A clearly bigger heading (a flyer's name) still wins over the line just above "When:".
-            let candidates = titleCandidates(block: block, sentence: sentence, blanked: blankedSentence, wholeBlock: hits.count == 1)
-            let bigHeading = candidates.first.flatMap { c in
+            let candidates = titleCandidates(block: block, sentence: sentence, blanked: blankedSentence, wholeBlock: hits.count == 1, ownLine: itemLines != nil)
+            // Stacked item lines name themselves; the heading above stays context (a course prefix).
+            let bigHeading = itemLines != nil ? nil : candidates.first.flatMap { c in
                 c.confident && (block.heading != nil && !block.isListItem || Self.hasLargestLine(block)) ? c : nil
             }
             if let title = rowNameCell(block.rows[rowIndex], now: now, calendar: calendar) {
@@ -1662,15 +1696,16 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
 
     /// Title candidates in the spec's order: largest line, phrase patterns, an event-word phrase, then the sentence.
     /// `wholeBlock: false` when the block has several events: phrase patterns then look only in this event's part.
-    func titleCandidates(block: Block, sentence: String, blanked: String, wholeBlock: Bool = true) -> [TitleCandidate] {
+    func titleCandidates(block: Block, sentence: String, blanked: String, wholeBlock: Bool = true, ownLine: Bool = false) -> [TitleCandidate] {
         var out: [TitleCandidate] = []
         func add(_ raw: String, confident: Bool) {
             if let t = cleanedTitle(raw) { out.append(TitleCandidate(text: t, confident: confident)) }
         }
 
         // 1. The largest line, if it's clearly larger than the rest (or a big heading just above the block).
-        if let heading = block.heading { add(heading.clean, confident: true) }
-        if Self.hasLargestLine(block), let largest = block.rows.max(by: { $0.size < $1.size }) { add(largest.clean, confident: true) }
+        // (Not for stacked item lines: each names itself, the heading stays context.)
+        if !ownLine, let heading = block.heading { add(heading.clean, confident: true) }
+        if !ownLine, Self.hasLargestLine(block), let largest = block.rows.max(by: { $0.size < $1.size }) { add(largest.clean, confident: true) }
         // 2. Phrase patterns.
         let fullText = (wholeBlock ? block.text : sentence).replacingOccurrences(of: " \n ", with: " ")
         for (pattern, confident) in Self.patterns {
