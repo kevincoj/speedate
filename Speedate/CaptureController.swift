@@ -228,7 +228,13 @@ final class CaptureController {
             let more = result.events.count - 1
             if more > 0 { notes.append("\(more) more date\(more == 1 ? "" : "s") found") }
             if best.isPast { notes.append("This date has passed") }
-            quickAdd.showCaptured(best.draft, summary: Self.summary(best.draft), info: notes.joined(separator: " · "), near: point)
+            var draft = best.draft
+            if let p = draft.pending {
+                // One event whose date isn't known ("Week 3 Wed"): When starts empty, so Enter waits for a typed date.
+                notes.insert("\(p.label.replacingOccurrences(of: " · ", with: ": ")) Type the date in When", at: 0)
+                draft.start = nil; draft.end = nil; draft.pending = nil; draft.dateConfidence = .unknown
+            }
+            quickAdd.showCaptured(draft, summary: Self.summary(best.draft), info: notes.joined(separator: " · "), near: point)
         } else if let undated = result.undated {
             quickAdd.showCaptured(undated, summary: Self.summary(undated), info: "No date found: type one in When", near: point)
         }

@@ -1,0 +1,54 @@
+{
+  "schema_version": "1.0",
+  "synthetic": true,
+  "timezone": "America/Los_Angeles",
+  "term": "winter",
+  "must_not_become_events": [],
+  "notes": [
+    "Owner 2026-12-05: captures never guess which week; rows wait until the question is answered."
+  ],
+  "fixture_id": "32-week-numbers-asked",
+  "description": "Week numbers with no term line: the list asks when week 1 starts (nothing suggested); answered Mon Jan 4 2027.",
+  "questions": [
+    "term_start"
+  ],
+  "suggested": {},
+  "waiting_before_answer": 4,
+  "answers": {
+    "term_start": "2027-01-04"
+  },
+  "events": [
+    {
+      "title": "Problem set 1",
+      "start": "2027-01-15",
+      "end": "2027-01-15",
+      "all_day": true,
+      "deadline": true,
+      "location": ""
+    },
+    {
+      "title": "Midterm",
+      "start": "2027-02-03T09:00:00",
+      "end": "2027-02-03T10:00:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Birch Hall 14"
+    },
+    {
+      "title": "Lab report",
+      "start": "2027-02-19",
+      "end": "2027-02-19",
+      "all_day": true,
+      "deadline": true,
+      "location": ""
+    },
+    {
+      "title": "Final paper",
+      "start": "2027-03-12",
+      "end": "2027-03-12",
+      "all_day": true,
+      "deadline": true,
+      "location": ""
+    }
+  ]
+}

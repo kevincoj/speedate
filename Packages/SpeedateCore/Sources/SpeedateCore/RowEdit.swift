@@ -5,6 +5,38 @@ import Foundation
 /// "in Royce 190" sets the place, and any other words replace the title. An empty phrase changes nothing.
 public extension QuickAddParser {
     func edit(_ original: EventDraft, with phrase: String, now: Date = Date(), calendar: Calendar = .current) -> EventDraft {
+        var out = editKeepingWaiting(original, with: phrase, now: now, calendar: calendar)
+        // A waiting row (which week / which year) becomes known when a day is typed for it ("mar 10", "fri"); a time
+        // alone or another week number doesn't say which.
+        if original.pending != nil {
+            let hits = finder.find(in: Shorthand.expand(phrase), now: now, calendar: calendar)
+            let named = hits.contains { h in
+                guard h.hasDay else { return false }
+                if case .weekNumber = h.basis { return false }
+                return true
+            }
+            if named || (original.repeats != nil && out.start != original.start) {
+                out.pending = nil
+                if out.dateConfidence == .unknown { out.dateConfidence = .confident }
+            } else {
+                out.start = original.start
+                out.end = original.end
+                out.isAllDay = original.isAllDay
+                out.dateConfidence = original.dateConfidence
+                // A typed time on a waiting row is kept for when its day is known.
+                if let t = hits.first(where: \.hasTime) {
+                    let c = calendar.dateComponents([.hour, .minute], from: t.start)
+                    out.pending?.hour = c.hour
+                    out.pending?.minute = c.minute
+                    out.pending?.length = t.duration > 0 ? t.duration
+                        : (original.pending?.hour == nil ? QuickAddParser.defaultEventLength : original.pending!.length)
+                }
+            }
+        }
+        return out
+    }
+
+    private func editKeepingWaiting(_ original: EventDraft, with phrase: String, now: Date, calendar: Calendar) -> EventDraft {
         let typed = phrase.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !typed.isEmpty else { return original }
         let input = Shorthand.expand(typed)
@@ -13,12 +45,12 @@ public extension QuickAddParser {
             // Anything typed besides the schedule ("starting jan 5 Royce 190") goes through the usual rules.
             let rest = repeated.rest.trimmingCharacters(in: .whitespaces)
             return rest.isEmpty || rest == input.trimmingCharacters(in: .whitespaces)
-                ? repeated.draft : edit(repeated.draft, with: repeated.rest, now: now, calendar: calendar)
+                ? repeated.draft : editKeepingWaiting(repeated.draft, with: repeated.rest, now: now, calendar: calendar)
         }
 
         var hit = finder.find(in: input, now: now, calendar: calendar).first
         // "fri 3pm" on a row that's already on a later Friday (Fri Oct 16): its own Friday, not the coming one.
-        if var h = hit, h.hasDay, let old = original.start,
+        if var h = hit, h.hasDay, original.pending == nil, let old = original.start,
            Self.saysOnlyWeekday(h.ranges.map { input.substring($0) }.joined(separator: " ")),
            calendar.component(.weekday, from: old) == calendar.component(.weekday, from: h.start) {
             let shift = calendar.dateComponents([.day], from: calendar.startOfDay(for: h.start), to: calendar.startOfDay(for: old)).day ?? 0

@@ -1,0 +1,1 @@
+A workshop list with no year, no term line and no timestamp: asks which year (suggests 2026, nearest today); Jan runs into 2027.

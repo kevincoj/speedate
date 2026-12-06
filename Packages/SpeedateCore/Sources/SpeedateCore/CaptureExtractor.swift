@@ -39,6 +39,10 @@ public struct CapturedEvent: Equatable, Sendable {
     public var startsUnticked = false
     /// Read from "Tomorrow's consult" (a day with 's): a mention, dropped beside a timed event of that name that day.
     var possessiveDay = false
+    /// What the date rested on (decides sure / guess / unknown once the whole page is read).
+    var basis: DayBasis = .written
+    /// Blocked until a page question is answered or a date is typed: the date itself isn't known.
+    public var isUnknown: Bool { draft.pending != nil }
 }
 
 public struct CaptureResult: Sendable {
@@ -50,8 +54,26 @@ public struct CaptureResult: Sendable {
     public var hasText: Bool
     /// When text was read but no date: a draft with a guessed title and all the text in notes.
     public var undated: EventDraft?
+    /// Asked once at the top of the checklist (in this order); answering fills in every row waiting for it.
+    public var questions: [PageQuestion] = []
+    /// What each question's answer box starts with, when the page offers something reasonable. Still needs Enter.
+    public var suggestions: [PageQuestion: PageAnswer] = [:]
 
     public var best: CapturedEvent? { bestIndex.map { events[$0] } }
+
+    /// The list after answering a page question: the waiting rows get their dates (and are past or not).
+    public func answering(_ answer: PageAnswer, now: Date, calendar: Calendar) -> CaptureResult {
+        var out = self
+        let filled = PageAnswers.apply(answer, to: events.map(\.draft), calendar: calendar)
+        for i in out.events.indices where out.events[i].draft != filled[i] {
+            out.events[i].draft = filled[i]
+            out.events[i].isPast = CaptureExtractor.isPast(filled[i], now: now, calendar: calendar)
+        }
+        out.questions = Array(Set(out.events.compactMap { $0.draft.pending?.question })).sorted { $0.rawValue > $1.rawValue }
+        out.suggestions = out.suggestions.filter { out.questions.contains($0.key) }
+        out.bestIndex = out.events.firstIndex { !$0.isPast && !$0.isUnknown } ?? (out.events.isEmpty ? nil : 0)
+        return out
+    }
 }
 
 /// Turns the lines read from a screenshot into events, with the spec's rules (no AI):
@@ -102,6 +124,12 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                   Self.weekdayWord.matches(in: text) else { return false }
             return finder.find(in: text, now: now, calendar: calendar).contains { $0.hasTime }
         }
+        // "Friday of week 3", "Week 5 Wed": the page counts weeks, so "Classes begin …" says when week 1 is.
+        let hasWeekNumbers = rows.contains { row in
+            finder.find(in: Shorthand.expand(row.text), now: now, calendar: calendar).contains {
+                if case .weekNumber = $0.basis { return true } else { return false }
+            }
+        }
         var allTimestamps: [ReferenceTime] = []
         var lastTimestamp: ReferenceTime?
         var current: Block?
@@ -123,8 +151,9 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             // "Classes begin Jan 5 · Last day of instruction Mar 13": the schedule's first and last day, not events.
             // Without a class on the page, "Classes begin …" stays a date, but a term range ("Winter quarter • Jan 4–Mar 12")
             // still isn't two events.
-            var written = termDates(in: row.clean, now: now, calendar: calendar, keywords: hasSchedule)
-            if !hasSchedule { written.start = nil; written.end = nil }
+            var written = termDates(in: row.clean, now: now, calendar: calendar, keywords: hasSchedule || hasWeekNumbers)
+            if !written.ranges.isEmpty { term.line = true }
+            if !hasSchedule && !hasWeekNumbers { written.start = nil; written.end = nil }
             written.ranges += legendAndWindows(in: row.clean, now: now, calendar: calendar)
             row.clean = Self.expandDayLetters(row.clean.blanking(written.ranges))
             // "Holiday: Jan 18", "No class Wed Feb 17": skipped days for the classes, not events.
@@ -297,7 +326,11 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             }
         }
 
-        let best = events.firstIndex { !$0.isPast } ?? (events.isEmpty ? nil : 0)
+        settleDates(&events, term: term, allText: allText, now: now, calendar: calendar)
+        let questions = Array(Set(events.compactMap { $0.draft.pending?.question })).sorted { $0.rawValue > $1.rawValue }
+        let suggestions = suggest(for: questions, events: events, term: term, allText: allText, now: now, calendar: calendar)
+
+        let best = events.firstIndex { !$0.isPast && !$0.isUnknown } ?? (events.isEmpty ? nil : 0)
         var undated: EventDraft?
         if events.isEmpty {
             var d = EventDraft()
@@ -309,8 +342,109 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             d.notes = Self.notes(allText, now: now, reference: nil)
             undated = d
         }
-        return CaptureResult(events: events, bestIndex: best, hasText: true, undated: undated)
+        return CaptureResult(events: events, bestIndex: best, hasText: true, undated: undated, questions: questions,
+                             suggestions: suggestions)
     }
+
+    /// What the answer boxes start with (owner 2026-12-06): only a pre-fill, the rows wait until it's confirmed.
+    /// Year: a year the page names, else the one that puts the first waiting date nearest today. Week 1 / classes start:
+    /// the term line, else the earliest dated row that isn't an exam or a deadline (those come late in a term).
+    func suggest(for questions: [PageQuestion], events: [CapturedEvent], term: Term, allText: String, now: Date,
+                 calendar: Calendar) -> [PageQuestion: PageAnswer] {
+        var out: [PageQuestion: PageAnswer] = [:]
+        if questions.contains(.year) {
+            if let m = Self.yearOnPage.firstMatch(in: allText), let y = Int(allText.substring(m.range)) {
+                out[.year] = .year(y)
+            } else if let first = events.lazy.compactMap({ e -> (Int, Int)? in
+                if case .year(let m, let d)? = e.draft.pending?.need { return (m, d) } else { return nil }
+            }).first {
+                let thisYear = calendar.component(.year, from: now)
+                let best = [thisYear - 1, thisYear, thisYear + 1].min { a, b in
+                    func gap(_ y: Int) -> Double {
+                        calendar.date(from: DateComponents(year: y, month: first.0, day: first.1)).map { abs($0.timeIntervalSince(now)) } ?? .infinity
+                    }
+                    return gap(a) < gap(b)
+                }
+                if let best { out[.year] = .year(best) }
+            }
+        }
+        if questions.contains(.termStart) {
+            if let start = term.start {
+                out[.termStart] = .termStart(start)
+            } else if let earliest = events.filter({ e in
+                e.draft.pending == nil && e.draft.repeats == nil && !e.draft.isDeadline && !Self.lateInTerm.matches(in: e.draft.title)
+            }).compactMap(\.draft.start).min() {
+                out[.termStart] = .termStart(calendar.startOfDay(for: earliest))
+            }
+        }
+        return out
+    }
+    private static let lateInTerm = Patterns.regex(#"\b(?:exam|midterm|final|quiz|test)s?\b"#)
+
+    // MARK: Sure, guess or unknown (owner 2026-12-05)
+
+    /// Captures never guess the date itself on a list or syllabus (4+ events): with no timestamp, no term line and no
+    /// year on the page, which week or which year is unknown (the row waits for a page question or a typed date).
+    /// Small captures guess the coming weekday and the next time a yearless date comes around; a timestamp makes both
+    /// sure. Week numbers always need week 1's start (the term line's, else asked).
+    func settleDates(_ events: inout [CapturedEvent], term: Term, allText: String, now: Date, calendar: Calendar) {
+        // A list or syllabus: 4+ events with a day (times alone, like a chat's message times, don't count).
+        let isList = events.filter { $0.basis != .timeOnly }.count >= 4
+        // The page's own sure dates tell the year first ("Thu 29-Oct" whose weekday fits 2026, "Mar 22 2027"); else a
+        // year the page names, if it names only one ("Fall 2026").
+        let sureDate = events.lazy.compactMap { e -> (year: Int, month: Int)? in
+            switch e.basis {
+            case .withYear(let y, let m): return (y, m)
+            case .noYear(let m, _, true): return e.draft.start.map { (calendar.component(.year, from: $0), m) }
+            default: return nil
+            }
+        }.first
+        let years = Set(Self.yearOnPage.allMatches(in: allText).compactMap { Int(allText.substring($0.range)) })
+        let pageYear = sureDate?.year ?? (years.count == 1 ? years.first : nil)
+        let anchorMonth = sureDate?.month ?? events.lazy.compactMap { e -> Int? in
+            if case .noYear(let m, _, _) = e.basis { return m } else { return nil }
+        }.first
+        for i in events.indices {
+            var d = events[i].draft
+            let stamped = events[i].reference != nil
+            if let r = d.repeats, r.startConfidence == .guess, isList, !stamped, term.start == nil {
+                d.pending = PendingDate(.classesStart, from: d, calendar: calendar)
+                d.dateConfidence = .unknown
+            } else {
+                switch events[i].basis {
+                case .weekNumber(let n, let w):
+                    d.pending = PendingDate(.week(n, weekday: w), from: d, calendar: calendar)
+                    d.dateConfidence = .unknown
+                    if let start = term.start { d = PageAnswers.apply(.termStart(start), to: [d], calendar: calendar)[0] }
+                case .noYear(let m, let day, let fits):
+                    if fits || stamped || term.line { break }
+                    if let y = pageYear {
+                        d.pending = PendingDate(.year(month: m, day: day), from: d, calendar: calendar)
+                        let year = y + ((anchorMonth.map { m < $0 - 3 } ?? false) ? 1 : 0)
+                        d = PageAnswers.apply(.year(year), to: [d], calendar: calendar)[0]
+                    } else if isList {
+                        d.pending = PendingDate(.year(month: m, day: day), from: d, calendar: calendar)
+                        d.dateConfidence = .unknown
+                    } else if d.dateConfidence == .confident {
+                        d.dateConfidence = .guess  // small capture: the next time it comes around, in italic
+                    }
+                case .relative:
+                    if !stamped && isList && !term.line && d.repeats == nil {
+                        d.pending = PendingDate(.date, from: d, calendar: calendar)
+                        d.dateConfidence = .unknown
+                    }
+                case .written, .withYear, .timeOnly:
+                    break
+                }
+            }
+            if d != events[i].draft {
+                events[i].draft = d
+                events[i].isPast = d.pending == nil && Self.isPast(d, now: now, calendar: calendar)
+            }
+        }
+    }
+
+    private static let yearOnPage = Patterns.regex(#"\b20\d{2}\b"#)
 
     // MARK: Rows and blocks
 
@@ -859,15 +993,20 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                     draft.location += " " + text.substring(m.range(at: 2))
                 }
             }
-            let end = draft.end ?? draft.start ?? now
-            // A repeating event is past only when its last day has gone (a finished term's schedule).
-            let isPast = draft.repeats.map { r in r.until.map { $0 < calendar.startOfDay(for: now) } ?? false }
-                ?? (draft.isAllDay ? end < calendar.startOfDay(for: now) : end < now)
-            var event = CapturedEvent(draft: draft, isPast: isPast, reference: reference, startsUnticked: startsUnticked)
+            var event = CapturedEvent(draft: draft, isPast: Self.isPast(draft, now: now, calendar: calendar), reference: reference,
+                                      startsUnticked: startsUnticked)
+            event.basis = schedule == nil ? hit.basis : .relative
             let after = (text as NSString).substring(from: hit.ranges.map(NSMaxRange).max() ?? 0)
             event.possessiveDay = !hit.hasTime && (after.hasPrefix("'s") || after.hasPrefix("’s"))
             return event
         }
+    }
+
+    /// A repeating event is past only when its last day has gone (a finished term's schedule).
+    static func isPast(_ draft: EventDraft, now: Date, calendar: Calendar) -> Bool {
+        let end = draft.end ?? draft.start ?? now
+        return draft.repeats.map { r in r.until.map { $0 < calendar.startOfDay(for: now) } ?? false }
+            ?? (draft.isAllDay ? end < calendar.startOfDay(for: now) : end < now)
     }
 
     private static let sentenceBreak = Patterns.regex(#"[.!?](?=\s|$)"#)
@@ -990,7 +1129,9 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             session.location = place ?? ""
             session.locationConfidence = place == nil ? .unknown : .confident
             session.notes = Self.notes(allText, now: now, reference: nil)
-            out.append(CapturedEvent(draft: session, isPast: session.end! < now, reference: nil))
+            var sessionEvent = CapturedEvent(draft: session, isPast: session.end! < now, reference: nil)
+            sessionEvent.basis = day.basis
+            out.append(sessionEvent)
             if let dueCell = cell(near: dueX), let dueHit = finder.find(in: dueCell, now: now, calendar: calendar).first(where: \.hasDay) {
                 let words = cleanedTitle(dueCell.blanking(dueHit.ranges).trimmingCharacters(in: CharacterSet(charactersIn: " •·|,-–—")))
                 var d = EventDraft()
@@ -1002,7 +1143,9 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                 d.isDeadline = true
                 d.dateConfidence = due == nil ? .guess : .confident
                 d.notes = session.notes
-                out.append(CapturedEvent(draft: d, isPast: when < now, reference: nil))
+                var dueEvent = CapturedEvent(draft: d, isPast: when < now, reference: nil)
+                dueEvent.basis = dueHit.basis
+                out.append(dueEvent)
             }
         }
         return out.isEmpty ? ([], []) : (out, skip)
@@ -1019,6 +1162,8 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
     struct Term {
         var start: Date?
         var end: Date?
+        /// The page has a term line ("Classes begin …", "Winter quarter • Jan 4–Mar 12"): its dates are anchored.
+        var line = false
         /// Holidays and "no class" days; `kind` nil = every class, else "lecture" / "discussion" / "lab".
         var skips: [(day: Date, kind: String?)] = []
     }

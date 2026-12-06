@@ -1,0 +1,50 @@
+{
+  "schema_version": "1.0",
+  "synthetic": true,
+  "timezone": "America/Los_Angeles",
+  "term": "winter",
+  "must_not_become_events": [
+    {
+      "text": "Instruction begins Mon Jan 4 \u00b7 Instruction ends Fri Mar 12",
+      "reason": "Term line: when week 1 is, not events."
+    }
+  ],
+  "notes": [],
+  "fixture_id": "31-week-numbers-term-line",
+  "description": "Week numbers with an 'Instruction begins' line: week 1 is the week instruction begins, nothing is asked.",
+  "questions": [],
+  "events": [
+    {
+      "title": "Problem set 1",
+      "start": "2027-01-15",
+      "end": "2027-01-15",
+      "all_day": true,
+      "deadline": true,
+      "location": ""
+    },
+    {
+      "title": "Midterm",
+      "start": "2027-02-03T09:00:00",
+      "end": "2027-02-03T10:00:00",
+      "all_day": false,
+      "deadline": false,
+      "location": "Birch Hall 14"
+    },
+    {
+      "title": "Lab report",
+      "start": "2027-02-19",
+      "end": "2027-02-19",
+      "all_day": true,
+      "deadline": true,
+      "location": ""
+    },
+    {
+      "title": "Final paper",
+      "start": "2027-03-12",
+      "end": "2027-03-12",
+      "all_day": true,
+      "deadline": true,
+      "location": ""
+    }
+  ]
+}

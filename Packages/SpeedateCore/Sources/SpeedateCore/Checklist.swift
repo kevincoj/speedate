@@ -18,6 +18,8 @@ public struct Checklist: Equatable {
         public var ticked: Bool
         /// A calendar chosen for this row alone (in the full popup, ⌘E); nil = the footer's calendar.
         public var calendar: Destination?
+        /// The date isn't known (which week, which year): can't be ticked or added until answered or typed.
+        public var isWaiting: Bool { draft.pending != nil }
 
         public init(draft: EventDraft, isPast: Bool, alreadyAdded: Bool, ticked: Bool, calendar: Destination? = nil) {
             self.draft = draft
@@ -45,7 +47,32 @@ public struct Checklist: Equatable {
         case confirmDiscard
         /// Open the calendar picker for the whole list (⌘K, or Tab past the last row).
         case pickCalendar
+        /// Space (or a click) on a waiting row: say "Answer the question above, or type a date on this row".
+        case waiting
     }
+
+    /// A page question at the top of the list (owner 2026-12-05/06), asked once. `text` is the answer box: it starts
+    /// with the page's suggestion, but nothing is filled in until Enter.
+    public struct Question: Equatable, Sendable {
+        public var kind: PageQuestion
+        public var text: String
+        public var answered = false
+        /// Why the last Enter didn't take ("Type a date, e.g. Mon Jan 4").
+        public var problem: String?
+        /// What it asks: "This page counts weeks. Week 1 starts:", "Classes start:", "Which year?".
+        public var prompt: String
+        /// Once answered: "Week 1: Mon Jan 4 – Sun Jan 10", "Classes start: Mon Jan 4", "Year: 2027".
+        public var summary = ""
+        /// The answer it was last given.
+        public var answer: PageAnswer?
+    }
+
+    public private(set) var questions: [Question] = []
+    /// The question box the keys go to; nil = the rows.
+    public private(set) var focusedQuestion: Int?
+    /// Rows as they were before any answer: re-answering starts from these (rows typed over since are left alone).
+    private var waitingOriginals: [Int: EventDraft] = [:]
+    public var waitingCount: Int { rows.filter(\.isWaiting).count }
 
     public private(set) var rows: [Row]
     public private(set) var cursor: Int
@@ -60,6 +87,7 @@ public struct Checklist: Equatable {
     private let now: Date
     private let calendar: Calendar
     private let isAdded: (EventDraft, Destination?) -> Bool
+    private var startsUnticked: [Bool] = []
     /// The footer's calendar: every row goes there except rows given their own (`Row.calendar`).
     public private(set) var batchCalendar: Destination?
     /// The rows behind the last `.add` (in its order), so each can go to its own calendar.
@@ -68,20 +96,31 @@ public struct Checklist: Equatable {
     /// Upcoming events are ticked; past and already-added ones aren't. The cursor starts on `start` (the best event).
     /// Typed dates ("fri", "tomorrow") count from `now`.
     public init(events: [CapturedEvent], start: Int? = nil, now: Date = Date(), calendar: Calendar = .current,
-                parser: QuickAddParser = QuickAddParser(), alreadyAdded: @escaping (EventDraft) -> Bool = { _ in false }) {
+                parser: QuickAddParser = QuickAddParser(), alreadyAdded: @escaping (EventDraft) -> Bool = { _ in false },
+                questions: [PageQuestion] = [], suggestions: [PageQuestion: PageAnswer] = [:]) {
         self.init(events: events, start: start, now: now, calendar: calendar, parser: parser, destination: nil,
-                  alreadyAddedIn: { d, _ in alreadyAdded(d) })
+                  alreadyAddedIn: { d, _ in alreadyAdded(d) }, questions: questions, suggestions: suggestions)
     }
 
     /// With the footer's calendar (`destination`); `alreadyAddedIn` says whether an event is already in a calendar.
     public init(events: [CapturedEvent], start: Int? = nil, now: Date = Date(), calendar: Calendar = .current,
                 parser: QuickAddParser = QuickAddParser(), destination: Destination?,
-                alreadyAddedIn: @escaping (EventDraft, Destination?) -> Bool) {
+                alreadyAddedIn: @escaping (EventDraft, Destination?) -> Bool,
+                questions: [PageQuestion] = [], suggestions: [PageQuestion: PageAnswer] = [:]) {
         batchCalendar = destination
         rows = events.map { e in
             let added = alreadyAddedIn(e.draft, destination)
-            return Row(draft: e.draft, isPast: e.isPast, alreadyAdded: added, ticked: !e.isPast && !added && !e.startsUnticked)
+            return Row(draft: e.draft, isPast: e.isPast, alreadyAdded: added,
+                       ticked: !e.isPast && !added && !e.startsUnticked && e.draft.pending == nil)
         }
+        startsUnticked = events.map(\.startsUnticked)
+        for (i, e) in events.enumerated() where e.draft.pending != nil { waitingOriginals[i] = e.draft }
+        let weeks = events.contains { if case .week? = $0.draft.pending?.need { return true } else { return false } }
+        self.questions = questions.map { q in
+            Question(kind: q, text: suggestions[q].map { Self.text(of: $0, calendar: calendar) } ?? "",
+                     prompt: q == .year ? "Which year?" : weeks ? "This page counts weeks. Week 1 starts:" : "Classes start:")
+        }
+        focusedQuestion = questions.isEmpty ? nil : 0
         originals = events.map(\.draft)
         cursor = min(max(start ?? 0, 0), max(rows.count - 1, 0))
         self.parser = parser
@@ -157,6 +196,29 @@ public struct Checklist: Equatable {
 
     public mutating func handle(_ key: Key) -> Outcome {
         if key != .escape { escapeArmed = false }
+        if let q = focusedQuestion, editing == nil {
+            switch key {
+            case .enter:
+                if submitAnswer(q) {
+                    if let next = questions.indices.first(where: { !questions[$0].answered && $0 > q }) {
+                        focusedQuestion = next
+                    } else {
+                        focusRows()
+                    }
+                }
+                return .none
+            case .tab, .down:
+                if questions.indices.contains(q + 1) { focusedQuestion = q + 1 } else { focusRows() }
+                return .none
+            case .backTab, .up:
+                if q > 0 { focusedQuestion = q - 1 }
+                return .none
+            case .space, .character, .commandA:
+                return .none  // typing goes to the answer box (the app's text field)
+            case .commandEnter, .commandK, .escape, .commandE:
+                break  // as on the rows
+            }
+        }
         if let row = editing {
             switch key {
             case .space:
@@ -195,17 +257,20 @@ public struct Checklist: Equatable {
 
         guard !rows.isEmpty else { return key == .escape ? .cancel : .none }
         switch key {
-        case .up: move(-1)
+        case .up:
+            if cursor == 0, !questions.isEmpty { focusedQuestion = questions.count - 1 } else { move(-1) }
         case .down: move(1)
-        case .space: rows[cursor].ticked.toggle()
+        case .space:
+            if rows[cursor].isWaiting { return .waiting }
+            rows[cursor].ticked.toggle()
         case .enter:
-            lastAddedRows = rows.indices.filter { rows[$0].ticked }
+            lastAddedRows = rows.indices.filter { rows[$0].ticked && !rows[$0].isWaiting }
             return lastAddedRows.isEmpty ? .none : .add(lastAddedRows.map { rows[$0].draft })
         case .commandEnter:
-            lastAddedRows = rows.indices.filter { rows[$0].ticked || !rows[$0].alreadyAdded }
+            lastAddedRows = rows.indices.filter { (rows[$0].ticked || !rows[$0].alreadyAdded) && !rows[$0].isWaiting }
             return lastAddedRows.isEmpty ? .none : .add(lastAddedRows.map { rows[$0].draft })
         case .commandA:
-            let tickable = rows.indices.filter { !rows[$0].alreadyAdded }
+            let tickable = rows.indices.filter { !rows[$0].alreadyAdded && !rows[$0].isWaiting }
             if tickable.allSatisfy({ rows[$0].ticked }) {
                 for i in rows.indices { rows[i].ticked = false }
             } else {
@@ -214,7 +279,8 @@ public struct Checklist: Equatable {
         case .tab:
             if cursor == rows.count - 1 { return .pickCalendar }  // Tab past the last row: the footer's calendar
             move(1)
-        case .backTab: move(-1)
+        case .backTab:
+            if cursor == 0, !questions.isEmpty { focusedQuestion = questions.count - 1 } else { move(-1) }
         case .commandK: return .pickCalendar
         case .escape:
             if hasEdits && !escapeArmed {
@@ -262,12 +328,15 @@ public struct Checklist: Equatable {
         r.alreadyAdded = isAdded(r.draft, before.calendar ?? batchCalendar)
         if r.alreadyAdded && !before.alreadyAdded {
             r.ticked = false
+        } else if before.isWaiting && !r.isWaiting {
+            r.ticked = !r.isPast && !r.alreadyAdded  // its date is known now
         } else if before.isPast && !r.isPast && !r.alreadyAdded {
             r.ticked = true  // moved to an upcoming date
         } else if r.isPast && !before.isPast {
             r.ticked = false  // moved into the past
         }
         rows[row] = r
+        filledBy[row] = nil  // typed over: re-answering a question leaves it alone
     }
 
     /// Words the row box reads as a date, a time or "due" (lowercase).
@@ -296,6 +365,7 @@ public struct Checklist: Equatable {
         guard rows.indices.contains(row) else { return }
         if editing != nil { finishEditing() }
         escapeArmed = false
+        focusedQuestion = nil
         cursor = row
         editing = row
         rowBeforeEditing = rows[row]
@@ -316,7 +386,7 @@ public struct Checklist: Equatable {
     }
 
     public mutating func setTicked(_ row: Int, _ ticked: Bool) {
-        guard rows.indices.contains(row) else { return }
+        guard rows.indices.contains(row), !rows[row].isWaiting else { return }
         escapeArmed = false
         rows[row].ticked = ticked
     }
@@ -325,6 +395,7 @@ public struct Checklist: Equatable {
         guard rows.indices.contains(row) else { return }
         if editing != nil { finishEditing() }
         escapeArmed = false
+        focusedQuestion = nil
         cursor = row
     }
 
@@ -333,7 +404,10 @@ public struct Checklist: Equatable {
         guard rows.indices.contains(row) else { return }
         let wasAdded = rows[row].alreadyAdded
         let wasPast = rows[row].isPast
+        let wasWaiting = rows[row].isWaiting
+        filledBy[row] = nil
         rows[row].draft = draft
+        if wasWaiting && !rows[row].isWaiting { rows[row].ticked = !isPast && !alreadyAdded }
         rows[row].isPast = isPast
         rows[row].alreadyAdded = alreadyAdded
         if alreadyAdded && !wasAdded { rows[row].ticked = false }
@@ -349,6 +423,103 @@ public struct Checklist: Equatable {
             rows[i].alreadyAdded = added
         }
     }
+
+    // MARK: Page questions
+
+    public mutating func focusRows() {
+        focusedQuestion = nil
+        if let first = rows.indices.first(where: { waitingOriginals[$0] != nil && !rows[$0].isWaiting }) ?? rows.indices.first(where: { rows[$0].isWaiting }) {
+            cursor = first
+        }
+    }
+
+    public mutating func focusQuestion(_ i: Int) {
+        guard questions.indices.contains(i) else { return }
+        if editing != nil { finishEditing() }
+        focusedQuestion = i
+    }
+
+    /// What's in the answer box (the app's text field).
+    public mutating func setAnswerText(_ i: Int, _ text: String) {
+        guard questions.indices.contains(i) else { return }
+        questions[i].text = text
+        questions[i].problem = nil
+    }
+
+    /// Reads the answer box and fills in every row waiting for this question. False when it can't be read.
+    @discardableResult
+    public mutating func submitAnswer(_ i: Int) -> Bool {
+        guard questions.indices.contains(i) else { return false }
+        escapeArmed = false
+        let q = questions[i]
+        let answer: PageAnswer
+        switch q.kind {
+        case .year:
+            guard let m = Self.yearPattern.firstMatch(in: q.text), var y = Int(q.text.substring(m.range)) else {
+                questions[i].problem = "Type a year, e.g. \(calendar.component(.year, from: now))"
+                return false
+            }
+            if y < 100 { y += 2000 }
+            answer = .year(y)
+        case .termStart:
+            guard let hit = DateFinder(screenText: false).find(in: Shorthand.expand(q.text), now: now, calendar: calendar).first(where: \.hasDay) else {
+                questions[i].problem = "Type a date, e.g. Mon Jan 4"
+                return false
+            }
+            answer = .termStart(calendar.startOfDay(for: hit.start))
+        }
+        // Each row waiting for this question starts again from how it was captured (so re-answering moves it), unless it
+        // was typed over since.
+        let affected = waitingOriginals.keys.sorted().filter { idx in
+            guard let original = waitingOriginals[idx], original.pending?.question == q.kind else { return false }
+            return rows[idx].isWaiting || filledBy[idx] == q.kind
+        }
+        let filled = PageAnswers.apply(answer, to: affected.map { waitingOriginals[$0]! }, calendar: calendar)
+        for (idx, draft) in zip(affected, filled) {
+            rows[idx].draft = draft
+            rows[idx].isPast = Self.isPast(draft, now: now, calendar: calendar)
+            rows[idx].alreadyAdded = isAdded(draft, destination(ofRow: idx))
+            rows[idx].ticked = !rows[idx].isPast && !rows[idx].alreadyAdded && !startsUnticked[idx]
+            filledBy[idx] = q.kind
+        }
+        questions[i].answered = true
+        questions[i].answer = answer
+        questions[i].problem = nil
+        questions[i].text = Self.text(of: answer, calendar: calendar)
+        questions[i].summary = summary(of: answer, prompt: q.prompt)
+        return true
+    }
+
+    /// Which question filled each row in (a row typed over since isn't moved by re-answering).
+    private var filledBy: [Int: PageQuestion] = [:]
+
+    private func summary(of answer: PageAnswer, prompt: String) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = calendar.timeZone
+        f.dateFormat = "EEE MMM d"
+        switch answer {
+        case .year(let y): return "Year: \(y)"
+        case .termStart(let d):
+            if prompt.hasPrefix("Classes") { return "Classes start: " + f.string(from: d) }
+            let monday = PageAnswers.monday(of: d, calendar: calendar)
+            return "Week 1: \(f.string(from: monday)) – \(f.string(from: calendar.date(byAdding: .day, value: 6, to: monday)!))"
+        }
+    }
+
+    /// How an answer reads in the box: "2027", "Tue Jan 5 2027".
+    static func text(of answer: PageAnswer, calendar: Calendar) -> String {
+        switch answer {
+        case .year(let y): return String(y)
+        case .termStart(let d):
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.timeZone = calendar.timeZone
+            f.dateFormat = "EEE MMM d yyyy"
+            return f.string(from: d)
+        }
+    }
+    private static let yearPattern = Patterns.regex(#"\b(?:20)?\d{2}\b"#)
 
     private mutating func move(_ by: Int) {
         cursor = min(max(cursor + by, 0), rows.count - 1)

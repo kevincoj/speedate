@@ -1031,6 +1031,11 @@ Week 1 Jan 4 - Jan 8 Intro
 Week 2 Jan 11 - Jan 15 Arrays
 expect:
 event 1: Lecture | * | Boelter 3400 | weekly Mon Wed until Wed Feb 10 2027 (guess) · start (guess)
+# Owner 2026-12-06: no year and no class start on the page, so the list asks both instead of guessing.
+questions: year, week
+suggests: year 2027
+suggests: week none
+unknown: 1, 2, 3, 4, 5
 
 === Review: "Registration ends Jan 15" near a class stays its own event
 now: Thu Dec 3 2026 10:00 AM
@@ -1782,6 +1787,10 @@ Prototype | Dec 10 | Dec 17
 expect:
 event 3: GLS 40 Proposal | * | * | -
 event 5: GLS 40 Prototype | * | * | -
+# Owner 2026-12-06: a list with no year, term line or timestamp asks which year.
+questions: year
+suggests: year 2026
+unknown: 3, 4, 5, 6
 
 === Review 2026-12-04b: "The first day of class is …" keeps "First"
 now: Tue Dec 1 2026 10:00 AM
@@ -1807,3 +1816,232 @@ event 2: ART 12 Lecture | Tue Oct 13 10:00 AM–11:15 AM | Oak Hall 5 | -
 event 3: CS 101 Office hours | Wed Oct 14 4:00 PM–5:00 PM | Pine Hall 310 | -
 event 4: ART 12 Critique | Thu Oct 15 1:00 PM–2:30 PM | Oak Hall 5 | -
 event 5: CS 101 Review | all-day Fri Oct 16 | Pine Hall 120 | -
+
+# ── Accuracy over speed, step 1 (owner 2026-12-05): captures never guess the date itself ──
+# Lists and syllabi (4+ events) with no timestamp, no term line and no year on the page don't guess which week or year:
+# those rows are unknown (they can't be ticked) until a page question is answered or a date is typed on the row.
+# Small captures (1–3 events) with no timestamp guess the upcoming weekday and the next time a yearless date comes
+# around (italic). With a timestamp: sure, counted from that day. Week numbers always need week 1's start.
+#   questions: week / year / none   the page questions asked ("week" = "Week 1 starts" or "Classes start")
+#   unknown: 2, 3                   rows waiting for an answer (blocked); "unknown: none" = none
+#   answer: week Mon Jan 4 2027     answers a question; the lines after it check the answered list
+#   answer: year 2027
+#   suggests: week Mon Jan 4 2027 / year 2026 / none   what the answer box starts with (needs Enter: rows wait until then)
+#     year: a year the page names, else the year that puts the first waiting date nearest today;
+#     week: the term line, else the earliest dated row that isn't an exam or a deadline.
+
+=== Accuracy: week numbers with a term line (week 1 = the week classes begin)
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] CS 101 · Winter 2027
+Classes begin Mon Jan 4 · Last day of instruction Fri Mar 12
+
+Problem set 1 due Friday of week 2
+
+Midterm: Week 5 Wed, 11:00 AM, Pine Hall 120
+
+Problem set 2 due Friday of week 6
+
+Final project due Friday of week 10
+expect:
+events: 4
+questions: none
+unknown: none
+event 1: *Problem set 1 | deadline all-day Fri Jan 15 2027 | -
+event 2: *Midterm | Wed Feb 3 2027 11:00 AM–12:00 PM | Pine Hall 120
+event 3: *Problem set 2 | deadline all-day Fri Feb 12 2027 | -
+event 4: *Final project | deadline all-day Fri Mar 12 2027 | -
+
+=== Accuracy: week numbers with no term line ask when week 1 starts, then fill in every row
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] CS 101 · Winter 2027
+Deadlines and exams, by week of the quarter
+
+Problem set 1 due Friday of week 2
+
+Midterm: Week 5 Wed, 11:00 AM, Pine Hall 120
+
+Problem set 2 due Friday of week 6
+
+Final project due Friday of week 10
+expect:
+events: 4
+questions: week
+suggests: none
+unknown: 1, 2, 3, 4
+answer: week Mon Jan 4 2027
+questions: none
+unknown: none
+event 1: *Problem set 1 | deadline all-day Fri Jan 15 2027 | -
+event 2: *Midterm | Wed Feb 3 2027 11:00 AM–12:00 PM | Pine Hall 120
+event 4: *Final project | deadline all-day Fri Mar 12 2027 | -
+
+=== Accuracy: week numbers in a small capture still ask (a week number has nothing to guess from)
+now: Thu Dec 3 2026 10:00 AM
+text:
+Quiz 1: Week 3 Wed, 10:00 AM
+Quiz 2: Week 7 Wed, 10:00 AM
+expect:
+events: 2
+questions: week
+unknown: 1, 2
+answer: week Wed Jan 6 2027
+unknown: none
+event 1: Quiz 1 | Wed Jan 20 2027 10:00 AM–11:00 AM | -
+event 2: Quiz 2 | Wed Feb 17 2027 10:00 AM–11:00 AM | -
+
+=== Accuracy: a list with no year, no term line and no timestamp asks which year (Jan after Dec runs into the next year)
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] Review sessions
+Session 1 | Oct 6 | 4:00–5:00 PM | Oak Hall 5
+Session 2 | Nov 3 | 4:00–5:00 PM | Oak Hall 5
+Session 3 | Dec 8 | 4:00–5:00 PM | Oak Hall 5
+Session 4 | Jan 12 | 4:00–5:00 PM | Oak Hall 5
+expect:
+events: 4
+questions: year
+suggests: year 2026
+unknown: 1, 2, 3, 4
+answer: year 2026
+questions: none
+unknown: none
+past: 2
+event 1: Session 1 | Tue Oct 6 4:00 PM–5:00 PM | Oak Hall 5
+event 3: Session 3 | Tue Dec 8 4:00 PM–5:00 PM | Oak Hall 5
+event 4: Session 4 | Tue Jan 12 2027 4:00 PM–5:00 PM | Oak Hall 5
+
+=== Accuracy: the same list with its year on the page ("Fall 2026") asks nothing
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] Review sessions · Fall 2026
+Session 1 | Oct 6 | 4:00–5:00 PM | Oak Hall 5
+Session 2 | Nov 3 | 4:00–5:00 PM | Oak Hall 5
+Session 3 | Dec 8 | 4:00–5:00 PM | Oak Hall 5
+Session 4 | Jan 12 | 4:00–5:00 PM | Oak Hall 5
+expect:
+events: 4
+questions: none
+unknown: none
+past: 2
+# Oct 6 stays in 2026 (past) instead of jumping to next October.
+event 1: Session 1 | Tue Oct 6 4:00 PM–5:00 PM | Oak Hall 5
+event 4: Session 4 | Tue Jan 12 2027 4:00 PM–5:00 PM | Oak Hall 5
+
+=== Accuracy: the same list with a timestamp is sure, counted from the day it was posted
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] Review sessions
+Posted Sep 28
+Session 1 | Oct 6 | 4:00–5:00 PM | Oak Hall 5
+Session 2 | Nov 3 | 4:00–5:00 PM | Oak Hall 5
+Session 3 | Dec 8 | 4:00–5:00 PM | Oak Hall 5
+Session 4 | Jan 12 | 4:00–5:00 PM | Oak Hall 5
+expect:
+events: 4
+questions: none
+unknown: none
+event 1: Session 1 | Tue Oct 6 4:00 PM–5:00 PM | Oak Hall 5
+event 4: Session 4 | Tue Jan 12 2027 4:00 PM–5:00 PM | Oak Hall 5
+reference: Posted Sep 28
+
+=== Accuracy: a small capture with no year guesses the next time the date comes around
+now: Thu Dec 3 2026 10:00 AM
+text:
+[28] Holiday party
+Dec 12 · 7–10 PM · Oak Hall 5
+expect:
+events: 1
+questions: none
+unknown: none
+best: Holiday party | Sat Dec 12 7:00 PM–10:00 PM (guess) | Oak Hall 5
+
+=== Accuracy: a small capture whose date names its weekday is sure (the weekday fixes the year)
+now: Thu Dec 3 2026 10:00 AM
+text:
+[28] Holiday party
+Sat Dec 12 · 7–10 PM · Oak Hall 5
+expect:
+events: 1
+best: Holiday party | Sat Dec 12 7:00 PM–10:00 PM | Oak Hall 5
+
+=== Accuracy: a small capture with only weekdays guesses the coming ones
+now: Thu Dec 3 2026 10:00 AM
+text:
+Study group Mon 4pm, Oak Hall 12
+Practice test Thu 6pm, Oak Hall 12
+expect:
+events: 2
+questions: none
+unknown: none
+event 1: Study group | Mon Dec 7 4:00 PM–5:00 PM (guess) | Oak Hall 12
+event 2: Practice test | Thu Dec 3 6:00 PM–7:00 PM (guess) | Oak Hall 12
+
+=== Accuracy: a list of 4+ with only weekdays and no timestamp: every row waits for a date
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] Study group
+Mon 4pm · Algebra review · Oak Hall 12
+Wed 4pm · Geometry · Oak Hall 12
+Thu 6pm · Practice test · Oak Hall 12
+Sat 10am · Final review · Oak Hall 12
+expect:
+events: 4
+questions: none
+unknown: 1, 2, 3, 4
+
+=== Accuracy: the same list with a timestamp is sure, counted from that day
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] Study group
+Posted Sun Nov 29
+Mon 4pm · Algebra review · Oak Hall 12
+Wed 4pm · Geometry · Oak Hall 12
+Thu 6pm · Practice test · Oak Hall 12
+Sat 10am · Final review · Oak Hall 12
+expect:
+events: 4
+questions: none
+unknown: none
+event 1: Algebra review | Mon Nov 30 4:00 PM–5:00 PM | Oak Hall 12
+event 4: Final review | Sat Dec 5 10:00 AM–11:00 AM | Oak Hall 12
+
+=== Accuracy: weekly classes on a list of 4+ with no term start ask when classes start
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] CS 101 · Winter 2027
+Type | Days | Time | Location
+Lecture | MW | 10:00–11:15 AM | Pine Hall 120
+Discussion | F | 2:00–2:50 PM | Oak Hall 5
+Lab | R | 3:00–4:50 PM | Pine Hall 310
+Office hours | T | 1:00–2:00 PM | Pine Hall 210
+expect:
+events: 4
+repeating: 4
+questions: week
+unknown: 1, 2, 3, 4
+answer: week Mon Jan 4 2027
+unknown: none
+event 1: CS 101 Lecture | Mon Jan 4 2027 10:00 AM–11:15 AM | Pine Hall 120 | *
+event 2: CS 101 Discussion | Fri Jan 8 2027 2:00 PM–2:50 PM | Oak Hall 5 | *
+event 3: CS 101 Lab | Thu Jan 7 2027 3:00 PM–4:50 PM | Pine Hall 310 | *
+event 4: CS 101 Office hours | Tue Jan 5 2027 1:00 PM–2:00 PM | Pine Hall 210 | *
+
+=== Accuracy: the answer box suggests the earliest dated row that isn't an exam (still needs Enter)
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] CS 101 · Winter 2027
+Type | Days | Time | Location
+Lecture | MW | 10:00–11:15 AM | Pine Hall 120
+Discussion | F | 2:00–2:50 PM | Oak Hall 5
+
+Midterm: Wed Feb 3 2027, 11:00 AM, Pine Hall 120
+
+Welcome mixer: Tue Jan 5 2027, 5:00 PM, Oak Hall 5
+expect:
+events: 4
+questions: week
+suggests: week Tue Jan 5 2027
+unknown: 1, 2
+event 3: *Midterm | Wed Feb 3 2027 11:00 AM–12:00 PM | Pine Hall 120

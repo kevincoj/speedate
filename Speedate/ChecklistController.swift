@@ -42,6 +42,9 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
     private let hint = NSTextField(labelWithString: "")
     private let message = NSTextField(labelWithString: "")
     private var rowViews: [RowView] = []
+    /// The page's questions ("Week 1 starts: …", "Which year?"), above the rows.
+    private let questionsStack = NSStackView()
+    private var questionViews: [QuestionView] = []
     /// ⌘K: the calendar for the whole list (between the rows and the footer).
     private let pickerView = CalendarPickerView()
     /// Counts Esc warnings, so an old timer doesn't clear a newer one.
@@ -65,7 +68,8 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
 
     func show(_ result: CaptureResult, summary: String, info infoText: String, near point: NSPoint, now: Date = Date()) {
         list = Checklist(events: result.events, start: result.bestIndex, now: now, parser: Self.parser,
-                         destination: model.destination) { [model] in model.isAlreadyAdded($0, in: $1) }
+                         destination: model.destination, alreadyAddedIn: { [model] in model.isAlreadyAdded($0, in: $1) },
+                         questions: result.questions, suggestions: result.suggestions)
         pickerView.close()
         sourceText = summary
         capturedAt = now
@@ -73,11 +77,13 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         header.stringValue = "\(result.events.count) events found"
         info.stringValue = infoText
         message.stringValue = ""
+        rebuildQuestions()
         rebuildRows()
         render()
         place(near: point)
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(nil)  // keys come to the panel until a title is edited
+        focusQuestionField()
         refreshCalendars()
     }
 
@@ -263,6 +269,8 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         case .pickCalendar:
             openPicker()
             return
+        case .waiting:
+            message.stringValue = "This row's date isn't known yet: answer the question above, or type a date on it."
         case .cancel:
             hide()
             return
@@ -270,8 +278,52 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
             openInPopup(row)
             return
         }
+        let questionsBefore = questionViews.map(\.answeredShown)
         render()
+        if questionViews.map(\.answeredShown) != questionsBefore { keepingTop {} }  // a question folded or opened again
         if list.editing != nil && wasEditing != list.editing { startEditingField() }  // a new box (typing, or Tab to the next row)
+        focusQuestionField()
+    }
+
+    // MARK: Page questions: a box at the top, asked once
+
+    private func rebuildQuestions() {
+        questionsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        questionViews = list.questions.indices.map { i in
+            let v = QuestionView()
+            v.field.delegate = self
+            v.onClick = { [weak self] in
+                guard let self else { return }
+                self.finishEditingIfNeeded()
+                self.list.focusQuestion(i)
+                self.render()
+                self.keepingTop {}
+                self.focusQuestionField()
+            }
+            questionsStack.addArrangedSubview(v)
+            v.widthAnchor.constraint(equalTo: questionsStack.widthAnchor).isActive = true
+            return v
+        }
+        questionsStack.isHidden = list.questions.isEmpty
+    }
+
+    /// The focused question's box has the keys (its text cursor at the end); otherwise the list does.
+    private func focusQuestionField() {
+        guard let q = list.focusedQuestion, questionViews.indices.contains(q) else {
+            if let editor = panel.firstResponder as? NSText, questionViews.contains(where: { $0.field.currentEditor() === editor }) {
+                panel.makeFirstResponder(nil)
+            }
+            return
+        }
+        let field = questionViews[q].field
+        if field.currentEditor() == nil {
+            panel.makeFirstResponder(field)
+            field.currentEditor()?.selectedRange = NSRange(location: (field.stringValue as NSString).length, length: 0)
+        }
+    }
+
+    private func waitingCount(for kind: PageQuestion) -> Int {
+        list.rows.filter { $0.draft.pending?.question == kind }.count
     }
 
     /// A click elsewhere in the list while a row is being edited: keep the edit, give the keys back to the list.
@@ -307,6 +359,11 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
     }
 
     func controlTextDidChange(_ obj: Notification) {
+        if let field = obj.object as? NSTextField, let q = questionViews.firstIndex(where: { $0.field === field }) {
+            list.setAnswerText(q, field.stringValue)
+            render()
+            return
+        }
         guard let field = obj.object as? NSTextField, let row = list.editing, rowViews[row].editBox === field else { return }
         newCaptureAsked = false  // carrying on with the list: the next ⇧⌘E asks again
         list.setEditingText(field.stringValue)
@@ -355,7 +412,10 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         handingOff = true
         hide()
         handingOff = false
-        quickAdd.showForEditing(list.rows[row].draft, calendar: list.destination(ofRow: row), summary: popupSummary(row: row), near: point) { [weak self] edited, chosen, clickedAway in
+        // A waiting row opens with When empty: the popup saves it back only once a date is typed.
+        var draft = list.rows[row].draft
+        if draft.pending != nil { draft.start = nil; draft.end = nil; draft.pending = nil; draft.dateConfidence = .unknown }
+        quickAdd.showForEditing(draft, calendar: list.destination(ofRow: row), summary: popupSummary(row: row), near: point) { [weak self] edited, chosen, clickedAway in
             guard let self, !self.discardingForCapture else { return }
             if clickedAway {
                 // Clicked into another app: the list goes too, like clicking away from it, unless it has changes.
@@ -415,6 +475,9 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
             rowViews[i].show(row, isCursor: i == list.cursor, isEditing: i == list.editing, calendar: own)
         }
         renderCalendar()
+        for (i, q) in list.questions.enumerated() where questionViews.indices.contains(i) {
+            questionViews[i].show(q, waiting: waitingCount(for: q.kind), focused: list.focusedQuestion == i)
+        }
         if let r = list.editing, rowViews.indices.contains(r), rowViews[r].editBox.stringValue != list.editText {
             rowViews[r].editBox.stringValue = list.editText  // keys that came through the list (not the box itself)
         }
@@ -430,6 +493,7 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         if rowViews.indices.contains(list.cursor) {
             rowViews[list.cursor].scrollToVisible(rowViews[list.cursor].bounds)
         }
+        focusQuestionField()
         hint.textColor = .tertiaryLabelColor
         if newCaptureAsked {
             hint.stringValue = "⇧⌘E again for a new capture"
@@ -444,9 +508,14 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         } else if list.escapeArmed {
             hint.stringValue = "Esc again to discard changes"
             hint.textColor = .labelColor
+        } else if let q = list.focusedQuestion, list.questions.indices.contains(q) {
+            let n = waitingCount(for: list.questions[q].kind)
+            hint.stringValue = "⏎ \(list.questions[q].answered ? "change" : "fill in") \(n == 1 ? "1 row" : "\(n) rows") · Tab to the rows · ⌘⏎ add the others · Esc cancel"
         } else {
-            let all = list.addAllRows.count
-            hint.stringValue = "type to edit · Tab next · Space tick · ⏎ add \(list.tickedCount) · ⌘⏎ add all \(all) · ⌘A tick all · ⌘E full edit · Esc cancel"
+            let all = list.addAllRows.filter { !$0.isWaiting }.count
+            let waiting = list.waitingCount
+            hint.stringValue = "type to edit · Tab next · Space tick · ⏎ add \(list.tickedCount) · ⌘⏎ add all \(all)"
+                + (waiting > 0 ? " · \(waiting) waiting" : "") + " · ⌘A tick all · ⌘E full edit · Esc cancel"
         }
     }
 
@@ -479,6 +548,13 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
     var cursor: Int { list.cursor }
     /// What each row shows on screen: "☑ Mon Dec 14, 3:00 PM–6:00 PM · Final exam · <tag>".
     var shownRows: [String] { rowViews.map(\.summary) }
+    /// The question boxes as shown: "⚠ Which year? [2026] · 4 rows wait …" or "✓ Year: 2026".
+    var shownQuestions: [String] { questionViews.map(\.summary) }
+    /// A question's answer box has the keys.
+    var questionHasKeys: Bool {
+        guard let editor = panel.firstResponder as? NSText else { return false }
+        return questionViews.contains { $0.field.currentEditor() === editor }
+    }
     /// Self-check: where each row's date column starts (the same on every row; a long Repeats line can't push it).
     var whenColumnX: [CGFloat] { panel.layoutIfNeeded(); return rowViews.map { $0.when.convert(NSPoint.zero, to: nil).x } }
     /// The editing row is drawn differently (a box under it with the cursor in it, an "editing" tag).
@@ -618,7 +694,11 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
             self.closePicker()
         }
         pickerView.onClose = { [weak self] in self?.closePicker() }
-        let stack = NSStackView(views: [top, d1, scroll, pickerView, d2, footer])
+        questionsStack.orientation = .vertical
+        questionsStack.alignment = .leading
+        questionsStack.spacing = 6
+        questionsStack.isHidden = true
+        let stack = NSStackView(views: [top, questionsStack, d1, scroll, pickerView, d2, footer])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10
@@ -638,7 +718,82 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
             d2.widthAnchor.constraint(equalTo: top.widthAnchor),
             footer.widthAnchor.constraint(equalTo: top.widthAnchor),
             pickerView.widthAnchor.constraint(equalTo: top.widthAnchor),
+            questionsStack.widthAnchor.constraint(equalTo: top.widthAnchor),
         ])
+    }
+}
+
+/// One page question: "⚠ This page counts weeks. Week 1 starts: [Tue Jan 5 2027]" with "3 rows wait for it" under it;
+/// once answered, one quiet line: "✓ Week 1: Mon Jan 4 – Sun Jan 10 · ⇧Tab to change".
+final class QuestionView: NSView {
+    let prompt = NSTextField(labelWithString: "")
+    let field = NSTextField(string: "")
+    let detail = NSTextField(labelWithString: "")
+    var onClick: (() -> Void)?
+    private(set) var answeredShown = false
+    private(set) var summary = ""
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 8
+        prompt.font = .systemFont(ofSize: NSFont.systemFontSize + 1)
+        field.font = .systemFont(ofSize: NSFont.systemFontSize + 1)
+        field.cell?.isScrollable = true
+        field.cell?.wraps = false
+        detail.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        detail.textColor = .secondaryLabelColor
+        let line = NSStackView(views: [prompt, field])
+        line.orientation = .horizontal
+        line.spacing = 8
+        line.alignment = .firstBaseline
+        let stack = NSStackView(views: [line, detail])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 3
+        stack.edgeInsets = NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+            field.widthAnchor.constraint(equalToConstant: 190),
+        ])
+        addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(clicked)))
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+    @objc private func clicked() { onClick?() }
+
+    func show(_ q: Checklist.Question, waiting: Int, focused: Bool) {
+        let folded = q.answered && !focused
+        answeredShown = folded
+        field.isHidden = folded
+        if field.stringValue != q.text, field.currentEditor() == nil || !focused { field.stringValue = q.text }
+        field.placeholderString = q.kind == .year ? "e.g. 2027" : "e.g. Mon Jan 4"
+        detail.isHidden = folded
+        if folded {
+            prompt.stringValue = "✓ \(q.summary)"
+            prompt.textColor = .secondaryLabelColor
+            layer?.backgroundColor = nil
+        } else {
+            prompt.stringValue = "⚠ \(q.prompt)"
+            prompt.textColor = .labelColor
+            let rows = waiting == 1 ? "1 row waits" : "\(waiting) rows wait"
+            detail.stringValue = q.problem ?? (q.answered ? "Change it and press ⏎ to move those rows"
+                : q.text.isEmpty ? "\(rows) for this · type a date, then ⏎" : "\(rows) for this · suggested from the page: check it, then ⏎")
+            detail.textColor = q.problem == nil ? .secondaryLabelColor : .systemRed
+            layer?.backgroundColor = NSColor.systemOrange.withAlphaComponent(focused ? 0.16 : 0.09).cgColor
+        }
+        let change = NSAttributedString(string: "   ⇧Tab or click to change", attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: NSColor.tertiaryLabelColor])
+        if folded {
+            let line = NSMutableAttributedString(string: prompt.stringValue, attributes: [.font: prompt.font!, .foregroundColor: NSColor.secondaryLabelColor])
+            line.append(change)
+            prompt.attributedStringValue = line
+        }
+        summary = folded ? "✓ \(q.summary)" : "\(prompt.stringValue) [\(q.text)] · \(detail.stringValue)"
     }
 }
 
@@ -762,7 +917,8 @@ final class RowView: NSView, NSGestureRecognizerDelegate {
         let size = NSFont.systemFontSize + 1
         let italic = NSFontManager.shared.convert(.systemFont(ofSize: size), toHaveTrait: .italicFontMask)
         box.state = row.ticked ? .on : .off
-        when.stringValue = WhenFormatter.string(for: d.when)
+        box.alphaValue = row.isWaiting ? 0.35 : 1
+        when.stringValue = d.pending.map { "? " + $0.label } ?? WhenFormatter.string(for: d.when)
         if d.repeats != nil, d.isAllDay {
             // "Lectures meet Mon/Wed/Fri": no time was given, so the row says so (and starts unticked).
             when.stringValue = when.stringValue.replacingOccurrences(of: ", all day", with: ", no time")
@@ -785,7 +941,7 @@ final class RowView: NSView, NSGestureRecognizerDelegate {
         height.constant = ChecklistController.rowHeight + extra + (isEditing ? Self.boxHeight : 0)
 
         let dim = (row.isPast || row.alreadyAdded) && !isEditing
-        when.textColor = dim ? .tertiaryLabelColor : .labelColor
+        when.textColor = row.isWaiting ? .systemOrange : dim ? .tertiaryLabelColor : .labelColor
         title.textColor = dim ? .secondaryLabelColor : .labelColor
         if let calendar {
             // A row going to its own calendar (chosen with ⌘E) says which, after the title: "Final exam  ● Personal".
@@ -797,6 +953,9 @@ final class RowView: NSView, NSGestureRecognizerDelegate {
         if isEditing {
             tagLabel.stringValue = "editing"
             tagLabel.textColor = .controlAccentColor
+        } else if row.isWaiting {
+            tagLabel.stringValue = "waiting"
+            tagLabel.textColor = .systemOrange
         } else if row.alreadyAdded {
             tagLabel.stringValue = "already added"
             tagLabel.textColor = .secondaryLabelColor

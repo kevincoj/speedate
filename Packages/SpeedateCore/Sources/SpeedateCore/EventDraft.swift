@@ -29,10 +29,14 @@ public struct EventDraft: Codable, Equatable, Sendable {
     /// Always the full source text plus where it came from (never lose information).
     public var notes: String = ""
 
+    /// Captures only: the date itself isn't known (which week, which year). `start`/`end` hold a placeholder; the row
+    /// can't be ticked or saved until a page question is answered or a date is typed on it.
+    public var pending: PendingDate?
+
     public init() {}
 
-    /// Only the date is required to save.
-    public var canSave: Bool { start != nil }
+    /// The date is required to save, and must be known.
+    public var canSave: Bool { start != nil && pending == nil }
 }
 
 /// The date/time part of an event, shared by quick-add parsing and the editable "When" field.

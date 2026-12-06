@@ -467,10 +467,58 @@ enum SelfCheck {
             check(false, "Schedule: couldn't draw the stand-in schedule")
         }
         checkCalendarPicker(check, model: model, checklist: checklist, quickAdd: quickAdd, capture: capture, result: result, point: point)
+        checkPageQuestions(check, checklist: checklist, capture: capture, point: point)
     }
 
     /// ⌘K: the list's calendar, a row's own (⌘E), remembered for next time; the popup's picker. Stand-in calendars only:
     /// your settings aren't touched (the remembered calendar is the stand-in's).
+    /// A page that counts weeks with no "Classes begin" line (owner 2026-12-05/06): the question box at the top starts
+    /// with the page's suggestion and has the keys; waiting rows can't be ticked; Enter fills them in and folds the box.
+    private static func checkPageQuestions(_ check: @escaping (Bool, String) -> Void, checklist: ChecklistController,
+                                           capture: CaptureController, point: NSPoint) {
+        func settle(_ seconds: Double = 0.15) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+        let texts: [(String, Double, Double)] = [
+            ("CS 101 · Winter 2027", 20, 24), ("Deadlines and exams, by week of the quarter", 52, 16),
+            ("Welcome mixer: Tue Jan 5 2027, 5:00 PM, Oak Hall 5", 92, 16), ("Problem set 1 due Friday of week 2", 132, 16),
+            ("Midterm: Week 5 Wed, 11:00 AM, Pine Hall 120", 172, 16), ("Final project due Friday of week 10", 212, 16),
+        ]
+        let lines = texts.map { OCRLine(text: $0.0, x: 20, y: $0.1, width: Double($0.0.count) * 7, height: $0.2) }
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = .current
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 10))!
+        let result = CaptureExtractor().extract(lines, now: now, calendar: cal)
+        capture.present(result, near: point, now: now)
+        settle(0.3)
+        print("      Questions: \(checklist.shownQuestions)")
+        for r in checklist.shownRows { print("      Questions row: \(r)") }
+        check(checklist.shownQuestions.first?.hasPrefix("⚠ This page counts weeks. Week 1 starts: [Tue Jan 5 2027] · 3 rows wait") == true,
+              "Questions: “Week 1 starts” is asked at the top, pre-filled from the page")
+        check(checklist.questionHasKeys, "Questions: the cursor starts in the answer box")
+        check(checklist.shownRows.dropFirst().allSatisfy { $0.hasPrefix("☐ ? ") && $0.hasSuffix("· waiting") },
+              "Questions: the 3 week-number rows wait, unticked, with “? … which week?”")
+        checklist.click(row: 1)
+        settle()
+        checklist.pressSpaceKey()
+        settle()
+        check(!checklist.questionHasKeys && checklist.shownRows[1].hasPrefix("☐") && checklist.messageText.contains("answer the question above"),
+              "Questions: Space on a waiting row doesn't tick it and says why")
+        checklist.press(.up)
+        checklist.press(.up)
+        settle()
+        check(checklist.questionHasKeys, "Questions: ↑ from the first row goes back to the answer box")
+        let before = checklist.panelSize.height
+        checklist.pressKey(36, "\r")
+        settle(0.3)
+        print("      Questions after ⏎: \(checklist.shownQuestions)")
+        for r in checklist.shownRows { print("      Questions row: \(r)") }
+        check(checklist.shownQuestions == ["✓ Week 1: Mon Jan 4 – Sun Jan 10"], "Questions: Enter takes the answer and folds the box to one line")
+        check(checklist.shownRows[1].hasPrefix("☑ Due Fri Jan 15") && checklist.shownRows[2].hasPrefix("☑ Wed Feb 3, 2027, 11:00") && !checklist.shownRows.contains { $0.contains("waiting") },
+              "Questions: every waiting row is filled in and ticked")
+        check(checklist.keysGoToList && checklist.cursor == 1, "Questions: the keys go to the first row that was waiting")
+        check(checklist.panelSize.height < before - 10, "Questions: the list shrinks when the box folds (\(Int(before)) → \(Int(checklist.panelSize.height)) pt)")
+        checklist.close()
+        settle()
+    }
+
     private static func checkCalendarPicker(_ check: @escaping (Bool, String) -> Void, model: AppModel, checklist: ChecklistController,
                                             quickAdd: QuickAddController, capture: CaptureController, result: CaptureResult, point: NSPoint) {
         func settle(_ seconds: Double = 0.15) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }

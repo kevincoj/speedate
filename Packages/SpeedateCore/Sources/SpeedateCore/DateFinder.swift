@@ -13,6 +13,25 @@ public struct DateHit: Equatable, Sendable {
     /// Came from a word that depends on "now" (tomorrow, friday, next week, the 15th, or a time with no day),
     /// rather than a full date. Screenshots with no written-at time mark these as guesses.
     public var isRelative: Bool = false
+    /// What the day rests on, so a capture can tell a written date from one it had to work out.
+    public var basis: DayBasis = .written
+}
+
+/// What a found day rests on. Captures decide from this whether the date is sure, a guess or unknown
+/// (owner 2026-12-05: captures never guess the date itself on lists and syllabi).
+public enum DayBasis: Equatable, Sendable {
+    /// A full date with its year, or a count from now ("in 3 days").
+    case written
+    /// A month and day with the year written ("Mar 22 2027"): it also tells a page's yearless dates their year.
+    case withYear(year: Int, month: Int)
+    /// Month and day without a year. `weekdayFits`: the page also named the weekday and it matches, which fixes the year.
+    case noYear(month: Int, day: Int, weekdayFits: Bool)
+    /// A weekday, "today", "tomorrow", "next week", "the 15th": which one depends on when it was written.
+    case relative
+    /// "Friday of week 3", "Week 5 Wed": needs the day week 1 starts. The date found is only a placeholder.
+    case weekNumber(Int, weekday: Int)
+    /// A time with no day at all.
+    case timeOnly
 }
 
 /// Finds dates and times with Speedate's own rules, resolved against a "now" that callers pass in.
@@ -47,6 +66,8 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         /// "due 1st", "on the 15th": the next time that day of the month comes around.
         case dayOfMonth(Int)
         case nextWeek
+        /// "Friday of week 3", "Week 5 Wed" (weekday 1 = Sunday).
+        case weekNumber(Int, weekday: Int)
     }
 
     struct DayMatch {
@@ -89,6 +110,10 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
     private static let inN = Patterns.regex(#"\bin\s+(\d{1,2}|\#(numberWords))\s+(days?|weeks?)\b"#)
     private static let relativeWord = Patterns.regex(#"\b(today|tonight|tomorrow|yesterday)\b"#)
     private static let weekday = Patterns.regex(#"\b(?:(this|next|coming)\s+)?(\#(wd))\b\.?"#)
+    /// "Friday of week 3", "Wed in week 5", "Friday, week 3".
+    private static let weekOfWeekday = Patterns.regex(#"\b(\#(wd))\b\.?(?:\s+(?:of|in)|,)\s+(?:week|wk)\.?\s*(\d{1,2})\b"#)
+    /// "Week 5 Wed", "Week 5, Wednesday", "Wk 5 on Fri".
+    private static let weekThenWeekday = Patterns.regex(#"\b(?:week|wk)\.?\s*(\d{1,2})\s*[,:\-–]?\s+(?:on\s+)?(\#(wd))\b\.?"#)
 
     /// Ordinals that are never dates ("2nd floor", "1st draft"). Extend here.
     static let ordinalNouns = ["floor", "draft", "place", "year", "period", "round", "try", "half", "quarter", "time", "edition"]
@@ -234,6 +259,14 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
             if let days = Self.classDays(code) {
                 found.append(DayMatch(range: m.range, kind: .anyOf(days), keepInTitle: true))
             }
+        }
+        for m in weekOfWeekday.allMatches(in: text) where free(m.range) {
+            guard let w = weekdayGroup(m, 1), let n = int(m, 2), (1...20).contains(n) else { continue }
+            found.append(DayMatch(range: m.range, kind: .weekNumber(n, weekday: w)))
+        }
+        for m in weekThenWeekday.allMatches(in: text) where free(m.range) {
+            guard let n = int(m, 1), (1...20).contains(n), let w = weekdayGroup(m, 2) else { continue }
+            found.append(DayMatch(range: m.range, kind: .weekNumber(n, weekday: w)))
         }
         for m in weekday.allMatches(in: text) where free(m.range) {
             guard let n = weekdayGroup(m, 2) else { continue }
@@ -528,6 +561,8 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
             // every hit has a place in the text; an empty one crashed sorting, review 2026-12-03).
             if day.keepInTitle, hit.ranges.isEmpty || hit.ranges == [day.range] { hit.ranges = time.map { [$0.range] } ?? [day.range] }
             if case .absolute = day.kind {} else { hit.isRelative = true }
+            hit.basis = Self.basis(of: day.kind, resolved: hit.start, calendar: calendar)
+            if case .weekNumber = day.kind { hit.confidence = .unknown }
 
             // "tonight" said after 7 PM: the next full hour.
             if let implied = day.impliedTime, time?.range == implied.range, hit.start < now,
@@ -558,6 +593,7 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
             }
             hit.hasDay = false
             hit.isRelative = true
+            hit.basis = .timeOnly
             hits.append(hit)
         }
         return hits.sorted { ($0.ranges.first?.location ?? .max) < ($1.ranges.first?.location ?? .max) }
@@ -591,6 +627,17 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
                        hasTime: true, hasDay: true, confidence: confidence)
     }
 
+    static func basis(of kind: DayKind, resolved: Date, calendar: Calendar) -> DayBasis {
+        switch kind {
+        case .absolute(let year, let month, let day, let named):
+            if let year { return .withYear(year: year, month: month) }
+            return .noYear(month: month, day: day, weekdayFits: named.map { $0 == calendar.component(.weekday, from: resolved) } ?? false)
+        case .relative(let days) where days != 0 && days != -1: return .written  // "in 3 days": a count from now
+        case .weekNumber(let n, let w): return .weekNumber(n, weekday: w)
+        default: return .relative
+        }
+    }
+
     /// Turns a day phrase into a calendar day relative to `now`.
     private func resolve(_ kind: DayKind, time: TimeMatch?, now: Date, calendar: Calendar) -> (Date, Confidence)? {
         let today = calendar.startOfDay(for: now)
@@ -610,6 +657,10 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
 
         case .nextWeek:
             return (add(7 - mondayIndex(todayWeekday)), .guess)
+
+        case .weekNumber(let n, let w):
+            // A placeholder (week 1 = this week) so rows stay apart and in order: the capture asks when week 1 starts.
+            return (add(-mondayIndex(todayWeekday) + (n - 1) * 7 + mondayIndex(w)), .unknown)
 
         case .weekday(let w, let isNext):
             if isNext {

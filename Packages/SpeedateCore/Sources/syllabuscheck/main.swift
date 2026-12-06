@@ -31,7 +31,30 @@ let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending
         print("## \(dir)"); for l in lines { print("  [\(Int(l.x)),\(Int(l.y)) h\(Int(l.height))] \(l.text)") }
         continue
     }
-        let found = CaptureExtractor().extract(lines, now: now, calendar: cal).events
+        // Page questions (owner 2026-12-05/06): what's asked, what's suggested and how many rows wait, then the answers.
+        var result = CaptureExtractor().extract(lines, now: now, calendar: cal)
+        var questionProblems: [String] = []
+        let names: [PageQuestion: String] = [.termStart: "term_start", .year: "year"]
+        let wantQuestions = (json["questions"] as? [String] ?? []).sorted()
+        let gotQuestions = result.questions.compactMap { names[$0] }.sorted()
+        if gotQuestions != wantQuestions { questionProblems.append("QUESTIONS asked \(gotQuestions) (want \(wantQuestions))") }
+        if let want = json["waiting_before_answer"] as? Int, result.events.filter(\.isUnknown).count != want {
+            questionProblems.append("WAITING  \(result.events.filter(\.isUnknown).count) rows wait (want \(want))")
+        }
+        if let suggested = json["suggested"] as? [String: Any] {
+            for (q, name) in names {
+                let got: String? = result.suggestions[q].map { a in
+                    switch a { case .year(let y): return String(y); case .termStart(let d): return dayF.string(from: d) }
+                }
+                let want = suggested[name].map { "\($0)" }
+                if got != want { questionProblems.append("SUGGESTS \(name) \(got ?? "nothing") (want \(want ?? "nothing"))") }
+            }
+        }
+        for (name, value) in (json["answers"] as? [String: Any]) ?? [:] {
+            if name == "year", let y = value as? Int { result = result.answering(.year(y), now: now, calendar: cal) }
+            if name == "term_start", let d = (value as? String).flatMap(parse) { result = result.answering(.termStart(d), now: now, calendar: cal) }
+        }
+        let found = result.events
         let got = found.map(\.draft)
         let expected = json["events"] as? [[String: Any]] ?? []
         var used = Set<Int>()
@@ -61,7 +84,7 @@ let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending
             if !wantWords.isSubset(of: Set(norm(g.title).split(separator: " "))) && norm(g.title) != norm(title) { diffs.append("title “\(g.title)” (want “\(title)”)") }
             let gotWhen = g.isDeadline ? g.end : g.start
             if !noTime, let s = gotWhen, abs(s.timeIntervalSince(start)) >= 60, !(allDay && cal.isDate(s, inSameDayAs: start)) { diffs.append("\(g.isDeadline ? "due" : "start") \(show.string(from: s)) (want \(show.string(from: start)))") }
-            let ticked = !found[i].isPast && !found[i].startsUnticked
+            let ticked = !found[i].isPast && !found[i].startsUnticked && !found[i].isUnknown
             if ticked != (e["ticked"] as? Bool ?? true) { diffs.append(ticked ? "ticked (want unticked)" : "unticked (want ticked)") }
             if noTime { if !found[i].startsUnticked { diffs.append("has a time (want no time)") } } else if g.isAllDay != allDay { diffs.append("all-day \(g.isAllDay) (want \(allDay))") }
             let deadline = e["deadline"] as? Bool ?? false
@@ -92,6 +115,7 @@ let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending
             }
             if diffs.isEmpty { totalPerfect += 1 } else { problems.append("DIFF     \(title): " + diffs.joined(separator: "; ")) }
         }
+        problems += questionProblems
         for i in got.indices where !used.contains(i) {
             problems.append("EXTRA    “\(got[i].title)” · \(got[i].start.map(show.string) ?? "no date")\(got[i].repeats != nil ? " (repeats)" : "")")
         }

@@ -164,6 +164,7 @@ public enum CaseTable {
 
     /// The draft's date in the table's notation, e.g. "Tue Dec 1 6:30 PM–7:30 PM (guess)".
     public static func describe(_ d: EventDraft) -> String {
+        if let p = d.pending { return "unknown · " + p.label }
         guard let start = d.start, let end = d.end else { return "none" }
         let cal = calendar
         func day(_ date: Date) -> String {
