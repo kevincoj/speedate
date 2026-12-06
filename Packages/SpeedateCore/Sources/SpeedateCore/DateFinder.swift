@@ -15,6 +15,11 @@ public struct DateHit: Equatable, Sendable {
     public var isRelative: Bool = false
     /// What the day rests on, so a capture can tell a written date from one it had to work out.
     public var basis: DayBasis = .written
+    /// A time written in another US time zone ("11:59 PM ET"), as written; `start` is already in local time.
+    public var writtenTime: String? = nil
+    /// "due before class", "at the start of lecture": the day's class start (captures, when the schedule is on the
+    /// page); otherwise the day, all day, as a guess.
+    public var beforeClass: Bool = false
 }
 
 /// What a found day rests on. Captures decide from this whether the date is sure, a guess or unknown
@@ -187,8 +192,75 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         if hits.isEmpty {
             hits = detectorFallback(in: text, calendar: calendar, now: now)
         }
-        return hits
+        return hits.map { Self.dueWords(in: text, hit: Self.timeZone(in: text, hit: $0, calendar: calendar)) }
     }
+
+    /// Accuracy step 2 (owner's plan 2026-12-05): "11:59 PM ET" (also CT, MT, PT, EST, EDT…) is converted to local time,
+    /// and the original kept in `writtenTime`. Capitals only, unless right after am/pm ("11:59pm et").
+    static func timeZone(in text: String, hit: DateHit, calendar: Calendar) -> DateHit {
+        guard hit.hasTime else { return hit }
+        let ns = text as NSString
+        for r in hit.ranges {
+            let tail = ns.substring(from: NSMaxRange(r))
+            guard let m = zoneAfterTime.firstMatch(in: tail) else { continue }
+            let code = tail.substring(m.range(at: 1))
+            let timeText = ns.substring(with: r)
+            guard code == code.uppercased() || timeText.lowercased().hasSuffix("m"),
+                  let zone = usZones[code.uppercased()] else { continue }
+            var hit = hit
+            var there = calendar
+            there.timeZone = zone
+            let c = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: hit.start)
+            if let moved = there.date(from: c) {
+                hit.start = moved
+            }
+            let time = timeOnly.firstMatch(in: timeText).map { timeText.substring($0.range) } ?? timeText
+            hit.writtenTime = "\(time.uppercased().replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "AM", with: " AM").replacingOccurrences(of: "PM", with: " PM")) \(code.uppercased())"
+            hit.ranges.append(NSRange(location: NSMaxRange(r) + m.range.location, length: m.range.length))
+            return hit
+        }
+        return hit
+    }
+    private static let zoneAfterTime = Patterns.regex(#"^\s*\(?\s*(et|est|edt|ct|cst|cdt|mt|mst|mdt|pt|pst|pdt)\s*\)?(?![A-Za-z])"#)
+    private static let timeOnly = Patterns.regex(#"\d{1,2}(?::\d{2})?\s*(?:[ap]\.?m\.?)?\s*$"#)
+    /// ET/CT/MT/PT follow daylight saving; EST/EDT and the like are what they say.
+    private static let usZones: [String: TimeZone] = [
+        "ET": TimeZone(identifier: "America/New_York")!, "CT": TimeZone(identifier: "America/Chicago")!,
+        "MT": TimeZone(identifier: "America/Denver")!, "PT": TimeZone(identifier: "America/Los_Angeles")!,
+        "EST": TimeZone(secondsFromGMT: -5 * 3600)!, "EDT": TimeZone(secondsFromGMT: -4 * 3600)!,
+        "CST": TimeZone(secondsFromGMT: -6 * 3600)!, "CDT": TimeZone(secondsFromGMT: -5 * 3600)!,
+        "MST": TimeZone(secondsFromGMT: -7 * 3600)!, "MDT": TimeZone(secondsFromGMT: -6 * 3600)!,
+        "PST": TimeZone(secondsFromGMT: -8 * 3600)!, "PDT": TimeZone(secondsFromGMT: -7 * 3600)!,
+    ]
+
+    /// "end of day" / "EOD" next to a day: all day (it was already, now it leaves the title). "before class",
+    /// "at the start of lecture": marks the hit `beforeClass` (a guess until a capture finds the class start).
+    static func dueWords(in text: String, hit: DateHit) -> DateHit {
+        var hit = hit
+        let ns = text as NSString
+        for (pattern, isClass) in [(endOfDay, false), (beforeClassWords, true)] {
+            for m in pattern.allMatches(in: text) {
+                // Right next to the date (only spaces, a comma or "on" between).
+                let near = hit.ranges.contains { r in
+                    let gap = m.range.location >= NSMaxRange(r)
+                        ? NSRange(location: NSMaxRange(r), length: m.range.location - NSMaxRange(r))
+                        : NSMaxRange(m.range) <= r.location ? NSRange(location: NSMaxRange(m.range), length: r.location - NSMaxRange(m.range)) : nil
+                    return gap.map { ns.substring(with: $0).trimmingCharacters(in: CharacterSet(charactersIn: " ,")).lowercased() }.map { $0.isEmpty || $0 == "on" } ?? false
+                }
+                guard near else { continue }
+                if isClass {
+                    guard !hit.hasTime else { continue }
+                    hit.beforeClass = true
+                    hit.confidence = .guess
+                } else if hit.hasTime { continue }
+                hit.ranges.append(m.range)
+            }
+        }
+        return hit
+    }
+    private static let endOfDay = Patterns.regex(#"\b(?:(?:at|by|before)\s+)?(?:the\s+)?(?:end\s+of\s+(?:the\s+)?day|eod)\b"#)
+    private static let beforeClassWords = Patterns.regex(
+        #"\b(?:(?:before|by)\s+(?:the\s+)?(?:start\s+of\s+)?(?:class|lecture|section|discussion|lab)|(?:at\s+|by\s+)?(?:the\s+)?(?:start|beginning)\s+of\s+(?:class|lecture|section|discussion))\b"#)
 
     /// `weekNumbers`: read "Friday of week 3" / "Week 5 Wed" (captures only; quick-add keeps its old guessing).
     static func findDays(in text: String, weekNumbers: Bool = false) -> [DayMatch] {

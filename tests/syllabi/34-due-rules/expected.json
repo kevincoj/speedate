@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0",
+  "synthetic": true,
+  "timezone": "America/Los_Angeles",
+  "term": "winter",
+  "must_not_become_events": [
+    {"text": "Classes begin Tue Jan 5 2027", "reason": "Term line: when classes start, not an event."}
+  ],
+  "notes": ["Made by Speedate's stand-in renderer (2026-12-06), not by the owner."],
+  "fixture_id": "34-due-rules",
+  "description": "Due-date rules (accuracy step 2): \"before class\" / \"at the start of lecture\" take the lecture's start from the schedule on the page; \"11:59 PM ET\" becomes 8:59 PM local (Los Angeles). All made up.",
+  "questions": [],
+  "events": [
+    {"title": "HIST 15 Lecture", "start": "2027-01-05T14:00:00", "end": "2027-01-05T15:15:00", "all_day": false, "deadline": false,
+     "location": "Birch 1340",
+     "recurrence": {"frequency": "weekly", "days": ["TU", "TH"], "start_date": "2027-01-05", "end_date": "2027-03-11", "skipped_dates": []}},
+    {"title": "HIST 15 Response paper 1", "start": "2027-01-14T14:00:00", "end": null, "all_day": false, "deadline": true, "location": null, "recurrence": null},
+    {"title": "HIST 15 Map quiz", "start": "2027-02-02T14:00:00", "end": null, "all_day": false, "deadline": true, "location": null, "recurrence": null},
+    {"title": "HIST 15 Final paper", "start": "2027-03-19T20:59:00", "end": null, "all_day": false, "deadline": true, "location": null, "recurrence": null}
+  ]
+}

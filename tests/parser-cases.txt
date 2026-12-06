@@ -30,6 +30,19 @@ party sat 9pm-1am                       | *                      | Sat Dec 5 9:0
 PS6 due thu 11:59pm                     | *                      | deadline Thu Dec 3 ending 11:59 PM   | *
 essay submit by fri 5pm                 | *                      | deadline Fri Dec 4 ending 5:00 PM    | *
 cs 35l project due dec 10               | *                      | deadline all-day Thu Dec 10          | *
+# Due-date rules (accuracy step 2, owner's plan 2026-12-05): a time in another US zone is converted to local time (LA here);
+# "by <day>" / "end of day" with no time are all-day; "before class" with no schedule to go by is an all-day guess.
+essay due fri 11:59pm ET                | Essay                  | deadline Fri Dec 4 ending 8:59 PM    | -
+ps 3 due fri 11:59 PM CT                | *                      | deadline Fri Dec 4 ending 9:59 PM    | -
+ps 4 due fri 11:59 PM (EST)             | *                      | deadline Fri Dec 4 ending 8:59 PM    | -
+lab due fri 5pm MT                      | *                      | deadline Fri Dec 4 ending 4:00 PM    | -
+essay due fri 11:59 PM PT               | *                      | deadline Fri Dec 4 ending 11:59 PM   | -
+review session fri 5pm ET               | Review session         | Fri Dec 4 2:00 PM–3:00 PM            | -
+essay due by friday                     | Essay                  | deadline all-day Fri Dec 4           | -
+report due end of day fri               | Report                 | deadline all-day Fri Dec 4           | -
+report due fri end of day               | Report                 | deadline all-day Fri Dec 4           | -
+ps 4 due fri before class               | Ps 4                   | deadline all-day Fri Dec 4 (guess)   | -
+ps 5 due fri at the start of lecture    | Ps 5                   | deadline all-day Fri Dec 4 (guess)   | -
 midterm in 2 days dodd hall 6969        | Midterm                | all-day Wed Dec 2                    | Dodd Hall 6969
 study group fri 4pm dodd hall 166       | *                      | *                                    | Dodd Hall 166
 club social fri 7pm ackerman ballroom   | *                      | *                                    | Ackerman Ballroom

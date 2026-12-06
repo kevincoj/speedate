@@ -52,6 +52,7 @@ public final class QuickAddParser: @unchecked Sendable {  // only constants afte
         }
 
         draft.notes = Self.notes(for: typed, now: now)  // exactly as typed
+        draft.noteWrittenTime(hits.first?.writtenTime)
         return draft
     }
 

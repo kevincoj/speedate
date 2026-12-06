@@ -35,14 +35,22 @@ public struct OutboxItem: Codable, Equatable, Identifiable, Sendable {
     public var attempts: Int = 0
     public var state: State = .pending
     public var lastError: String?
+    /// The Mac's time zone when it was confirmed: an all-day event is sent as that zone's day, so it stays on its date
+    /// if the zone changes before it's sent (nil in older outbox files: today's zone).
+    public var timeZone: String?
 
-    public init(id: UUID = UUID(), draft: EventDraft, sourceText: String, destination: Destination, createdAt: Date = Date()) {
+    public init(id: UUID = UUID(), draft: EventDraft, sourceText: String, destination: Destination, createdAt: Date = Date(),
+                timeZone: String? = TimeZone.current.identifier) {
+        self.timeZone = timeZone
         self.id = id
         self.draft = draft
         self.sourceText = sourceText
         self.destination = destination
         self.createdAt = createdAt
     }
+
+    /// The zone its all-day days were read in.
+    public var dayZone: TimeZone { timeZone.flatMap(TimeZone.init(identifier:)) ?? .current }
 
     /// A stable ID for the event on Google's side, so a retry after a lost reply can't create a duplicate.
     /// Lowercase hex is valid for Google event IDs (base32hex characters, 5–1024 long).

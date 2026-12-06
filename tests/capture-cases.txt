@@ -2439,3 +2439,32 @@ Sam: I'm cooking dinner Fri Dec 11 at 7pm
 expect:
 events: 1
 best: Dinner | Fri Dec 11 7:00 PM–8:00 PM | - | -
+
+# Accuracy step 2, due-date rules (owner's plan 2026-12-05). "before class" / "start of lecture": that day's class start
+# when the class's schedule is in the capture; otherwise all day, as a guess.
+=== Due rules: "due before class" takes the class start from the schedule on the page
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] CS 101 · Winter 2027
+Classes begin Tue Jan 5 2027
+Lecture: TR 2:00–3:15 PM, Birch 1340
+Problem set 2 due Thu Jan 14 2027 before class
+expect:
+event 2: CS 101 Problem set 2 | deadline Thu Jan 14 2027 ending 2:00 PM | - | -
+
+=== Due rules: "at the start of lecture" with no schedule on the page is an all-day guess
+now: Thu Dec 3 2026 10:00 AM
+text:
+Reading response due Thu Jan 14 2027 at the start of lecture
+expect:
+events: 1
+best: Reading response | deadline all-day Thu Jan 14 2027 (guess) | - | -
+
+=== Due rules: "11:59 PM ET" becomes local time, the original wording kept in the notes
+now: Thu Dec 3 2026 10:00 AM
+text:
+Essay 2 due Fri Jan 15 2027, 11:59 PM ET
+expect:
+events: 1
+best: Essay 2 | deadline Fri Jan 15 2027 ending 8:59 PM | - | -
+notes: Due 11:59 PM ET (as written)

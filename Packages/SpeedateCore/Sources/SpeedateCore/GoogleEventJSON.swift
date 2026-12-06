@@ -1,24 +1,37 @@
 import Foundation
 
+/// All-day days moved between time zones: the same calendar days, at midnight in the new zone (Apple Calendar keeps
+/// all-day events as moments, so they're rebuilt from the day they were read on).
+public enum AllDay {
+    public static func days(start: Date, end: Date, from: TimeZone, to: TimeZone) -> (start: Date, end: Date) {
+        var a = Calendar(identifier: .gregorian); a.timeZone = from
+        var b = Calendar(identifier: .gregorian); b.timeZone = to
+        func move(_ d: Date) -> Date { b.date(from: a.dateComponents([.year, .month, .day], from: d)) ?? d }
+        return (move(start), move(end))
+    }
+}
+
 /// The body Google Calendar expects for a new event.
 public enum GoogleEventJSON {
-    public static func body(for draft: EventDraft, eventID: String, timeZone: TimeZone = .current) -> [String: Any]? {
+    /// `dayZone`: the zone an all-day event's day was read in (its outbox item's), so its date never moves.
+    public static func body(for draft: EventDraft, eventID: String, timeZone: TimeZone = .current, dayZone: TimeZone? = nil) -> [String: Any]? {
         guard let start = draft.start, let end = draft.end else { return nil }
         var body: [String: Any] = [
             "id": eventID,
-            "summary": draft.title.isEmpty ? "Untitled event" : draft.title,
+            "summary": draft.calendarTitle,
             "description": draft.notes,
         ]
         if !draft.location.isEmpty { body["location"] = draft.location }
 
         if draft.isAllDay {
             // All-day events use plain dates; Google's end date is the day *after* the last day.
+            let zone = dayZone ?? timeZone
             var cal = Calendar(identifier: .gregorian)
-            cal.timeZone = timeZone
+            cal.timeZone = zone
             let f = DateFormatter()
             f.locale = Locale(identifier: "en_US_POSIX")
             f.calendar = cal
-            f.timeZone = timeZone
+            f.timeZone = zone
             f.dateFormat = "yyyy-MM-dd"
             let lastDay = max(cal.startOfDay(for: start), cal.startOfDay(for: end))
             let exclusiveEnd = cal.date(byAdding: .day, value: 1, to: lastDay)!

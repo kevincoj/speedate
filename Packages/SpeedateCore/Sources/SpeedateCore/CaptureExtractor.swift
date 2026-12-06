@@ -43,6 +43,9 @@ public struct CapturedEvent: Equatable, Sendable {
     var basis: DayBasis = .written
     /// The date words as read ("Mon 4pm"): a waiting row still shows them.
     var said: String?
+    /// "due before class": takes the class start once the whole page is read (else stays an all-day guess).
+    var beforeClass = false
+    var writtenTime: String?
     /// Blocked until a page question is answered or a date is typed: the date itself isn't known.
     public var isUnknown: Bool { draft.pending != nil }
 }
@@ -335,6 +338,9 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             }
         }
 
+        // A converted time keeps its original wording (after list items took their own notes).
+        for i in events.indices where events[i].writtenTime != nil { events[i].draft.noteWrittenTime(events[i].writtenTime) }
+        atClassStart(&events, now: now, calendar: calendar)
         settleDates(&events, term: term, allText: allText, now: now, calendar: calendar)
         let questions = Array(Set(events.compactMap { $0.draft.pending?.question })).sorted { $0.rawValue > $1.rawValue }
         let suggestions = suggest(for: questions, events: events, term: term, allText: allText, now: now, calendar: calendar)
@@ -406,6 +412,32 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
     /// year on the page, which week or which year is unknown (the row waits for a page question or a typed date).
     /// Small captures guess the coming weekday and the next time a yearless date comes around; a timestamp makes both
     /// sure. Week numbers always need week 1's start (the term line's, else asked).
+    /// "due before class" / "at the start of lecture" (accuracy step 2): the deadline is that day's class start, when a
+    /// class on the page meets that weekday with a time (the same course first). Otherwise it stays all day, a guess.
+    func atClassStart(_ events: inout [CapturedEvent], now: Date, calendar: Calendar) {
+        let classes = events.filter { e in
+            guard let r = e.draft.repeats, !e.draft.isAllDay, e.draft.start != nil, !e.draft.isDeadline else { return false }
+            return !r.weekdays.isEmpty
+        }
+        guard !classes.isEmpty else { return }
+        for i in events.indices where events[i].beforeClass {
+            guard let day = events[i].draft.end ?? events[i].draft.start else { continue }
+            let weekday = calendar.component(.weekday, from: day)
+            let meeting = classes.filter { $0.draft.repeats!.weekdays.contains(weekday) }
+            let course = Self.courseCode.firstMatch(in: events[i].draft.title).map { events[i].draft.title.substring($0.range) }
+            guard let pick = meeting.first(where: { c in course.map { c.draft.title.hasPrefix($0) } ?? false })
+                    ?? meeting.min(by: { calendar.component(.hour, from: $0.draft.start!) < calendar.component(.hour, from: $1.draft.start!) }),
+                  let start = pick.draft.start else { continue }
+            let t = calendar.dateComponents([.hour, .minute], from: start)
+            guard let due = calendar.date(bySettingHour: t.hour ?? 0, minute: t.minute ?? 0, second: 0, of: calendar.startOfDay(for: day)) else { continue }
+            events[i].draft.isAllDay = false
+            events[i].draft.end = due
+            events[i].draft.start = due.addingTimeInterval(-QuickAddParser.deadlineLength)
+            events[i].draft.dateConfidence = .confident
+            events[i].isPast = due < now
+        }
+    }
+
     func settleDates(_ events: inout [CapturedEvent], term: Term, allText: String, now: Date, calendar: Calendar) {
         // A list or syllabus: 4+ events with a day (times alone, like a chat's message times, don't count).
         let isList = events.filter { $0.basis != .timeOnly }.count >= 4
@@ -1086,6 +1118,8 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             event.said = Self.shortDays(hit.ranges.sorted { $0.location < $1.location }.map { text.substring($0) }.joined(separator: " "))
             let after = (text as NSString).substring(from: hit.ranges.map(NSMaxRange).max() ?? 0)
             event.possessiveDay = !hit.hasTime && (after.hasPrefix("'s") || after.hasPrefix("’s"))
+            event.beforeClass = hit.beforeClass && draft.isDeadline
+            event.writtenTime = hit.writtenTime
             return event
         }
     }

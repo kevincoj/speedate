@@ -964,6 +964,7 @@ final class RowView: NSView, NSGestureRecognizerDelegate {
         box.state = row.ticked ? .on : .off
         box.alphaValue = row.isWaiting ? 0.35 : 1
         when.stringValue = d.pending.map { "? " + $0.label } ?? WhenFormatter.string(for: d.when)
+        if d.pending == nil, let written = d.writtenTime { when.stringValue += " (\(written))" }  // "8:59 PM (11:59 PM ET)"
         if d.repeats != nil, d.isAllDay {
             // "Lectures meet Mon/Wed/Fri": no time was given, so the row says so (and starts unticked).
             when.stringValue = when.stringValue.replacingOccurrences(of: ", all day", with: ", no time")

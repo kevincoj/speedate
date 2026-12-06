@@ -46,7 +46,7 @@ final class GoogleCalendarClient {
     }
 
     func send(_ item: OutboxItem) async -> SendResult {
-        guard let body = GoogleEventJSON.body(for: item.draft, eventID: item.remoteEventID),
+        guard let body = GoogleEventJSON.body(for: item.draft, eventID: item.remoteEventID, dayZone: item.dayZone),
               let json = try? JSONSerialization.data(withJSONObject: body) else {
             return .failed("This event has no date.")
         }

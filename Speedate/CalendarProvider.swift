@@ -87,10 +87,12 @@ final class AppleCalendarProvider: CalendarEditing {
             store.refreshSourcesIfNecessary()
             let event = EKEvent(eventStore: store)
             event.calendar = try calendar(named: item.destination.calendarID)
-            event.title = draft.title.isEmpty ? "Untitled event" : draft.title
+            event.title = draft.calendarTitle  // a deadline's starts with "Due: "
             event.isAllDay = draft.isAllDay
-            event.startDate = start
-            event.endDate = end
+            // An all-day event stays on the day it was read on, even if the Mac's time zone changed since.
+            let days = draft.isAllDay ? AllDay.days(start: start, end: end, from: item.dayZone, to: .current) : (start, end)
+            event.startDate = days.0
+            event.endDate = days.1
             event.location = draft.location.isEmpty ? nil : draft.location
             event.notes = draft.notes
             if let r = draft.repeats {

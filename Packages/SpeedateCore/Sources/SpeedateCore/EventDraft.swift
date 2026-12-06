@@ -29,6 +29,26 @@ public struct EventDraft: Codable, Equatable, Sendable {
     /// Always the full source text plus where it came from (never lose information).
     public var notes: String = ""
 
+    /// A time written in another time zone, as written ("11:59 PM ET"); `start`/`end` are already local. Shown beside
+    /// the date and kept in the notes.
+    public var writtenTime: String?
+
+    /// The title as saved to the calendar: a deadline's starts with "Due: " (accuracy step 2), never twice.
+    public var calendarTitle: String {
+        let t = title.trimmingCharacters(in: .whitespaces)
+        guard isDeadline else { return t.isEmpty ? "Untitled event" : t }
+        if t.lowercased().hasPrefix("due:") || t.lowercased().hasPrefix("due ") { return t }
+        return "Due: " + (t.isEmpty ? "Untitled" : t)
+    }
+
+    /// Keeps a converted time's original wording: "Due 11:59 PM ET (as written)" at the top of the notes.
+    public mutating func noteWrittenTime(_ written: String?) {
+        writtenTime = written
+        guard let written else { return }
+        let line = "\(isDeadline ? "Due" : "At") \(written) (as written)"
+        if !notes.hasPrefix(line) { notes = notes.isEmpty ? line : line + "\n" + notes }
+    }
+
     /// Captures only: the date itself isn't known (which week, which year). `start`/`end` hold a placeholder; the row
     /// can't be ticked or saved until a page question is answered or a date is typed on it.
     public var pending: PendingDate?
