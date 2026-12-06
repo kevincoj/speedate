@@ -94,7 +94,7 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     private func renderCalendar(fallback: String? = nil) {
         guard let d = chosenCalendar else { calendarLabel.stringValue = fallback ?? calendarLabel.stringValue; return }
         let size = NSFont.systemFontSize + 1
-        let line = NSMutableAttributedString(attributedString: CalendarPickerView.line(CalendarChoice(destination: d, colorHex: calendarColor(d)), size: size, color: .secondaryLabelColor))
+        let line = NSMutableAttributedString(attributedString: CalendarPickerView.line(CalendarChoice(destination: d, colorHex: calendarColor(d)), size: size))  // full strength: grey vanishes on the dark background
         line.append(NSAttributedString(string: "  \(d.provider == .google ? "Google" : "Apple Calendar")  ⌘K",
                                        attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: NSColor.tertiaryLabelColor]))
         calendarLabel.attributedStringValue = line
@@ -284,6 +284,7 @@ final class QuickAddController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     /// What the self-check reads back.
     var shownTitle: String { titleField.stringValue }
     var shownWhen: String { whenField.stringValue }
+    var shownLocation: String { locationField.stringValue }
     var shownInfo: String { info.stringValue }
     var isShown: Bool { panel.isVisible }
     var shownNotes: String { draft.notes }

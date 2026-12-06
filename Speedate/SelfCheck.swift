@@ -439,14 +439,14 @@ enum SelfCheck {
         model.bubble.hide()
 
         // A captured class schedule (milestone 6): repeating rows with a Repeats line; typing "starting jan 5" moves the start.
-        if let schedule = CaptureController.picture(["CS 101", "Lecture: TR 2:00–3:15 PM, Royce 190", "Office hours: Mon 3–4 PM, Boelter 4532", "Holiday: Dec 8"]) {
+        if let schedule = CaptureController.picture(["CS 101", "Classes begin Tue Dec 1 2026", "Lecture: TR 2:00–3:15 PM, Royce 190", "Office hours: Mon 3–4 PM, Boelter 4532", "Holiday: Dec 8"]) {
             let found = extractor.extract((try? TextReader.read(schedule)) ?? [], now: now)
             capture.present(found, near: point)
             RunLoop.main.run(until: Date().addingTimeInterval(0.15))
             for row in checklist.shownRows { print("        \(row)") }
             check(checklist.isShown && checklist.rows.count == 2 && checklist.rows.allSatisfy { $0.ticked && $0.draft.repeats != nil }
-                  && checklist.shownRows[0].contains("CS 101 Lecture") && checklist.shownRows[0].contains("Repeats: Tue, Thu · from Tue Dec 1 (guess) · until "),
-                  "Schedule: captured class lines are ticked repeating rows titled “CS 101 Lecture”, with “Repeats: Tue, Thu · from … (guess) · until …”")
+                  && checklist.shownRows[0].contains("CS 101 Lecture") && checklist.shownRows[0].contains("Repeats: Tue, Thu · from Tue Dec 1 · until "),
+                  "Schedule: captured class lines are ticked repeating rows titled “CS 101 Lecture”, with “Repeats: Tue, Thu · from Tue Dec 1 · until …” (the page's “Classes begin”)")
             check(checklist.rows.count == 2 && checklist.shownRows[0].contains("· skips Tue Dec 8") && !checklist.shownRows[1].contains("skips"),
                   "Skips: “Holiday: Dec 8” is no row; the Tue/Thu lecture's Repeats line says “skips Tue Dec 8”, Monday office hours don't")
             let columns = checklist.whenColumnX
@@ -467,20 +467,21 @@ enum SelfCheck {
             check(false, "Schedule: couldn't draw the stand-in schedule")
         }
         checkCalendarPicker(check, model: model, checklist: checklist, quickAdd: quickAdd, capture: capture, result: result, point: point)
-        checkPageQuestions(check, checklist: checklist, capture: capture, point: point)
+        checkPageQuestions(check, checklist: checklist, quickAdd: quickAdd, capture: capture, point: point)
     }
 
     /// ⌘K: the list's calendar, a row's own (⌘E), remembered for next time; the popup's picker. Stand-in calendars only:
     /// your settings aren't touched (the remembered calendar is the stand-in's).
     /// A page that counts weeks with no "Classes begin" line (owner 2026-12-05/06): the question box at the top starts
     /// with the page's suggestion and has the keys; waiting rows can't be ticked; Enter fills them in and folds the box.
-    private static func checkPageQuestions(_ check: @escaping (Bool, String) -> Void, checklist: ChecklistController,
+    private static func checkPageQuestions(_ check: @escaping (Bool, String) -> Void, checklist: ChecklistController, quickAdd: QuickAddController,
                                            capture: CaptureController, point: NSPoint) {
         func settle(_ seconds: Double = 0.15) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
         let texts: [(String, Double, Double)] = [
             ("CS 101 · Winter 2027", 20, 24), ("Deadlines and exams, by week of the quarter", 52, 16),
             ("Welcome mixer: Tue Jan 5 2027, 5:00 PM, Oak Hall 5", 92, 16), ("Problem set 1 due Friday of week 2", 132, 16),
             ("Midterm: Week 5 Wed, 11:00 AM, Pine Hall 120", 172, 16), ("Final project due Friday of week 10", 212, 16),
+            ("Lab section: every Friday 9:00–10:50 AM, Cedar Hall 2", 252, 16),
         ]
         let lines = texts.map { OCRLine(text: $0.0, x: 20, y: $0.1, width: Double($0.0.count) * 7, height: $0.2) }
         var cal = Calendar(identifier: .gregorian); cal.timeZone = .current
@@ -490,11 +491,13 @@ enum SelfCheck {
         settle(0.3)
         print("      Questions: \(checklist.shownQuestions)")
         for r in checklist.shownRows { print("      Questions row: \(r)") }
-        check(checklist.shownQuestions.first?.hasPrefix("⚠ This page counts weeks. Week 1 starts: [Tue Jan 5 2027] · 3 rows wait") == true,
+        check(checklist.shownQuestions.first?.hasPrefix("⚠ This page counts weeks. Week 1 starts: [Tue Jan 5 2027] · 4 rows wait") == true,
               "Questions: “Week 1 starts” is asked at the top, pre-filled from the page")
         check(checklist.questionHasKeys, "Questions: the cursor starts in the answer box")
-        check(checklist.shownRows.dropFirst().allSatisfy { $0.hasPrefix("☐ ? ") && $0.hasSuffix("· waiting") },
-              "Questions: the 3 week-number rows wait, unticked, with “? … which week?”")
+        check(checklist.shownRows.dropFirst().allSatisfy { $0.hasPrefix("☐ ? ") && $0.contains("· waiting") },
+              "Questions: the 3 week-number rows and the weekly lab wait, unticked, with “? … which week?”")
+        check(checklist.shownRows.last?.hasSuffix("· waiting · Repeats: every Friday") == true,
+              "Questions: a waiting class shows only its days, no made-up first or last day")
         checklist.click(row: 1)
         settle()
         checklist.pressSpaceKey()
@@ -514,6 +517,25 @@ enum SelfCheck {
         check(checklist.shownRows[1].hasPrefix("☑ Due Fri Jan 15") && checklist.shownRows[2].hasPrefix("☑ Wed Feb 3, 2027, 11:00") && !checklist.shownRows.contains { $0.contains("waiting") },
               "Questions: every waiting row is filled in and ticked")
         check(checklist.keysGoToList && checklist.cursor == 1, "Questions: the keys go to the first row that was waiting")
+        // ⌘E on a filled-in row: the popup shows its room (owner 2026-12-06: Location came up empty).
+        checklist.click(row: 2)
+        checklist.press(.commandE)
+        settle()
+        print("      Questions ⌘E: title “\(quickAdd.shownTitle)” · location “\(quickAdd.shownLocation)” · calendar “\(quickAdd.shownCalendar)”")
+        check(quickAdd.shownTitle == "Midterm" && quickAdd.shownLocation == "Pine Hall 120", "Questions: ⌘E on a filled-in row shows its title and room")
+        quickAdd.pressKey(53, "\u{1b}")
+        settle()
+        let lab = checklist.rows.firstIndex { $0.draft.repeats != nil }
+        check(lab != nil, "Questions: the weekly lab is on the list")
+        if let lab {
+            checklist.click(row: lab)
+            checklist.press(.commandE)
+            settle()
+            print("      Questions ⌘E (weekly): title “\(quickAdd.shownTitle)” · location “\(quickAdd.shownLocation)”")
+            check(quickAdd.shownLocation == "Cedar Hall 2", "Questions: ⌘E on a weekly class shows its room")
+            quickAdd.pressKey(53, "\u{1b}")
+            settle()
+        }
         check(checklist.panelSize.height < before - 10, "Questions: the list shrinks when the box folds (\(Int(before)) → \(Int(checklist.panelSize.height)) pt)")
         checklist.close()
         settle()
@@ -674,7 +696,8 @@ enum SelfCheck {
         var submittedNoTime = 0
         let noTimeAdd = QuickAddController(parser: QuickAddParser(), calendarName: "Self-check") { _, _, _ in submittedNoTime += 1 }
         noTimeAdd.clock = { now }
-        let noTime = CaptureExtractor().extract([OCRLine(text: "Lectures meet Mon/Wed/Fri", x: 20, y: 20, width: 300, height: 16)], now: now)
+        let noTime = CaptureExtractor().extract([OCRLine(text: "Classes begin Mon Jan 4 2027", x: 20, y: 20, width: 300, height: 16),
+                                                 OCRLine(text: "Lectures meet Mon/Wed/Fri", x: 20, y: 40, width: 300, height: 16)], now: now)
         if let d = noTime.best?.draft {
             noTimeAdd.showCaptured(d, summary: "Lectures meet Mon/Wed/Fri", info: "", near: NSPoint(x: 400, y: 600))
             settle()

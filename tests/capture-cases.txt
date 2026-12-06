@@ -669,6 +669,7 @@ event 4: Final exam | Mon Dec 14 3:00 PM–6:00 PM | Pine Hall 120
 # plus " · start (guess)" when nothing on screen gave the first day. "unticked: 2, 3" = those rows start unticked
 # for a reason other than being past ("No time"). "repeating: N" = how many events repeat. All courses, rooms and names below are made up.
 
+# Owner 2026-12-06: weekly classes ask "Classes start" also in small captures
 === Schedule: syllabus header block (course code + each line's label; single-day lines repeat weekly)
 now: Thu Dec 3 2026 10:00 AM
 text:
@@ -678,10 +679,13 @@ Discussion 1A: F 10:00–10:50 AM, MS 5137
 Office hours: Mon 3–4 PM, Boelter 4532
 expect:
 events: 3
-best: CS 101 Lecture | Thu Dec 3 2:00 PM–3:15 PM | Royce 190 | weekly Tue Thu until Tue Feb 9 2027 (guess) · start (guess)
-event 2: CS 101 Discussion 1A | Fri Dec 4 10:00 AM–10:50 AM | MS 5137 | weekly Fri until Fri Feb 5 2027 (guess) · start (guess)
-event 3: CS 101 Office hours | Mon Dec 7 3:00 PM–4:00 PM | Boelter 4532 | weekly Mon until Mon Feb 8 2027 (guess) · start (guess)
+questions: week
+unknown: 1, 2, 3
+event 1: CS 101 Lecture | unknown · Weekly · when do classes start? | Royce 190 | weekly Tue Thu until Tue Feb 9 2027 (guess) · start (guess)
+event 2: CS 101 Discussion 1A | unknown · Weekly · when do classes start? | MS 5137 | weekly Fri until Fri Feb 5 2027 (guess) · start (guess)
+event 3: CS 101 Office hours | unknown · Weekly · when do classes start? | Boelter 4532 | weekly Mon until Mon Feb 8 2027 (guess) · start (guess)
 
+# Owner 2026-12-06: weekly classes ask "Classes start" also in small captures
 === Schedule: table with Type | Days | Time | Location (MW, R, F)
 now: Thu Dec 3 2026 10:00 AM
 text:
@@ -692,10 +696,13 @@ Lab | R | 2:00–4:50 PM | Knudsen 4134
 Discussion | F | 9:00–9:50 AM | PAB 2434
 expect:
 events: 3
-best: PHYS 2B Lecture | Mon Dec 14 9:00 AM–12:15 PM | Knudsen 1220 | weekly Mon Wed until Wed Feb 10 2027 (guess) · start (guess)
-event 2: PHYS 2B Lab | Thu Dec 3 2:00 PM–4:50 PM | Knudsen 4134 | weekly Thu until Thu Feb 4 2027 (guess) · start (guess)
-event 3: PHYS 2B Discussion | Fri Dec 4 9:00 AM–9:50 AM | PAB 2434 | weekly Fri until Fri Feb 5 2027 (guess) · start (guess)
+questions: week
+unknown: 1, 2, 3
+event 1: PHYS 2B Lecture | unknown · Weekly · when do classes start? | Knudsen 1220 | weekly Mon Wed until Wed Feb 10 2027 (guess) · start (guess)
+event 2: PHYS 2B Lab | unknown · Weekly · when do classes start? | Knudsen 4134 | weekly Thu until Thu Feb 4 2027 (guess) · start (guess)
+event 3: PHYS 2B Discussion | unknown · Weekly · when do classes start? | PAB 2434 | weekly Fri until Fri Feb 5 2027 (guess) · start (guess)
 
+# Owner 2026-12-06: weekly classes ask "Classes start" also in small captures
 === Schedule: study list, several courses at once (code + section as the title)
 now: Thu Dec 3 2026 10:00 AM
 text:
@@ -706,17 +713,22 @@ CS 31 | DIS 3A | F | 10:00am-11:50am | Royce 156
 MATH 32A | LEC 2 | TR | 9:30am-10:45am | Bunche 1209B
 expect:
 events: 3
-best: CS 31 LEC 1 | Mon Dec 7 2:00 PM–3:50 PM | Boelter 3400 | weekly Mon Wed until Wed Feb 10 2027 (guess) · start (guess)
-event 2: CS 31 DIS 3A | Fri Dec 4 10:00 AM–11:50 AM | Royce 156 | weekly Fri until Fri Feb 5 2027 (guess) · start (guess)
-event 3: MATH 32A LEC 2 | Tue Dec 8 9:30 AM–10:45 AM | Bunche 1209B | weekly Tue Thu until Thu Feb 11 2027 (guess) · start (guess)
+questions: week
+unknown: 1, 2, 3
+event 1: CS 31 LEC 1 | unknown · Weekly · when do classes start? | Boelter 3400 | weekly Mon Wed until Wed Feb 10 2027 (guess) · start (guess)
+event 2: CS 31 DIS 3A | unknown · Weekly · when do classes start? | Royce 156 | weekly Fri until Fri Feb 5 2027 (guess) · start (guess)
+event 3: MATH 32A LEC 2 | unknown · Weekly · when do classes start? | Bunche 1209B | weekly Tue Thu until Thu Feb 11 2027 (guess) · start (guess)
 
+# Owner 2026-12-06: weekly classes ask "Classes start" also in small captures
 === Schedule: prose ("Lectures meet Tuesdays and Thursdays from 2 to 3:15 …")
 now: Thu Dec 3 2026 10:00 AM
 text:
 Lectures meet Tuesdays and Thursdays from 2 to 3:15 in Royce 190.
 expect:
 events: 1
-best: Lecture | Thu Dec 3 2:00 PM–3:15 PM | Royce 190 | weekly Tue Thu until Tue Feb 9 2027 (guess) · start (guess)
+questions: week
+unknown: 1
+event 1: Lecture | unknown · Weekly · when do classes start? | Royce 190 | weekly Tue Thu until Tue Feb 9 2027 (guess) · start (guess)
 
 === Schedule: a different time on each day is two weekly events
 now: Thu Dec 3 2026 10:00 AM
@@ -727,14 +739,17 @@ events: 2
 best: Office hours | Mon Dec 14 4:00 PM–4:50 PM | - | weekly Mon until Mon Feb 8 2027 (guess) · start (guess)
 event 2: Office hours | Fri Dec 4 2:00 PM–3:00 PM | - | weekly Fri until Fri Feb 5 2027 (guess) · start (guess)
 
+# Owner 2026-12-06: weekly classes ask "Classes start" also in small captures
 === Schedule: days without a time repeat but start unticked, "No time" as a guess
 now: Thu Dec 3 2026 10:00 AM
 text:
 Lectures meet Mon/Wed/Fri
 expect:
 events: 1
-best: Lecture | all-day Fri Dec 4 (guess) | - | weekly Mon Wed Fri until Wed Feb 10 2027 (guess) · start (guess)
 unticked: 1
+questions: week
+unknown: 1
+event 1: Lecture | unknown · Weekly · when do classes start? | - | weekly Mon Wed Fri until Wed Feb 10 2027 (guess) · start (guess)
 
 === Schedule: "Classes begin … · Last day of instruction …" gives the start and end (not guesses)
 now: Thu Dec 3 2026 10:00 AM
@@ -748,6 +763,7 @@ events: 2
 best: ECON 11 Lecture | Wed Jan 6 2027 10:00 AM–10:50 AM | Bunche 2209A | weekly Mon Wed Fri until Fri Mar 12 2027
 event 2: ECON 11 Discussion 2B | Wed Jan 6 2027 4:00 PM–4:50 PM | Bunche 3170 | weekly Wed until Wed Mar 10 2027
 
+# Owner 2026-12-06: weekly classes ask "Classes start" also in small captures
 === Schedule: meeting times and exam dates in one capture (repeating rows + one-off exam rows)
 now: Thu Dec 3 2026 10:00 AM
 text:
@@ -758,10 +774,12 @@ Midterm: Thu Feb 4, 11:00 AM–12:15 PM, Birch 1340
 Final exam: Mon Mar 15, 8:00–11:00 AM, Royce 190
 expect:
 events: 3
-best: STATS 10 Lecture | Thu Dec 3 11:00 AM–12:15 PM | Birch 1340 | weekly Tue Thu until Tue Feb 9 2027 (guess) · start (guess)
+questions: week
+unknown: 1
+event 1: STATS 10 Lecture | unknown · Weekly · when do classes start? | Birch 1340 | weekly Tue Thu until Tue Feb 9 2027 (guess) · start (guess)
 event 2: STATS 10 Midterm | Thu Feb 4 2027 11:00 AM–12:15 PM | Birch 1340 | -
-# (A room after a comma with no "in" and an unknown building name isn't read as a place on exam lines yet.)
 event 3: STATS 10 Final exam | Mon Mar 22 2027 8:00 AM–11:00 AM | * | -
+# (A room after a comma with no "in" and an unknown building name isn't read as a place on exam lines yet.)
 
 === Schedule: club flyer, "every Wednesday … starting Jan 7" (Jan 7 2027 is a Thursday: first meeting Wed Jan 13)
 now: Thu Dec 3 2026 10:00 AM
@@ -880,6 +898,7 @@ expect:
 events: 1
 repeating: 0
 
+# Owner 2026-12-06: "(Monday of 9th week)" sets week 1, so the classes start that week
 === Study list with the course name on two lines ("Linguistics" / "20 - …"), status columns, a final exam and a "check back" note (owner 2026-12-03)
 now: Thu Dec 3 2026 10:00 AM
 text:
@@ -895,8 +914,8 @@ Dis 1B | Enrolled | Not Applicable | W | 3pm-3:50pm | Knudsen 4134
 expect:
 events: 3
 event 1: Linguistics 20 Final Exam | Tue Mar 16 2027 8:00 AM–11:00 AM | - | -
-event 2: Linguistics 20 Lec 1 | Tue Dec 8 9:30 AM–10:45 AM | Knudsen 1220 | weekly Tue Thu until Thu Feb 11 2027 (guess) · start (guess)
-event 3: Linguistics 20 Dis 1B | Wed Dec 9 3:00 PM–3:50 PM | Knudsen 4134 | weekly Wed until Wed Feb 10 2027 (guess) · start (guess)
+event 2: Linguistics 20 Lec 1 | Tue Jan 5 2027 9:30 AM–10:45 AM | Knudsen 1220 | weekly Tue Thu until Thu Mar 11 2027 (guess)
+event 3: Linguistics 20 Dis 1B | Wed Jan 6 2027 3:00 PM–3:50 PM | Knudsen 4134 | weekly Wed until Wed Mar 10 2027 (guess)
 
 # ── Review 2026-12-03 (second): exam titles take only a real course name; wrapped cells don't swallow chats or emails ──
 === Review: a "Page 2 of 3" toolbar above an exam list isn't a course name
@@ -966,6 +985,7 @@ can we meet Monday 3pm or Friday 2pm?
 expect:
 repeating: 0
 
+# Owner 2026-12-06: weekly classes ask "Classes start" also in small captures
 === Study list: a warning icon before the room (read as "A") isn't part of the place (owner 2026-12-03)
 now: Thu Dec 3 2026 10:00 AM
 text:
@@ -975,8 +995,12 @@ Section | Status | Days | Time | Location
 Lec 1 | Enrolled | TR | 9:30am-10:45am | Royce Hall 156
 Dis 1B | Enrolled | F | 10am-10:50am | A | Kinsey Pavilion 1220B
 expect:
-event 2: Linguistics 20 Dis 1B | Fri Dec 4 10:00 AM–10:50 AM* | Kinsey Pavilion 1220B | weekly Fri until Fri Feb 5 2027 (guess) · start (guess)
+questions: week
+unknown: 1, 2
+event 1: Linguistics 20 Lec 1 | unknown · Weekly · when do classes start? | Royce Hall 156 | weekly Tue Thu until Thu Feb 11 2027 (guess) · start (guess)
+event 2: Linguistics 20 Dis 1B | unknown · Weekly · when do classes start? | Kinsey Pavilion 1220B | weekly Fri until Fri Feb 5 2027 (guess) · start (guess)
 
+# Owner 2026-12-06: weekly classes ask "Classes start" also in small captures
 === Study list: the warning icon read into the room's own cell ("A Kinsey Pavilion 1220B")
 now: Thu Dec 3 2026 10:00 AM
 text:
@@ -986,7 +1010,10 @@ Section | Status | Days | Time | Location
 Lec 1 | Enrolled | TR | 9:30am-10:45am | Royce Hall 156
 Dis 1B | Enrolled | F | 10am-10:50am | A Kinsey Pavilion 1220B
 expect:
-event 2: Linguistics 20 Dis 1B | Fri Dec 4 10:00 AM–10:50 AM* | Kinsey Pavilion 1220B | weekly Fri until Fri Feb 5 2027 (guess) · start (guess)
+questions: week
+unknown: 1, 2
+event 1: Linguistics 20 Lec 1 | unknown · Weekly · when do classes start? | Royce Hall 156 | weekly Tue Thu until Thu Feb 11 2027 (guess) · start (guess)
+event 2: Linguistics 20 Dis 1B | unknown · Weekly · when do classes start? | Kinsey Pavilion 1220B | weekly Fri until Fri Feb 5 2027 (guess) · start (guess)
 
 === Study list: many online sections with no days don't crowd out a one-day section further down (review 2026-12-03)
 now: Thu Dec 3 2026 10:00 AM
@@ -2149,3 +2176,100 @@ expect:
 events: 4
 questions: none
 unknown: none
+
+# Owner 2026-12-06 (hand test): a row with only a time ("9:00–10:50 AM") has no written date, so it never
+# becomes the suggestion (it suggested "today").
+=== Accuracy: a time-only row isn't suggested as week 1
+now: Thu Dec 3 2026 10:00 AM
+text:
+[24] CS 101 · Deadlines by week
+
+Problem set 1 due Friday of week 2
+
+Midterm: Week 5 Wed, 11:00 AM, Pine Hall 120
+
+Final project due Friday of week 10
+
+Help desk 9:00–10:50 AM, Cedar Hall 2
+expect:
+questions: week
+suggests: week none
+
+# Owner 2026-12-06 (hand test): weekly classes always ask "Classes start:", also in a small capture (which week a class
+# starts is the date itself); one-off events in small captures still guess.
+=== Accuracy: two weekly classes in a small capture ask when classes start
+now: Sun Dec 6 2026 1:00 AM
+text:
+[20] Botany
+[20] 12 - Plants and People
+Final Exam: Wednesday March 24, 2027 11:30am-2:30pm
+
+Section | Status | Days | Time | Location
+Lec 3 | Enrolled | TR | 10am-11:15am | Oak Hall 12
+Lab 2C | Enrolled | W | 3pm-4:50pm | Cedar Hall 2
+expect:
+events: 3
+questions: week
+unknown: 2, 3
+
+# Owner 2026-12-06: "02/22/2027 (Monday of 8th week)" says when week 8 starts, so week 1 is 7 weeks before (Mon Jan 4
+# 2027): the classes start that week, sure, and nothing is asked.
+=== Accuracy: "(Monday of 8th week)" sets week 1
+now: Sun Dec 6 2026 1:00 AM
+text:
+[20] Botany
+[20] 12 - Plants and People
+Final Exam: Wednesday March 24, 2027 11:30am-2:30pm
+Room posted on 02/22/2027 (Monday of 8th week)
+
+Section | Status | Days | Time | Location
+Lec 3 | Enrolled | TR | 10am-11:15am | Oak Hall 12
+Lab 2C | Enrolled | W | 3pm-4:50pm | Cedar Hall 2
+expect:
+events: 3
+questions: none
+event 2: Botany 12 Lec 3 | Tue Jan 5 2027 10:00 AM–11:15 AM | Oak Hall 12 | weekly Tue Thu until Thu Mar 11 2027 (guess)
+event 3: Botany 12 Lab 2C | Wed Jan 6 2027 3:00 PM–4:50 PM | Cedar Hall 2 | weekly Wed until Wed Mar 10 2027 (guess)
+
+# Review 2026-12-06: only a course-style weekly row (a course code, a numbered section like "Dis 2", or "Lecture")
+# makes a small capture ask "Classes start"; a flyer's "class", "discussion" or "lab" still guesses.
+=== Accuracy review: a yoga class flyer still guesses
+now: Thu Dec 3 2026 10:00 AM
+text:
+Free yoga class every Tuesday 6pm, Student Center
+expect:
+events: 1
+questions: none
+unknown: none
+
+=== Accuracy review: a book discussion flyer still guesses
+now: Thu Dec 3 2026 10:00 AM
+text:
+Book discussion every Thursday 7pm at the library
+expect:
+events: 1
+questions: none
+unknown: none
+
+# Review 2026-12-06: "(… of week N)" sets week 1 only right after its own date, with the same weekday; another dated item
+# on the line doesn't anchor a different "Friday of week 4".
+=== Accuracy review: a dated quiz next to "Friday of week 4" doesn't set week 1
+now: Thu Dec 3 2026 10:00 AM
+text:
+Quiz Tue Jan 12 2027; essay due Friday of week 4
+
+Lecture: TR 2:00–3:15 PM, Pine Hall 120
+expect:
+questions: week
+
+=== Accuracy review: "Fri Feb 5 2027 (Friday of week 5)" is one midterm and sets week 1
+now: Thu Dec 3 2026 10:00 AM
+text:
+Midterm Fri Feb 5 2027 (Friday of week 5)
+
+Lecture: TR 2:00–3:15 PM, Pine Hall 120
+expect:
+events: 2
+questions: none
+event 1: Midterm | all-day Fri Feb 5 2027 | * | -
+event 2: Lecture | Tue Jan 5 2027 2:00 PM–3:15 PM | Pine Hall 120 | *

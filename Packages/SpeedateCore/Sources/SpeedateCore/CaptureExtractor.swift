@@ -157,6 +157,13 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             if !written.ranges.isEmpty { term.line = true }
             if !hasSchedule && !hasWeekNumbers { written.start = nil; written.end = nil }
             written.ranges += legendAndWindows(in: row.clean, now: now, calendar: calendar)
+            // "02/22/2027 (Monday of 8th week)": week 8 starts that Monday, so week 1 is 7 weeks earlier (owner 2026-12-06).
+            // The phrase restates its date, so it's never an event of its own.
+            // Read on the line before notes like "Check back on …" are blanked (same length, so the range fits row.clean).
+            if let anchor = weekAnchor(in: readable, now: now, calendar: calendar) {
+                written.ranges.append(anchor.range)
+                if term.start == nil, hasSchedule || hasWeekNumbers { term.start = anchor.weekOne }
+            }
             row.clean = Self.expandDayLetters(row.clean.blanking(written.ranges))
             // "Holiday: Jan 18", "No class Wed Feb 17": skipped days for the classes, not events.
             if let skips = skipDays(in: row.clean, schedule: hasSchedule, now: now, calendar: calendar) {
@@ -374,13 +381,23 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
             if let start = term.start {
                 out[.termStart] = .termStart(start)
             } else if let earliest = events.filter({ e in
+                // Only a written date: a row with just a time ("12–1:50 PM") or "tomorrow" sits on today, not on the page.
                 e.draft.pending == nil && e.draft.repeats == nil && !e.draft.isDeadline && !Self.lateInTerm.matches(in: e.draft.title)
+                    && e.basis != .timeOnly && e.basis != .relative
             }).compactMap(\.draft.start).min() {
                 out[.termStart] = .termStart(calendar.startOfDay(for: earliest))
             }
         }
         return out
     }
+    /// A course's weekly row (review 2026-12-06): a course code ("CS 101", "PHYS 2B"), a numbered section ("Dis 2", "LEC 1",
+    /// "Lab 2C") or "Lecture"; not a flyer's "yoga class", "book discussion" or "robotics lab".
+    static func isCourseRow(_ title: String) -> Bool {
+        courseCodeInTitle.matches(in: title) || numberedSection.matches(in: title) || lectureWord.matches(in: title)
+    }
+    private static let courseCodeInTitle = try! NSRegularExpression(pattern: #"\b[A-Z]{2,6}\s?\d{1,3}[A-Z]{0,2}\b"#)
+    private static let numberedSection = Patterns.regex(#"\b(?:lec(?:ture)?|dis(?:cussion)?|lab|sem(?:inar)?|sec(?:tion)?|rec(?:itation)?|tut(?:orial)?|studio)\.?\s*\d{1,3}[a-z]?\b"#)
+    private static let lectureWord = Patterns.regex(#"\blec(?:ture)?s?\b"#)
     private static let lateInTerm = Patterns.regex(#"\b(?:exam|midterm|final|quiz|test)s?\b"#)
 
     // MARK: Sure, guess or unknown (owner 2026-12-05)
@@ -406,10 +423,14 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         let anchorMonth = sureDate?.month ?? events.lazy.compactMap { e -> Int? in
             if case .noYear(let m, _, _) = e.basis { return m } else { return nil }
         }.first
+        // A capture with class sections (Lec, Dis, Lab…): all its weekly rows run on the term, office hours too.
+        let classPage = events.contains { $0.draft.repeats != nil && Self.isCourseRow($0.draft.title) }
         for i in events.indices {
             var d = events[i].draft
             let stamped = events[i].reference != nil
-            if let r = d.repeats, r.startConfidence == .guess, isList, !stamped, term.start == nil {
+            // Weekly classes: which week they start is the date itself, so a list asks, and so does a small capture
+            // when the row is a class section (owner 2026-12-06); a flyer's "every Tuesday" still guesses.
+            if let r = d.repeats, r.startConfidence == .guess, isList || classPage, !stamped, term.start == nil {
                 d.pending = PendingDate(.classesStart, from: d, calendar: calendar)
                 d.dateConfidence = .unknown
             } else {
@@ -1188,6 +1209,31 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
         /// Holidays and "no class" days; `kind` nil = every class, else "lecture" / "discussion" / "lab".
         var skips: [(day: Date, kind: String?)] = []
     }
+
+    /// "02/22/2027 (Monday of 8th week)": the Monday that starts week 1.
+    /// Only right after its own date (with a year), naming that date's weekday; `range` covers the phrase and its brackets.
+    func weekAnchor(in text: String, now: Date, calendar: Calendar) -> (weekOne: Date, range: NSRange)? {
+        let ns = text as NSString
+        for m in Self.weekOfTerm.allMatches(in: text) {
+            guard let n = [2, 3].lazy.compactMap({ i in m.range(at: i).location == NSNotFound ? nil : Int(text.substring(m.range(at: i))) }).first,
+                  (1...20).contains(n), let named = Patterns.weekdayNumber(text.substring(m.range(at: 1))) else { continue }
+            let before = ns.substring(to: m.range.location)
+            guard let hit = finder.find(in: before, now: now, calendar: calendar).last(where: {
+                if case .withYear = $0.basis { return true } else { return false }
+            }), let end = hit.ranges.map(NSMaxRange).max(),
+                  // Only a bracket or a comma/dash between the date and the phrase.
+                  ns.substring(with: NSRange(location: end, length: m.range.location - end))
+                      .trimmingCharacters(in: CharacterSet(charactersIn: " (,–-[")).isEmpty,
+                  calendar.component(.weekday, from: hit.start) == named else { continue }
+            let day = hit.start
+            let monday = calendar.date(byAdding: .day, value: -((calendar.component(.weekday, from: day) + 5) % 7), to: calendar.startOfDay(for: day))!
+            var range = NSRange(location: end, length: NSMaxRange(m.range) - end)
+            if NSMaxRange(range) < ns.length, ns.substring(with: NSRange(location: NSMaxRange(range), length: 1)) == ")" { range.length += 1 }
+            return (calendar.date(byAdding: .day, value: -7 * (n - 1), to: monday)!, range)
+        }
+        return nil
+    }
+    private static let weekOfTerm = Patterns.regex(#"\b((?:mon|tue|wed|thu|fri|sat|sun)[a-z]*)\.?\s+of\s+(?:the\s+)?(?:(\d{1,2})(?:st|nd|rd|th)?\s+week|week\s+(\d{1,2}))\b"#)
 
     // MARK: Holidays and "no class" days
 

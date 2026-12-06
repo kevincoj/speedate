@@ -933,7 +933,12 @@ final class RowView: NSView, NSGestureRecognizerDelegate {
         let small = NSFont.systemFontSize - 1
         if let r = d.repeats {
             let line = NSMutableAttributedString(string: "Repeats: ", attributes: [.font: NSFont.systemFont(ofSize: small), .foregroundColor: NSColor.secondaryLabelColor])
-            line.append(QuickAddController.repeatsLine(r, first: d.start, now: Date(), size: small))
+            if d.pending != nil {
+                // Waiting for "Classes start": only the days; its first and last day aren't known yet.
+                line.append(NSAttributedString(string: r.pieces(first: nil)[0].text, attributes: [.font: NSFont.systemFont(ofSize: small), .foregroundColor: NSColor.labelColor]))
+            } else {
+                line.append(QuickAddController.repeatsLine(r, first: d.start, now: Date(), size: small))
+            }
             repeatsLabel.attributedStringValue = line
         }
         repeatsLabel.isHidden = d.repeats == nil
