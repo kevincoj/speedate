@@ -29,12 +29,21 @@ At the start of every session, read `docs/brief.md`: what this is, the standing 
 - Run the checks and try the actual thing (open it, run it, screenshot it). Show me evidence, not "should work".
 - Re-check every standing rule against the final version.
 - For anything beyond a tiny fix, or anything near a standing rule, have the `acceptance-check` agent review the work against what I asked and the brief before you tell me it's done. Fix what it finds.
+- Delegated work (built by Codex): a fresh `codex review` run is the first pass; then Claude's own review of Codex's report and the riskiest parts of the diff IS the acceptance check (Claude didn't build it). Use the `acceptance-check` agent (with model sonnet) only when the diff is large, to keep Claude's context small.
 - Then tell me: what changed for me, numbered steps to try it, and anything worth knowing.
 - Update docs/brief.md (milestones, decisions, known limits, where we left off) and commit everything. Ask before pushing anywhere.
 
+## Delegation (Codex)
+- Codex has more compute than Claude: delegate as much as possible; keep Claude's own token use small.
+- Claude: plans with me, writes the spec (`docs/tasks/<task>.md`), approves Codex's test list, signs off, and handles git history, pushing, publishing, the demo recording and anything touching my real accounts.
+- Codex: whole features from the spec, test cases first (written by Codex, approved by Claude, then frozen), implementation, checks and debugging, the first-pass review, fixtures and README/doc updates. It never commits. If it hits a real decision, it stops and lists the question.
+- How: `/delegate` (`.claude/skills/delegate/SKILL.md`, runner `scripts/delegate.sh`). Sandbox: this folder only, no network, no approval prompts, plugins off; effort low for trivial runs, high for features. Codex's sandbox can't run text recognition or the app, so Claude runs the full `scripts/check.sh` at sign-off.
+- Claude reads only Codex's report and spot-checks the riskiest parts of the diff; no full logs unless something looks wrong.
+- One agent works at a time. Every handoff gets a row in `docs/delegation-log.md` (task, first attempt passed?, what Claude fixed, time, tokens).
+
 ## Technical notes
 - Layout: `Speedate.xcodeproj` (app, menu bar only) + `Speedate/` (app code, auto-synced folder) + `Packages/SpeedateCore` (parsing rules, no UI) + `Config/` (signing xcconfig, entitlements).
-- Checks: `scripts/check.sh` runs everything (unit tests, the phrase table, and `scripts/check-app.sh`: builds the app and runs `Speedate --self-check`, which opens Settings briefly and measures it). Plus the phrase table `tests/parser-cases.txt`, printed as expected vs. got, with "now" fixed at Mon Nov 30 2026 9:00 PM Los Angeles). `swift run parsecheck` in `Packages/SpeedateCore` prints just the table. App build: `xcodebuild -project Speedate.xcodeproj -scheme Speedate -derivedDataPath build/DerivedData build`.
+- Checks: `scripts/check.sh` runs everything, quietly: only failures plus one summary line, full logs in evidence/check-logs/; `--verbose` prints all (unit tests, the phrase table, and `scripts/check-app.sh`: builds the app and runs `Speedate --self-check`, which opens Settings briefly and measures it). Plus the phrase table `tests/parser-cases.txt`, printed as expected vs. got, with "now" fixed at Mon Nov 30 2026 9:00 PM Los Angeles). `swift run parsecheck` in `Packages/SpeedateCore` prints just the table. App build: `xcodebuild -project Speedate.xcodeproj -scheme Speedate -derivedDataPath build/DerivedData build`.
 - Run the app: build with the xcodebuild line above, then `pkill -x Speedate; open build/DerivedData/Build/Products/Debug/Speedate.app`. Claude can't press keys or screenshot here (no Accessibility/Screen Recording for the terminal), so the owner tries UI changes by hand.
 - Signing: automatic, Personal Team `BQJPF9CQ5Y` set on the target in Xcode, fixed bundle ID `dev.speedate.Speedate`. Keep these stable or macOS re-asks for permissions. Hardened runtime is on, so calendar access needs the `personal-information.calendars` entitlement.
 - Dates are resolved by Speedate's own rules in `DateFinder` (weekdays, today/tomorrow, in N days, next week, month/numeric dates, times, ranges), always against the `now` passed in. Apple's date detector can't take a reference date (always the real clock), so it's only a fallback for odd absolute formats. Its quirks if it's ever used more: reads "due Fri" as a span from now, defaults date-only to noon, misses "next week" and "sun 2pm".

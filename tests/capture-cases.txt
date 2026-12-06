@@ -652,17 +652,17 @@ event 1: Discussion | all-day Thu Oct 30 2025 | -
 now: Tue Oct 6 2026 6:00 PM
 text:
 [20] Exams and deadlines
-Midterm 1 | Wed Oct 21 | 9:00–9:50 AM | Pine Hall 120
-Midterm 2 | Wed Nov 18 | 9:00–9:50 AM | Pine Hall 120
-Project | Due Fri Dec 4, 11:59 PM
-Final exam | Tue Dec 8 | 3:00–6:00 PM | Pine Hall 120
+Midterm 1 | Thu Oct 15 | 9:00–9:50 AM | Pine Hall 120
+Midterm 2 | Thu Nov 12 | 9:00–9:50 AM | Pine Hall 120
+Project | Due Wed Dec 2, 11:59 PM
+Final exam | Wed Dec 9 | 3:00–6:00 PM | Pine Hall 120
 expect:
 events: 4
 past: 0
-event 1: Midterm 1 | Wed Oct 21 9:00 AM–9:50 AM | Pine Hall 120
-event 2: Midterm 2 | Wed Nov 18 9:00 AM–9:50 AM | Pine Hall 120
-event 3: Project | deadline Fri Dec 4 ending 11:59 PM | -
-event 4: Final exam | Tue Dec 8 3:00 PM–6:00 PM | Pine Hall 120
+event 1: Midterm 1 | Thu Oct 15 9:00 AM–9:50 AM | Pine Hall 120
+event 2: Midterm 2 | Thu Nov 12 9:00 AM–9:50 AM | Pine Hall 120
+event 3: Project | deadline Wed Dec 2 ending 11:59 PM | -
+event 4: Final exam | Wed Dec 9 3:00 PM–6:00 PM | Pine Hall 120
 
 # ── Milestone 6 step 2: class schedules captured as repeating events (owner 2026-12-03) ──
 # An event line may add a 4th column: its repeat, in the phrase table's notation ("-" = must not repeat),
