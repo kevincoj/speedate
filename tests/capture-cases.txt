@@ -229,11 +229,11 @@ event 2: Final | Mon Dec 14 8:00 AM–9:00 AM | Royce Hall 190
 === Two dates in one sentence, split at ";" (a comma inside a date isn't a split)
 now: Tue Dec 1 2026 9:00 AM
 text:
-Problem set 7 is due Friday, Dec 4 at 11:59pm; quiz on Monday, Dec 7 at 2pm
+Problem set 7 is due Friday, Dec 4 at 11:59pm; quiz on Monday, Dec 14 at 2pm
 expect:
 events: 2
 best: Problem set 7 | deadline Fri Dec 4 ending 11:59 PM | -
-event 2: Quiz | Mon Dec 7 2:00 PM–3:00 PM | -
+event 2: Quiz | Mon Dec 14 2:00 PM–3:00 PM | -
 
 === Weekdays joined by "and" are a set: one weekly event that keeps the title and place (was 3 one-offs before milestone 6)
 now: Tue Dec 1 2026 9:00 AM
@@ -791,14 +791,14 @@ events: 1
 best: Chess Club | Wed Jan 20 2027 6:00 PM–7:00 PM | Ackerman 2408 | weekly Wed until Wed Mar 24 2027 (guess)
 
 === Schedule: one-time labels on a single day stay one-off (midterm, review session)
-now: Thu Dec 3 2026 10:00 AM
+now: Thu Dec 10 2026 10:00 AM
 text:
 Midterm: Monday 3pm
 Review session: Friday 5pm
 expect:
 events: 2
 best: Midterm | Mon Dec 14 3:00 PM* | - | -
-event 2: Review session | Fri Dec 4 5:00 PM* | - | -
+event 2: Review session | Fri Dec 11 5:00 PM* | - | -
 repeating: 0
 
 === Schedule: "Tue or Thu" is never a repeating event

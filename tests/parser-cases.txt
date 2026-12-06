@@ -91,7 +91,7 @@ call mom tonight                        | Call mom               | Mon Nov 30 10
 exam next friday                        | Exam                   | all-day Fri Dec 11 (guess)           | -
 dinner tmr 7                            | Dinner                 | Tue Dec 1 7:00 PM–8:00 PM (guess)    | -
 quiz tmr 2                              | Quiz                   | Tue Dec 1 2:00 PM–3:00 PM (guess)    | -
-midterm nov 6                          | Midterm                | all-day Fri Nov 6 (guess)           | -
+midterm nov 27                          | Midterm                | all-day Fri Nov 27 (guess)           | -
 exam on jul 3 at 4pm                    | Exam                   | Sat Jul 3 2027 4:00 PM–5:00 PM       | -
 class mwf 10am                          | Class                  | Wed Dec 2 10:00 AM–11:00 AM           | -  | weekly Mon Wed Fri until Mon Feb 8 2027 (guess)
 lunch at 12                             | Lunch                  | Tue Dec 1 12:00 PM–1:00 PM (guess)   | -
