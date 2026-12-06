@@ -523,7 +523,8 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
     private func renderCalendar() {
         guard let d = list.batchCalendar else { calendarLabel.stringValue = ""; return }
         let size = NSFont.systemFontSize
-        let line = NSMutableAttributedString(string: "Calendar: ", attributes: [.font: NSFont.systemFont(ofSize: size), .foregroundColor: NSColor.secondaryLabelColor])
+        // Full-strength colour: the grey shades vanish against the list's dark see-through background (owner 2026-12-06).
+        let line = NSMutableAttributedString(string: "Calendar: ", attributes: [.font: NSFont.systemFont(ofSize: size), .foregroundColor: NSColor.labelColor])
         line.append(CalendarPickerView.line(CalendarChoice(destination: d, colorHex: model.color(of: d)), size: size))
         line.append(NSAttributedString(string: "  ⌘K", attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: NSColor.tertiaryLabelColor]))
         calendarLabel.attributedStringValue = line
