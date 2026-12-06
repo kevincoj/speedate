@@ -55,6 +55,7 @@ Builder's detail lives in `docs/spec.md`.
 - **Failures are visible.** If a save fails, I'm told and can retry. Nothing fails silently.
 - **Google sign-in is stored only in the macOS Keychain.**
 - The checks (including the extraction test set) must pass before anything is called done.
+- **One agent at a time** works in this folder (Claude or Codex, never both). (Owner, 2026-12-05.)
 
 ## How to run it
 Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team). Or ask Claude to rebuild and restart it. A calendar icon appears in the menu bar (no Dock icon). Press ⌃⌥⌘A for quick-add. The first save asks for Calendar access; approve it. Later milestones add Screen Recording (capture) and Google sign-in.
