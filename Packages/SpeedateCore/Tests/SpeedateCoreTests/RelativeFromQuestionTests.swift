@@ -70,10 +70,10 @@ final class RelativeFromQuestionTests: XCTestCase {
         XCTAssertNil(c.focusedQuestion)
         XCTAssertEqual(c.waitingCount, 0)
         XCTAssertEqual(c.rows.map { $0.draft.start },
-                       [day(2026, 12, 7, 19), day(2026, 12, 8), day(2026, 12, 9), day(2026, 12, 13)])
+                       [day(2026, 12, 7, 19), day(2026, 12, 8, 19), day(2026, 12, 9, 19), day(2026, 12, 13, 19)])
         XCTAssertEqual(c.rows.map { $0.draft.end },
-                       [day(2026, 12, 7, 20), day(2026, 12, 8), day(2026, 12, 9), day(2026, 12, 13)])
-        XCTAssertEqual(c.rows.map { $0.draft.isAllDay }, [false, true, true, true])
+                       [day(2026, 12, 7, 20), day(2026, 12, 8, 20), day(2026, 12, 9, 20), day(2026, 12, 13, 20)])
+        XCTAssertEqual(c.rows.map { $0.draft.isAllDay }, [false, false, false, false])
         XCTAssertTrue(c.rows.allSatisfy { $0.draft.dateConfidence == .confident })
         XCTAssertEqual(c.rows.map(\.ticked), [true, true, true, true])
         c.setTicked(1, false)
@@ -111,13 +111,13 @@ final class RelativeFromQuestionTests: XCTestCase {
         c.setAnswerText(q, "Mon Dec 14 2026")
         _ = c.handle(.enter)
         XCTAssertEqual(c.rows.map { $0.draft.start },
-                       [day(2026, 12, 15, 19), day(2026, 12, 16), day(2026, 12, 17), day(2026, 12, 21)])
+                       [day(2026, 12, 15, 19), day(2026, 12, 16, 19), day(2026, 12, 17, 19), day(2026, 12, 21, 19)])
         XCTAssertEqual(c.rows[0].draft.end, day(2026, 12, 15, 20), "keeps the dinner default and duration")
         c.focusQuestion(q) // The same focus action used when clicking the week question.
         c.setAnswerText(q, "Mon Nov 30 2026")
         _ = c.handle(.enter)
         XCTAssertEqual(c.rows.map { $0.draft.start },
-                       [day(2026, 12, 1, 19), day(2026, 12, 2), day(2026, 12, 3), day(2026, 12, 7)])
+                       [day(2026, 12, 1, 19), day(2026, 12, 2, 19), day(2026, 12, 3, 19), day(2026, 12, 7, 19)])
     }
 
     func testDayTypedOnWaitingRowIsKeptWhenPageIsAnsweredAndReanswered() throws {
@@ -137,7 +137,7 @@ final class RelativeFromQuestionTests: XCTestCase {
         c.setAnswerText(q, "Mon Dec 14 2026")
         _ = c.handle(.enter)
         XCTAssertEqual(c.rows[0].draft.start, day(2026, 12, 20, 19), "the owner's explicit date stays put")
-        XCTAssertEqual(c.rows[1].draft.start, day(2026, 12, 16), "other relative rows still move")
+        XCTAssertEqual(c.rows[1].draft.start, day(2026, 12, 16, 19), "other relative rows still move")
     }
 
     func testDayTypedAfterAnswerIsKeptWhenPageIsReanswered() throws {
@@ -151,7 +151,7 @@ final class RelativeFromQuestionTests: XCTestCase {
         c.setAnswerText(q, "Mon Dec 14 2026")
         _ = c.handle(.enter)
         XCTAssertEqual(c.rows[0].draft.start, day(2026, 12, 20, 19))
-        XCTAssertEqual(c.rows[1].draft.start, day(2026, 12, 16))
+        XCTAssertEqual(c.rows[1].draft.start, day(2026, 12, 16, 19))
     }
 
     func testWeekAnswerLeavesRelativeRowsWaiting() throws {
@@ -181,7 +181,7 @@ final class RelativeFromQuestionTests: XCTestCase {
         XCTAssertFalse(c.questions[week].answered)
         XCTAssertEqual(c.waitingCount, 1)
         XCTAssertEqual(c.rows.dropFirst().map { $0.draft.start },
-                       [day(2026, 12, 7, 19), day(2026, 12, 8), day(2026, 12, 9), day(2026, 12, 13)])
+                       [day(2026, 12, 7, 19), day(2026, 12, 8, 19), day(2026, 12, 9, 19), day(2026, 12, 13, 19)])
         let datedRelativeRows = Array(c.rows.dropFirst())
         for answer in ["Mon Jan 4 2027", "Mon Jan 11 2027"] {
             c.focusQuestion(week)
@@ -206,7 +206,7 @@ final class RelativeFromQuestionTests: XCTestCase {
         XCTAssertNil(c.focusedQuestion)
         XCTAssertEqual(c.waitingCount, 0)
         XCTAssertEqual(c.rows.map { $0.draft.start },
-                       [day(2026, 12, 2, 19), day(2026, 12, 3), day(2026, 12, 4), day(2026, 12, 8)])
+                       [day(2026, 12, 2, 19), day(2026, 12, 3, 19), day(2026, 12, 4, 19), day(2026, 12, 8, 19)])
         XCTAssertTrue(c.rows.allSatisfy { $0.draft.dateConfidence != .unknown })
     }
 
@@ -215,7 +215,7 @@ final class RelativeFromQuestionTests: XCTestCase {
         XCTAssertTrue(c.questions.isEmpty)
         XCTAssertNil(c.focusedQuestion)
         XCTAssertEqual(c.waitingCount, 0)
-        XCTAssertEqual(c.rows.map { $0.draft.start }, [day(2026, 12, 7, 19), day(2026, 12, 8), day(2026, 12, 9)])
+        XCTAssertEqual(c.rows.map { $0.draft.start }, [day(2026, 12, 7, 19), day(2026, 12, 8, 19), day(2026, 12, 9, 19)])
         XCTAssertTrue(c.rows.allSatisfy { $0.draft.dateConfidence == .guess })
     }
 

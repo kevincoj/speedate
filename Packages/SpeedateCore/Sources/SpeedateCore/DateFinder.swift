@@ -67,7 +67,7 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
     enum DayKind: Equatable {
         case absolute(year: Int?, month: Int, day: Int, namedWeekday: Int?)
         case relative(days: Int)
-        /// A counted day ("in 3 days", "a week from now"), with no meal-time default.
+        /// A counted day ("in 3 days", "a week from now").
         case offset(days: Int)
         /// "tomorrow"/"tmr": after midnight (before 4 AM) people usually mean later today.
         case tomorrow
@@ -671,13 +671,7 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
                 time = unused.remove(at: j)
             }
             if time == nil {
-                switch day.kind {
-                case .offset:
-                    // A stated part of the day still counts ("in 3 days in the morning"); a meal is only the title.
-                    time = i == 0 ? vague.first(where: \.removeFromTitle) : nil
-                default:
-                    time = day.impliedTime ?? (i == 0 ? vague.first : nil)
-                }
+                time = day.impliedTime ?? (i == 0 ? vague.first : nil)
             }
 
             guard let (date, dayConfidence) = resolve(day.kind, time: time, now: now, calendar: calendar) else { continue }

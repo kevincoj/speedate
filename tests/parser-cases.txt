@@ -21,9 +21,12 @@
 
 ## strict
 # Relative days under a week-number line (2026-12-06): each phrase keeps its own title and relative date.
-dinner 2 days from now                  | Dinner                 | all-day Wed Dec 2 (guess)            | -
+dinner 2 days from now                  | Dinner                 | Wed Dec 2 7:00 PM–8:00 PM (guess)    | -
 lunch 3 days from now at noon           | Lunch                  | Thu Dec 3 12:00 PM–1:00 PM (guess)   | -
-dinner in a week                        | Dinner                 | all-day Mon Dec 7 (guess)            | -
+dinner in a week                        | Dinner                 | Mon Dec 7 7:00 PM–8:00 PM (guess)    | -
+lunch in 3 days                         | Lunch                  | Thu Dec 3 12:00 PM–1:00 PM (guess)   | -
+dinner in 3 days at 8                   | Dinner                 | Thu Dec 3 8:00 PM–9:00 PM (guess)    | -
+meeting in 3 days                       | Meeting                | all-day Thu Dec 3 (guess)            | -
 dinner tmr                              | Dinner                 | Tue Dec 1 7:00 PM–8:00 PM (guess)    | -
 # Mixed bare ranges keep their times but require AM/PM review; explicit meridiems stay sure.
 workshop thu 9-18 | Workshop | Thu Dec 3 9:00 AM–6:00 PM (guess) | -

@@ -2555,6 +2555,6 @@ answer: from Sun Dec 6 2026
 questions: week
 unknown: 1
 event 2: Dinner | Mon Dec 7 7:00 PM–8:00 PM | -
-event 3: Dinner | all-day Tue Dec 8 | -
-event 4: Dinner | all-day Wed Dec 9 | -
-event 5: Dinner | all-day Sun Dec 13 | -
+event 3: Dinner | Tue Dec 8 7:00 PM–8:00 PM | -
+event 4: Dinner | Wed Dec 9 7:00 PM–8:00 PM | -
+event 5: Dinner | Sun Dec 13 7:00 PM–8:00 PM | -
