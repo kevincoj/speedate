@@ -27,7 +27,7 @@ A shortcut is refused, with the reason shown next to its recorder, when it has n
      - If the capture has several, use the nearest one above the event's block (the message the date is in), else the latest one.
      - The timestamp is a reference, never an event: it's not offered as a date of its own.
      - The after-midnight "tmr" rule (12:00–4:00 AM means later today) applies to the written-at time.
-     - **No timestamp found:** small captures count from now as guesses; on 4+ row lists, waiting relative dates share “Relative dates count from:”, suggesting today (⏎ accepts; ⇧Tab/click changes it); its answer dates all those rows, independently of the week answer, while bare weekdays still need a typed date. Absolute dates with a year stay sure.
+     - **No timestamp found:** small captures count from now as guesses; on 4+ row lists, waiting relative dates share “Relative dates count from:”, suggesting today (⏎ accepts; ⇧Tab/click changes it); typed yearless dates and weekdays use their most recent occurrence through today, and written years are kept; its answer dates all those rows, independently of the week answer, while bare weekdays still need a typed date. Absolute dates with a year stay sure.
      - Show which reference was used, so a wrong one is noticed: e.g. a small "read as of Sat Nov 28, 9:41 PM" line in the popup.
    - **Drop other distractors:** ©, *since*, *last modified*; bare years.
    - **No year:** the next occurrence relative to the reference date.

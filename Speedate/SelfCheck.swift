@@ -614,6 +614,10 @@ enum SelfCheck {
         let expectedStarts = [(1, 19), (2, 0), (3, 0), (7, 0)].map { day, hour in
             cal.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour))!
         }
+        print("      Relative question after older day: \(checklist.shownQuestions)")
+        for (index, row) in checklist.rows.enumerated() {
+            print("      Relative row \(index + 1) start: \(String(describing: row.draft.start))")
+        }
         check(checklist.shownQuestions == ["✓ Relative dates count from: Mon Nov 30"]
               && checklist.rows.map { $0.draft.start } == expectedStarts.map { Optional($0) },
               "Relative question: typing an older day and Enter moves every relative row")

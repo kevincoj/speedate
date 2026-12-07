@@ -652,11 +652,26 @@ public struct Checklist: Equatable {
             if y < 100 { y += 2000 }
             answer = .year(y)
         case .termStart, .from:
-            guard let hit = DateFinder(screenText: false).find(in: Shorthand.expand(q.text), now: now, calendar: calendar).first(where: \.hasDay) else {
+            let text = Shorthand.expand(q.text)
+            guard let hit = DateFinder(screenText: false).find(in: text, now: now, calendar: calendar).first(where: \.hasDay) else {
                 questions[i].problem = "Type a date, e.g. Mon Jan 4"
                 return false
             }
-            let day = calendar.startOfDay(for: hit.start)
+            var day = calendar.startOfDay(for: hit.start)
+            if q.kind == .from {
+                let today = calendar.startOfDay(for: now)
+                // A count-from answer names a reference day: yearless dates and weekdays count back.
+                // Keep written years and the ordinary forward-looking week/class answer rules.
+                if case .noYear(let month, let date, _) = hit.basis, day > today,
+                   let tomorrow = calendar.date(byAdding: .day, value: 1, to: today),
+                   let recent = calendar.nextDate(after: tomorrow, matching: DateComponents(month: month, day: date),
+                                                  matchingPolicy: .strict, direction: .backward) {
+                    day = calendar.startOfDay(for: recent)
+                } else if case .weekday(let weekday, _)? = DateFinder.findDays(in: text).first?.kind {
+                    let daysBack = (calendar.component(.weekday, from: today) - weekday + 7) % 7
+                    day = calendar.date(byAdding: .day, value: -daysBack, to: today)!
+                }
+            }
             answer = q.kind == .from ? .from(day) : .termStart(day)
         }
         // Each row waiting for this question starts again from how it was captured (so re-answering moves it), unless it
