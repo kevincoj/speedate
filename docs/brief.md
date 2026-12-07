@@ -207,6 +207,8 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 
 ## Where we left off
 
+- 2026-12-06 night: step 3 fixes pushed. Delegation moved to the shared /delegate in the mini-project kit (installed in both accounts; /new-project now offers it). Speedate's rules agreed with the owner (in CLAUDE.md). Check tiers: normal checks no longer open windows; the app check runs only when UI code changed or before a push, after asking. Still waiting: owner retries step 3 with the five-line capture.
+
 - 2026-12-06 late: owner's hand test of step 3 found inconsistent results from a tiny terminal capture (1×, ~10 px lines: the reader dropped spaces). Fixed: small text is re-read enlarged 3× (private screenshots median 0.16 → 0.24 s, slowest 0.9 → 1.5 s); "9–18"-style ranges are AM/PM guesses; the review footer appears only when the list had something to check. Waiting for the owner to retry step 3.
 
 - 2026-12-06 evening: portfolio updated (new demo and pictures, made-up examples in the notes) and its history cleaned the same way (force-pushed with the owner's OK; old demo media replaced, local backups deleted). Privacy policy published (History). Step 3 (guess review) built via /delegate: owner approved the tests (footer counts rows: "⚠ 2 to check"); waiting for the owner's hand test.

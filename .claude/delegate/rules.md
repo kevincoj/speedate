@@ -1,0 +1,3 @@
+- No accounts or calendars: don't run scripts/record-demo.sh, scripts/apple-check.sh, scripts/demo-sign-in.sh, --google-repeat-check or --calendar-report; never touch a real calendar.
+- Private data: never copy anything from tests/private-fixtures/ (real screenshots) or the owner's real courses, rooms, names, emails or dates into any file. Use made-up values; shifting dates keeps weekdays right (whole weeks).
+- Checks Codex's sandbox can't run (Claude runs them at sign-off; don't work around it): text recognition (capturecheck, syllabuscheck) and the app build/self-check. Stand-in pictures you add can't be checked here: say so in the report.
