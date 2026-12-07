@@ -207,6 +207,8 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 
 ## Where we left off
 
+- 2026-12-06 late night: owner's bug (week-number line + relative dinners) fixed; relative dates on a 4+ list now ask one question, "Relative dates count from" (today filled in; owner's design, replaces typing a day on each row); ⌘A in a question box selects its text. Owner hand-tested: "looks good". Pushed.
+
 - 2026-12-06 night: owner retried step 3 with the five-line capture: "works fine". Step 3 done.
 
 - 2026-12-06 night: step 3 fixes pushed. Delegation moved to the shared /delegate in the mini-project kit (installed in both accounts; /new-project now offers it). Speedate's rules agreed with the owner (in CLAUDE.md). Check tiers: normal checks no longer open windows; the app check runs only when UI code changed or before a push, after asking. Still waiting: owner retries step 3 with the five-line capture.
