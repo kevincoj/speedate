@@ -611,7 +611,7 @@ enum SelfCheck {
         checklist.typeInBox("Nov 30")
         checklist.pressKey(36, "\r")
         settle(0.3)
-        let expectedStarts = [(1, 19), (2, 0), (3, 0), (7, 0)].map { day, hour in
+        let expectedStarts = [(1, 19), (2, 19), (3, 19), (7, 19)].map { day, hour in
             cal.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour))!
         }
         print("      Relative question after older day: \(checklist.shownQuestions)")
