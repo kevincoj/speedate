@@ -827,8 +827,9 @@ final class QuestionView: NSView {
             prompt.stringValue = "⚠ \(q.prompt)"
             prompt.textColor = .labelColor
             let rows = waiting == 1 ? "1 row waits" : "\(waiting) rows wait"
+            let suggestion = q.kind == .from ? "today" : "suggested from the page"
             detail.stringValue = q.problem ?? (q.answered ? "Change it and press ⏎ to move those rows"
-                : q.text.isEmpty ? "\(rows) for this · type a date, then ⏎" : "\(rows) for this · suggested from the page: check it, then ⏎")
+                : q.text.isEmpty ? "\(rows) for this · type a date, then ⏎" : "\(rows) for this · \(suggestion): check it, then ⏎")
             detail.textColor = q.problem == nil ? .secondaryLabelColor : .systemRed
             layer?.backgroundColor = NSColor.systemOrange.withAlphaComponent(focused ? 0.16 : 0.09).cgColor
         }

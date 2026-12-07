@@ -584,6 +584,41 @@ enum SelfCheck {
               "Details: ⌘I again hides them (\(checklist.showsDetails) · \(checklist.rowDetailsText(2) ?? "-") · \(Int(checklist.panelSize.height)) pt)")
         checklist.close()
         settle()
+
+        let relativeNow = cal.date(from: DateComponents(year: 2026, month: 12, day: 6, hour: 18, minute: 30))!
+        let relativeLines = ["dinner tmr", "dinner 2 days from now", "dinner in 3 days", "dinner in a week"]
+            .enumerated().map { i, text in
+                OCRLine(text: text, x: 20, y: Double(24 + i * 40), width: Double(text.count) * 7, height: 16)
+            }
+        let relative = CaptureExtractor().extract(relativeLines, now: relativeNow, calendar: cal)
+        capture.present(relative, near: point, now: relativeNow)
+        settle(0.3)
+        print("      Relative question: \(checklist.shownQuestions)")
+        check(checklist.shownQuestions.first?.hasPrefix("⚠ Relative dates count from: [Sun Dec 6 2026] · 4 rows wait") == true
+              && checklist.questionHasKeys, "Relative question: today's suggested date has the keys in the shared question view")
+        check(checklist.rows.count == 4 && checklist.rows.allSatisfy { $0.isWaiting && !$0.ticked }
+              && checklist.shownRows.allSatisfy { $0.contains("counts from the date above") },
+              "Relative question: all four rows wait with their relative phrases")
+        checklist.pressKey(36, "\r")
+        settle(0.3)
+        check(checklist.shownQuestions == ["✓ Relative dates count from: Sun Dec 6"] && checklist.keysGoToList
+              && checklist.rows.allSatisfy { !$0.isWaiting && $0.ticked },
+              "Relative question: Enter accepts today, dates every row and folds the question")
+        checklist.pressKey(48, "\u{19}", shift: true)
+        settle()
+        check(checklist.questionHasKeys, "Relative question: Shift-Tab reopens the shared answer box")
+        checklist.pressKey(0, "a", command: true)
+        checklist.typeInBox("Nov 30")
+        checklist.pressKey(36, "\r")
+        settle(0.3)
+        let expectedStarts = [(1, 19), (2, 0), (3, 0), (7, 0)].map { day, hour in
+            cal.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour))!
+        }
+        check(checklist.shownQuestions == ["✓ Relative dates count from: Mon Nov 30"]
+              && checklist.rows.map { $0.draft.start } == expectedStarts.map { Optional($0) },
+              "Relative question: typing an older day and Enter moves every relative row")
+        checklist.close()
+        settle()
     }
 
     private static func checkCalendarPicker(_ check: @escaping (Bool, String) -> Void, model: AppModel, checklist: ChecklistController,

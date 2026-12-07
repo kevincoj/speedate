@@ -34,7 +34,7 @@ let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending
         // Page questions (owner 2026-12-05/06): what's asked, what's suggested and how many rows wait, then the answers.
         var result = CaptureExtractor().extract(lines, now: now, calendar: cal)
         var questionProblems: [String] = []
-        let names: [PageQuestion: String] = [.termStart: "term_start", .year: "year"]
+        let names: [PageQuestion: String] = [.termStart: "term_start", .year: "year", .from: "from"]
         let wantQuestions = (json["questions"] as? [String] ?? []).sorted()
         let gotQuestions = result.questions.compactMap { names[$0] }.sorted()
         if gotQuestions != wantQuestions { questionProblems.append("QUESTIONS asked \(gotQuestions) (want \(wantQuestions))") }
@@ -44,7 +44,7 @@ let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending
         if let suggested = json["suggested"] as? [String: Any] {
             for (q, name) in names {
                 let got: String? = result.suggestions[q].map { a in
-                    switch a { case .year(let y): return String(y); case .termStart(let d): return dayF.string(from: d) }
+                    switch a { case .year(let y): return String(y); case .termStart(let d), .from(let d): return dayF.string(from: d) }
                 }
                 let want = suggested[name].map { "\($0)" }
                 if got != want { questionProblems.append("SUGGESTS \(name) \(got ?? "nothing") (want \(want ?? "nothing"))") }
@@ -53,6 +53,7 @@ let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending
         for (name, value) in (json["answers"] as? [String: Any]) ?? [:] {
             if name == "year", let y = value as? Int { result = result.answering(.year(y), now: now, calendar: cal) }
             if name == "term_start", let d = (value as? String).flatMap(parse) { result = result.answering(.termStart(d), now: now, calendar: cal) }
+            if name == "from", let d = (value as? String).flatMap(parse) { result = result.answering(.from(d), now: now, calendar: cal) }
         }
         let found = result.events
         let got = found.map(\.draft)

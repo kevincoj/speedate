@@ -217,8 +217,14 @@ public struct Checklist: Equatable {
         for (i, e) in events.enumerated() where e.draft.pending != nil { waitingOriginals[i] = e.draft }
         let weeks = events.contains { if case .week? = $0.draft.pending?.need { return true } else { return false } }
         self.questions = questions.map { q in
-            Question(kind: q, text: suggestions[q].map { Self.text(of: $0, calendar: calendar) } ?? "",
-                     prompt: q == .year ? "Which year?" : weeks ? "This page counts weeks. Week 1 starts:" : "Classes start:")
+            let prompt: String
+            switch q {
+            case .year: prompt = "Which year?"
+            case .termStart: prompt = weeks ? "This page counts weeks. Week 1 starts:" : "Classes start:"
+            case .from: prompt = "Relative dates count from:"
+            }
+            return Question(kind: q, text: suggestions[q].map { Self.text(of: $0, calendar: calendar) } ?? "",
+                            prompt: prompt)
         }
         focusedQuestion = questions.isEmpty ? nil : 0
         originals = events.map(\.draft)
@@ -645,12 +651,13 @@ public struct Checklist: Equatable {
             }
             if y < 100 { y += 2000 }
             answer = .year(y)
-        case .termStart:
+        case .termStart, .from:
             guard let hit = DateFinder(screenText: false).find(in: Shorthand.expand(q.text), now: now, calendar: calendar).first(where: \.hasDay) else {
                 questions[i].problem = "Type a date, e.g. Mon Jan 4"
                 return false
             }
-            answer = .termStart(calendar.startOfDay(for: hit.start))
+            let day = calendar.startOfDay(for: hit.start)
+            answer = q.kind == .from ? .from(day) : .termStart(day)
         }
         // Each row waiting for this question starts again from how it was captured (so re-answering moves it), unless it
         // was typed over since.
@@ -691,6 +698,7 @@ public struct Checklist: Equatable {
         f.dateFormat = "EEE MMM d"
         switch answer {
         case .year(let y): return "Year: \(y)"
+        case .from(let d): return "Relative dates count from: " + f.string(from: d)
         case .termStart(let d):
             if prompt.hasPrefix("Classes") { return "Classes start: " + f.string(from: d) }
             let monday = PageAnswers.monday(of: d, calendar: calendar)
@@ -702,7 +710,7 @@ public struct Checklist: Equatable {
     static func text(of answer: PageAnswer, calendar: Calendar) -> String {
         switch answer {
         case .year(let y): return String(y)
-        case .termStart(let d):
+        case .termStart(let d), .from(let d):
             let f = DateFormatter()
             f.locale = Locale(identifier: "en_US_POSIX")
             f.timeZone = calendar.timeZone

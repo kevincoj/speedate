@@ -7,6 +7,8 @@ public enum PageQuestion: String, Codable, Equatable, Sendable {
     case termStart
     /// "Which year?": a list with no year, no term line and no timestamp.
     case year
+    /// "Relative dates count from:": the day a list's relative phrases were written.
+    case from
 }
 
 public enum PageAnswer: Equatable, Sendable {
@@ -15,6 +17,7 @@ public enum PageAnswer: Equatable, Sendable {
     /// The year of the list's first date; dates more than 3 months before that one's month run into the next year
     /// (a fall list from Oct to Jan).
     case year(Int)
+    case from(Date)
 }
 
 /// What an unknown row is waiting for, and what it keeps from what was read (time of day, length).
@@ -26,7 +29,11 @@ public struct PendingDate: Codable, Equatable, Sendable {
         case classesStart
         /// Month and day, no year.
         case year(month: Int, day: Int)
-        /// A weekday or "tomorrow" on a list with nothing to count from: only a typed date resolves it.
+        /// Calendar days counted from the page's answer (tomorrow is always one day later).
+        case relative(days: Int)
+        /// The Monday of the week after the page's answer.
+        case nextWeek
+        /// A weekday on a list with nothing to count from: only a typed date resolves it.
         case date
     }
     public var need: Need
@@ -34,6 +41,8 @@ public struct PendingDate: Codable, Equatable, Sendable {
     public var hour: Int?
     public var minute: Int?
     public var length: TimeInterval
+    /// Start's calendar-day offset from the stated day (a midnight deadline starts the previous evening).
+    public var dayOffset: Int?
     /// The date words as read ("Mon 4pm"), shown on a row waiting for a typed date.
     public var said: String?
 
@@ -41,6 +50,7 @@ public struct PendingDate: Codable, Equatable, Sendable {
         switch need {
         case .week, .classesStart: return .termStart
         case .year: return .year
+        case .relative, .nextWeek: return .from
         case .date: return nil
         }
     }
@@ -53,17 +63,22 @@ public struct PendingDate: Codable, Equatable, Sendable {
         case .week(let n, let w): return "\(days[w]) of week \(n) · which week?"
         case .classesStart: return "Weekly · when do classes start?"
         case .year(let m, let d): return "\(months[m]) \(d) · which year?"
+        case .relative, .nextWeek: return "\(said ?? "Relative date") · counts from the date above"
         case .date: return said.map { "\($0) · which week?" } ?? "Which date?"
         }
     }
 
     /// Captures the time of day and length of a draft whose date is a placeholder.
-    public init(_ need: Need, from draft: EventDraft, calendar: Calendar) {
+    public init(_ need: Need, from draft: EventDraft, calendar: Calendar, statedDay: Date? = nil) {
         self.need = need
         if let s = draft.start, !draft.isAllDay {
             let c = calendar.dateComponents([.hour, .minute], from: s)
             hour = c.hour
             minute = c.minute
+            if let statedDay {
+                dayOffset = calendar.dateComponents([.day], from: calendar.startOfDay(for: statedDay),
+                                                    to: calendar.startOfDay(for: s)).day
+            }
         }
         length = draft.start.flatMap { s in draft.end.map { $0.timeIntervalSince(s) } } ?? 0
     }
@@ -101,6 +116,12 @@ public enum PageAnswers {
                 let year = y + ((anchorMonth.map { m < $0 - 3 } ?? false) ? 1 : 0)
                 guard let day = calendar.date(from: DateComponents(year: year, month: m, day: dd)) else { return d }
                 return fill(d, p, day: day, calendar: calendar)
+            case (.from(let from), .relative(let days)):
+                let day = calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: from))!
+                return fill(d, p, day: day, calendar: calendar)
+            case (.from(let from), .nextWeek):
+                let day = calendar.date(byAdding: .day, value: 7, to: monday(of: from, calendar: calendar))!
+                return fill(d, p, day: day, calendar: calendar)
             default:
                 return d
             }
@@ -116,12 +137,29 @@ public enum PageAnswers {
 
     static func fill(_ d: EventDraft, _ p: PendingDate, day: Date, calendar: Calendar) -> EventDraft {
         var out = d
-        if let h = p.hour, let mi = p.minute, let start = calendar.date(bySettingHour: h, minute: mi, second: 0, of: day) {
+        if p.question == .from, let written = d.writtenTime,
+           let instant = DateFinder.resolveWrittenTime(written, on: day, calendar: calendar) {
+            // The written time is the deadline's end, or the event's start. Convert it on the answered day, before
+            // applying the entry's length; a local clock and day offset from the capture can differ across DST.
+            let start = d.isDeadline ? instant.addingTimeInterval(-p.length) : instant
             out.start = start
             out.end = start.addingTimeInterval(p.length)
+        } else if p.question == .from, d.isDeadline, !d.isAllDay, let end = d.end {
+            // Resolve the due clock before subtracting the duration: the captured start may have crossed a DST gap.
+            let clock = calendar.dateComponents([.hour, .minute], from: end)
+            guard let hour = clock.hour, let minute = clock.minute,
+                  let due = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day) else { return d }
+            out.end = due
+            out.start = due.addingTimeInterval(-p.length)
         } else {
-            out.start = day
-            out.end = day
+            let day = calendar.date(byAdding: .day, value: p.dayOffset ?? 0, to: day) ?? day
+            if let h = p.hour, let mi = p.minute, let start = calendar.date(bySettingHour: h, minute: mi, second: 0, of: day) {
+                out.start = start
+                out.end = start.addingTimeInterval(p.length)
+            } else {
+                out.start = day
+                out.end = day
+            }
         }
         out.pending = nil
         out.dateConfidence = .confident

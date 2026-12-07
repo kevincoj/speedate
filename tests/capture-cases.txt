@@ -2157,8 +2157,16 @@ Rehearsal next week
 Presentation in 2 weeks
 expect:
 events: 4
-questions: none
+questions: from
+suggests: from Thu Dec 3 2026
 unknown: 1, 2, 3, 4
+answer: from Mon Nov 30 2026
+questions: none
+unknown: none
+event 1: * | deadline all-day Thu Dec 3 | -
+event 2: Slides | deadline all-day Wed Dec 2 | -
+event 3: Rehearsal | all-day Mon Dec 7 | -
+event 4: Presentation | all-day Mon Dec 14 | -
 
 === Accuracy: relative dates on a list with a timestamp are sure
 now: Thu Dec 3 2026 10:00 AM
@@ -2535,10 +2543,18 @@ dinner in 3 days
 dinner in a week
 expect:
 events: 5
-questions: week
+questions: week, from
+suggests: from Sun Dec 6 2026
 unknown: 1, 2, 3, 4, 5
 best: Review session | * | -
 event 2: Dinner | * | -
 event 3: Dinner | * | -
 event 4: Dinner | * | -
 event 5: Dinner | * | -
+answer: from Sun Dec 6 2026
+questions: week
+unknown: 1
+event 2: Dinner | Mon Dec 7 7:00 PM–8:00 PM | -
+event 3: Dinner | all-day Tue Dec 8 | -
+event 4: Dinner | all-day Wed Dec 9 | -
+event 5: Dinner | all-day Sun Dec 13 | -

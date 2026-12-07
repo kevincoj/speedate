@@ -369,6 +369,9 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
     func suggest(for questions: [PageQuestion], events: [CapturedEvent], term: Term, allText: String, now: Date,
                  calendar: Calendar) -> [PageQuestion: PageAnswer] {
         var out: [PageQuestion: PageAnswer] = [:]
+        if questions.contains(.from) {
+            out[.from] = .from(calendar.startOfDay(for: now))
+        }
         if questions.contains(.year) {
             if let y = Self.termYears(in: allText).first {
                 out[.year] = .year(y)
@@ -497,7 +500,19 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                     }
                 case .relative:
                     if !stamped && isList && !term.line && d.repeats == nil {
-                        d.pending = PendingDate(.date, from: d, calendar: calendar)
+                        let kind = DateFinder.findDays(in: events[i].said ?? "").first?.kind
+                        let need: PendingDate.Need
+                        switch kind {
+                        case .relative(let days)?, .offset(let days)?: need = .relative(days: days)
+                        case .tomorrow?: need = .relative(days: 1)
+                        case .nextWeek?: need = .nextWeek
+                        default: need = .date
+                        }
+                        // Keep the start's offset from the day words, including deadlines that start the day before.
+                        // Resolve against the original clock here so an after-midnight "tomorrow" placeholder doesn't
+                        // carry that clock's interpretation into the owner's calendar-day answer.
+                        let statedDay = kind.flatMap { finder.resolve($0, time: nil, now: now, calendar: calendar)?.0 }
+                        d.pending = PendingDate(need, from: d, calendar: calendar, statedDay: statedDay)
                         d.pending?.said = events[i].said
                         d.dateConfidence = .unknown
                     }

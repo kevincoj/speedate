@@ -161,7 +161,7 @@ public enum CaptureCases {
             }
             if lower.hasPrefix("questions:") {
                 let want = line.dropFirst(10).trimmingCharacters(in: .whitespaces).lowercased()
-                let got = result.questions.map { $0 == .termStart ? "week" : "year" }.joined(separator: ", ")
+                let got = result.questions.map { $0 == .termStart ? "week" : $0.rawValue }.joined(separator: ", ")
                 if got != (want == "none" ? "" : want) { bad.append("questions: expected \(want), got \(got.isEmpty ? "none" : got)") }
                 continue
             }
@@ -173,11 +173,11 @@ public enum CaptureCases {
                 continue
             }
             if lower.hasPrefix("suggests:") {
-                // "suggests: none" (no suggestion at all), "suggests: week none", "suggests: week Tue Jan 5 2027", "suggests: year 2026"
+                // "suggests: none", "suggests: week none", "suggests: from Sun Dec 6 2026", "suggests: year 2026"
                 let rest = line.dropFirst(9).trimmingCharacters(in: .whitespaces)
                 func shown(_ q: PageQuestion) -> String {
                     switch result.suggestions[q] {
-                    case .termStart(let d)?:
+                    case .termStart(let d)?, .from(let d)?:
                         let f = DateFormatter()
                         f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = CaseTable.timeZone; f.dateFormat = "EEE MMM d yyyy"
                         return f.string(from: d)
@@ -188,9 +188,10 @@ public enum CaptureCases {
                 if rest.lowercased() == "none" {
                     if !result.suggestions.isEmpty { bad.append("suggests: expected none, got \(result.suggestions.keys.map { "\($0.rawValue) \(shown($0))" })") }
                 } else {
-                    let q: PageQuestion = rest.lowercased().hasPrefix("year") ? .year : .termStart
+                    let name = rest.lowercased().split(separator: " ").first
+                    let q: PageQuestion = name == "from" ? .from : name == "year" ? .year : .termStart
                     let want = rest.split(separator: " ", maxSplits: 1).dropFirst().first.map(String.init) ?? ""
-                    if shown(q) != want { bad.append("suggests \(q == .year ? "year" : "week"): expected \(want), got \(shown(q))") }
+                    if shown(q) != want { bad.append("suggests \(q == .termStart ? "week" : q.rawValue): expected \(want), got \(shown(q))") }
                 }
                 continue
             }
@@ -198,11 +199,12 @@ public enum CaptureCases {
                 let rest = line.dropFirst(7).trimmingCharacters(in: .whitespaces)
                 if rest.lowercased().hasPrefix("year "), let y = Int(rest.dropFirst(5).trimmingCharacters(in: .whitespaces)) {
                     result = result.answering(.year(y), now: c.now, calendar: CaseTable.calendar)
-                } else if rest.lowercased().hasPrefix("week ") {
+                } else if rest.lowercased().hasPrefix("week ") || rest.lowercased().hasPrefix("from ") {
                     let f = DateFormatter()
                     f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = CaseTable.timeZone; f.dateFormat = "EEE MMM d yyyy"
                     guard let day = f.date(from: String(rest.dropFirst(5)).trimmingCharacters(in: .whitespaces)) else { bad.append("can't read “\(line)”"); continue }
-                    result = result.answering(.termStart(day), now: c.now, calendar: CaseTable.calendar)
+                    let answer: PageAnswer = rest.lowercased().hasPrefix("from ") ? .from(day) : .termStart(day)
+                    result = result.answering(answer, now: c.now, calendar: CaseTable.calendar)
                 } else { bad.append("can't read “\(line)”") }
                 got.append("(after \(line))")
                 for (i, e) in result.events.enumerated() { got.append("event \(i + 1): \(event(e))\(e.isPast ? " (past)" : "")") }

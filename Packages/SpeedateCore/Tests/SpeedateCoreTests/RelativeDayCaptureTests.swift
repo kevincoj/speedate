@@ -14,16 +14,16 @@ final class RelativeDayCaptureTests: XCTestCase {
                      "dinner in 3 days", "dinner in a week"]
         let result = CaptureExtractor().extract(CaptureCases.layout(lines), now: now, calendar: calendar)
         XCTAssertEqual(result.events.map { $0.draft.title }, ["Review session"] + Array(repeating: "Dinner", count: 4))
-        XCTAssertEqual(result.questions, [.termStart])
+        XCTAssertEqual(result.questions, [.termStart, .from])
         XCTAssertTrue(result.events.allSatisfy { $0.isUnknown && $0.draft.dateConfidence == .unknown })
         let weekOne = try XCTUnwrap(calendar.date(from: DateComponents(year: 2027, month: 1, day: 11)))
         let answered = result.answering(.termStart(weekOne), now: now, calendar: calendar)
         let first = try XCTUnwrap(answered.events.first)
         XCTAssertEqual(first.draft.start, calendar.date(from: DateComponents(year: 2027, month: 1, day: 29)))
         XCTAssertFalse(first.isUnknown)
-        XCTAssertTrue(answered.questions.isEmpty)
+        XCTAssertEqual(answered.questions, [.from])
         XCTAssertEqual(Array(answered.events.dropFirst()), Array(result.events.dropFirst()),
-                       "Relative rows on an unstamped list still need their own dates after the week answer")
+                       "Relative rows on an unstamped list still need the count-from answer after the week answer")
     }
 
     func testTomorrowShorthandKeepsMealAndAfterMidnightRules() throws {

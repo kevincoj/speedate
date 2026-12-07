@@ -253,6 +253,23 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         "PST": TimeZone(secondsFromGMT: -8 * 3600)!, "PDT": TimeZone(secondsFromGMT: -7 * 3600)!,
     ]
 
+    /// A waiting relative row keeps its written wall clock in the named region when the owner supplies another day.
+    /// For these answers, "EST" in a winter capture becomes Eastern daylight time when the supplied day is in summer.
+    static func resolveWrittenTime(_ written: String, on day: Date, calendar: Calendar) -> Date? {
+        guard let time = findTimes(in: written, days: [], screenText: true).explicit.first else { return nil }
+        let tail = (written as NSString).substring(from: NSMaxRange(time.range))
+        guard let match = zoneAfterTime.firstMatch(in: tail) else { return nil }
+        let code = tail.substring(match.range(at: 1)).uppercased()
+        guard let zone = usZones[String(code.prefix(1)) + "T"] else { return nil }
+        var there = calendar
+        there.timeZone = zone
+        var components = calendar.dateComponents([.year, .month, .day], from: day)
+        components.hour = time.hour
+        components.minute = time.minute
+        components.second = 0
+        return there.date(from: components)
+    }
+
     /// "end of day" / "EOD" next to a day: all day (it was already, now it leaves the title). "before class",
     /// "at the start of lecture": marks the hit `beforeClass` (a guess until a capture finds the class start).
     static func dueWords(in text: String, hit: DateHit) -> DateHit {
@@ -747,7 +764,7 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
     }
 
     /// Turns a day phrase into a calendar day relative to `now`.
-    private func resolve(_ kind: DayKind, time: TimeMatch?, now: Date, calendar: Calendar) -> (Date, Confidence)? {
+    func resolve(_ kind: DayKind, time: TimeMatch?, now: Date, calendar: Calendar) -> (Date, Confidence)? {
         let today = calendar.startOfDay(for: now)
         let todayWeekday = calendar.component(.weekday, from: now)
         func add(_ days: Int) -> Date { calendar.date(byAdding: .day, value: days, to: today)! }
