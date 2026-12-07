@@ -242,7 +242,7 @@ final class ChecklistController: NSObject, NSWindowDelegate, NSTextFieldDelegate
     /// Runs one key through the checklist and acts on the outcome (also used by the self-check).
     func press(_ key: Checklist.Key) {
         let wasEditing = list.editing
-        if key == .commandA, wasEditing != nil {
+        if key == .commandA, wasEditing != nil || questionHasKeys {
             (panel.firstResponder as? NSText)?.selectAll(nil)  // ⌘A in the box selects what's typed
             return
         }
