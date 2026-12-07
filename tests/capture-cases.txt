@@ -2521,3 +2521,24 @@ event 2: Art talk | Tue Jan 12 2027 7:00 PM–8:00 PM (sure) | - | -
 event 3: Film screening | Wed Jan 13 2027 7:00 PM–8:00 PM (sure) | - | -
 event 4: Workshop | Thu Jan 14 2027 9:00 AM–10:00 AM (guess) | - | -
 event 5: Study group | Fri Jan 15 2027 9:00 AM–10:00 AM (sure) | - | -
+
+# Owner 2026-12-06: a week-number line above relative-day lines: every line is its own row with its own title
+# ("dinner tmr" isn't "Review session"; "2 days from now" is a date). With no posting date on a 4+ list the relative
+# rows wait (owner's rule, "Accuracy: relative dates on a list wait").
+=== Relative days under a week-number line: each line its own event
+now: Sun Dec 6 2026 6:30 PM
+text:
+week 3 friday review session
+dinner tmr
+dinner 2 days from now
+dinner in 3 days
+dinner in a week
+expect:
+events: 5
+questions: week
+unknown: 1, 2, 3, 4, 5
+best: Review session | * | -
+event 2: Dinner | * | -
+event 3: Dinner | * | -
+event 4: Dinner | * | -
+event 5: Dinner | * | -

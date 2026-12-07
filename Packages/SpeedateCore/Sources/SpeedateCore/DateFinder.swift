@@ -8,6 +8,8 @@ public struct DateHit: Equatable, Sendable {
     /// Length of an explicit range like "3-4pm"; 0 when none was given.
     public var duration: TimeInterval
     public var hasTime: Bool
+    /// A clock time in the text, rather than a meal-time default or a vague word like "tonight".
+    var hasClockTime: Bool = false
     public var hasDay: Bool
     public var confidence: Confidence
     /// A clock hour with no explicit AM/PM, rather than a general date or duration guess.
@@ -65,6 +67,8 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
     enum DayKind: Equatable {
         case absolute(year: Int?, month: Int, day: Int, namedWeekday: Int?)
         case relative(days: Int)
+        /// A counted day ("in 3 days", "a week from now"), with no meal-time default.
+        case offset(days: Int)
         /// "tomorrow"/"tmr": after midnight (before 4 AM) people usually mean later today.
         case tomorrow
         case weekday(Int, next: Bool)
@@ -115,7 +119,8 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
     private static let dayFirst = Patterns.regex(#"(?:\b(\#(wd))\.?,?\s+)?(?<![\d/:.-])\b(\d{1,2})(?:st|nd|rd|th)?(?:\s+(?:of\s+)?|-)(\#(mon))\b\.?(?:(?:,?\s+|-)((?:19|20)\d{2})\b)?"#)
     private static let nextWeek = Patterns.regex(#"\bnext\s+week\b"#)
     private static let inN = Patterns.regex(#"\bin\s+(\d{1,2}|\#(numberWords))\s+(days?|weeks?)\b"#)
-    private static let relativeWord = Patterns.regex(#"\b(today|tonight|tomorrow|yesterday)\b"#)
+    private static let fromNow = Patterns.regex(#"\b(\d{1,2}|\#(numberWords))\s+(days?|weeks?)\s+from\s+now\b"#)
+    private static let relativeWord = Patterns.regex(#"\b(today|tonight|tomorrow|tmrw|tmrow|tmr|tmw|yesterday)\b"#)
     private static let weekday = Patterns.regex(#"\b(?:(this|next|coming)\s+)?(\#(wd))\b\.?"#)
     /// "Friday of week 3", "Wed in week 5", "Friday, week 3".
     private static let weekOfWeekday = Patterns.regex(#"\b(\#(wd))\b\.?(?:\s+(?:of|in)|,)\s+(?:week|wk)\.?\s*(\d{1,2})\b"#)
@@ -318,12 +323,12 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         for m in nextWeek.allMatches(in: text) where free(m.range) {
             found.append(DayMatch(range: m.range, kind: .nextWeek))
         }
-        for m in inN.allMatches(in: text) where free(m.range) {
+        for m in (inN.allMatches(in: text) + fromNow.allMatches(in: text)) where free(m.range) {
             let raw = text.substring(m.range(at: 1)).lowercased()
             let n = Int(raw) ?? ["a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
                                  "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10][raw] ?? 1
             let unit = text.substring(m.range(at: 2)).lowercased()
-            found.append(DayMatch(range: m.range, kind: .relative(days: unit.hasPrefix("week") ? n * 7 : n)))
+            found.append(DayMatch(range: m.range, kind: .offset(days: unit.hasPrefix("week") ? n * 7 : n)))
         }
         for m in relativeWord.allMatches(in: text) where free(m.range) {
             // "Cities of Tomorrow", "Leaders of Today": a name, not a day ("Agenda for Today" still is one).
@@ -332,7 +337,7 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
                (text as NSString).substring(to: m.range.location).range(of: #"\bof\s+(?:the\s+)?$"#, options: [.regularExpression, .caseInsensitive]) != nil { continue }
             switch text.substring(m.range(at: 1)).lowercased() {
             case "today": found.append(DayMatch(range: m.range, kind: .relative(days: 0)))
-            case "tomorrow": found.append(DayMatch(range: m.range, kind: .tomorrow))
+            case "tomorrow", "tmrw", "tmrow", "tmr", "tmw": found.append(DayMatch(range: m.range, kind: .tomorrow))
             case "yesterday": found.append(DayMatch(range: m.range, kind: .relative(days: -1)))
             default:  // tonight
                 let t = TimeMatch(range: m.range, hour: 19, minute: 0, end: nil, confidence: .guess, vague: true, removeFromTitle: true)
@@ -648,7 +653,15 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
                 ?? unused.lastIndex(where: { NSMaxRange($0.range) <= day.range.location && $0.range.location >= prevDayEnd }) {
                 time = unused.remove(at: j)
             }
-            if time == nil { time = day.impliedTime ?? (i == 0 ? vague.first : nil) }
+            if time == nil {
+                switch day.kind {
+                case .offset:
+                    // A stated part of the day still counts ("in 3 days in the morning"); a meal is only the title.
+                    time = i == 0 ? vague.first(where: \.removeFromTitle) : nil
+                default:
+                    time = day.impliedTime ?? (i == 0 ? vague.first : nil)
+                }
+            }
 
             guard let (date, dayConfidence) = resolve(day.kind, time: time, now: now, calendar: calendar) else { continue }
             var hit = makeHit(day: date, dayRange: day.keepInTitle ? nil : day.range, dayConfidence: dayConfidence, time: time, calendar: calendar)
@@ -719,7 +732,7 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         }
         let confidence: Confidence = (dayConfidence == .guess || time.confidence == .guess || endIsTypo) ? .guess : .confident
         return DateHit(ranges: ranges.isEmpty ? [time.range] : ranges, start: start, duration: duration,
-                       hasTime: true, hasDay: true, confidence: confidence,
+                       hasTime: true, hasClockTime: !time.vague, hasDay: true, confidence: confidence,
                        amPMGuessed: time.confidence == .guess && !time.vague)
     }
 
@@ -744,6 +757,9 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
         switch kind {
         case .relative(let days):
             return (add(days), .confident)
+
+        case .offset(let days):
+            return (add(days), .guess)
 
         case .tomorrow:
             // Between 12:00 and 4:00 AM you haven't slept yet: "tomorrow" is later today, as a guess.
@@ -837,7 +853,7 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
                                               time: nil, now: now, calendar: calendar) else { return nil }
             if Patterns.explicitTime.matches(in: phrase), let h = c.hour, let mi = c.minute,
                let timed = calendar.date(bySettingHour: h, minute: mi, second: 0, of: start) {
-                return DateHit(ranges: [m.range], start: timed, duration: max(0, m.duration), hasTime: true, hasDay: true, confidence: conf)
+                return DateHit(ranges: [m.range], start: timed, duration: max(0, m.duration), hasTime: true, hasClockTime: true, hasDay: true, confidence: conf)
             }
             return DateHit(ranges: [m.range], start: start, duration: 0, hasTime: false, hasDay: true, confidence: conf)
         }

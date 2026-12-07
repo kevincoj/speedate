@@ -219,6 +219,7 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                                          isListItem: isList, listHeading: block.heading?.clean) }
             }
             let timed = found.map { $0.contains(where: \.hasTime) }
+            let clockTimed = found.map { $0.contains(where: \.hasClockTime) }
             var out: [Block] = []
             var pending: [Row] = []  // lines that aren't part of a list stay together
             func flush() {
@@ -230,7 +231,8 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
                 var j = i
                 while j < block.rows.count, hasDay[j] { j += 1 }
                 let run = i..<j
-                let consistent = run.allSatisfy { timed[$0] } || !run.contains { timed[$0] }
+                // A meal-time default ("dinner tomorrow") doesn't join otherwise untimed rows to their neighbours.
+                let consistent = run.allSatisfy { timed[$0] } || !run.contains { timed[$0] } || !run.contains { clockTimed[$0] }
                 if run.count >= 2 && consistent {
                     // The list's heading: a heading-like line just above it ("Exact times and rules of exams"), or a big one.
                     let above = pending.last.flatMap { Self.isHeadingLike($0.clean) ? $0.clean : nil } ?? block.heading?.clean

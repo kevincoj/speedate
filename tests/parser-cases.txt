@@ -20,6 +20,11 @@
 # Rule: every bug that gets reported is added here first, then fixed.
 
 ## strict
+# Relative days under a week-number line (2026-12-06): each phrase keeps its own title and relative date.
+dinner 2 days from now                  | Dinner                 | all-day Wed Dec 2 (guess)            | -
+lunch 3 days from now at noon           | Lunch                  | Thu Dec 3 12:00 PM–1:00 PM (guess)   | -
+dinner in a week                        | Dinner                 | all-day Mon Dec 7 (guess)            | -
+dinner tmr                              | Dinner                 | Tue Dec 1 7:00 PM–8:00 PM (guess)    | -
 # Mixed bare ranges keep their times but require AM/PM review; explicit meridiems stay sure.
 workshop thu 9-18 | Workshop | Thu Dec 3 9:00 AM–6:00 PM (guess) | -
 workshop thu 9am-6pm | Workshop | Thu Dec 3 9:00 AM–6:00 PM (sure) | -
