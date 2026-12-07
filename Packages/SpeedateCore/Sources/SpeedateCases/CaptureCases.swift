@@ -7,6 +7,7 @@ import SpeedateCore
 ///
 ///     === BBQ paragraph
 ///     now: Tue Dec 1 2026 10:00 AM
+///     wrap: cells                    ← optional: " / " stacks lines inside " | " table cells only
 ///     text:
 ///     [28] BIG TITLE LINE            ← [n] sets the line height (default 16)
 ///     A normal line
@@ -29,6 +30,7 @@ public enum CaptureCases {
         public var text: [String]
         public var expect: [String]
         public var style: String = ""
+        public var wrapCells: Bool = false
     }
 
     public struct Result {
@@ -77,6 +79,12 @@ public enum CaptureCases {
                     throw NSError(domain: "CaptureCases", code: 1, userInfo: [NSLocalizedDescriptionKey: "Line \(i + 1): unknown capture style “\(style)”"])
                 }
                 current!.style = style
+            } else if section.isEmpty, t.hasPrefix("wrap:") {
+                let wrap = t.dropFirst(5).trimmingCharacters(in: .whitespaces)
+                guard wrap == "cells" else {
+                    throw NSError(domain: "CaptureCases", code: 1, userInfo: [NSLocalizedDescriptionKey: "Line \(i + 1): unknown capture wrapping “\(wrap)”"])
+                }
+                current!.wrapCells = true
             } else if t == "text:" {
                 section = "text"
             } else if t == "expect:" {
@@ -96,7 +104,9 @@ public enum CaptureCases {
     }
 
     /// Lays the text out like a screenshot: lines top to bottom, cells left to right, blank lines as gaps.
-    public static func layout(_ text: [String]) -> [OCRLine] {
+    /// With `wrapCells`, " / " in a table cell means a line break at 1.25× line spacing;
+    /// shorter cells are vertically centred within the row, as in a web table.
+    public static func layout(_ text: [String], wrapCells: Bool = false) -> [OCRLine] {
         var lines: [OCRLine] = []
         var y = 20.0
         for raw in text {
@@ -107,18 +117,28 @@ public enum CaptureCases {
                 height = h
                 s = s[s.index(after: close)...].trimmingCharacters(in: .whitespaces)
             }
+            let cells = s.components(separatedBy: " | ").map { cell in
+                wrapCells && s.contains(" | ") ? cell.components(separatedBy: " / ") : [cell]
+            }
+            let pitch = height * 1.25
+            let rowHeight = height + Double((cells.map(\.count).max() ?? 1) - 1) * pitch
             var x = 20.0
-            for cell in s.components(separatedBy: " | ") {
-                let w = Double(cell.count) * height * 0.5
-                lines.append(OCRLine(text: cell, x: x, y: y, width: w, height: height))
+            for cell in cells {
+                let cellHeight = height + Double(cell.count - 1) * pitch
+                let top = y + (rowHeight - cellHeight) / 2
+                let w = cell.map { Double($0.count) * height * 0.5 }.max() ?? 0
+                for (index, text) in cell.enumerated() {
+                    lines.append(OCRLine(text: text, x: x, y: top + Double(index) * pitch,
+                                         width: Double(text.count) * height * 0.5, height: height))
+                }
                 x += max(w + 40, 180)
             }
-            y += height + 4
+            y += rowHeight + 4
         }
         return lines
     }
 
-    public static func run(_ cases: [Case], read: (Case) -> [OCRLine] = { layout($0.text) }) -> [Result] {
+    public static func run(_ cases: [Case], read: (Case) -> [OCRLine] = { layout($0.text, wrapCells: $0.wrapCells) }) -> [Result] {
         let extractor = CaptureExtractor()
         return cases.map { c in
             let result = extractor.extract(read(c), now: c.now, calendar: CaseTable.calendar)

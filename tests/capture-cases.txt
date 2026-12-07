@@ -918,6 +918,43 @@ event 1: Linguistics 20 Final Exam | Tue Mar 16 2027 8:00 AM–11:00 AM | - | -
 event 2: Linguistics 20 Lec 1 | Tue Jan 5 2027 9:30 AM–10:45 AM | Knudsen 1220 | weekly Tue Thu until Thu Mar 11 2027 (guess)
 event 3: Linguistics 20 Dis 1B | Wed Jan 6 2027 3:00 PM–3:50 PM | Knudsen 4134 | weekly Wed until Wed Mar 10 2027 (guess)
 
+# Wrapped-cell stand-in: only this case enables " / " as a line break inside table cells.
+=== Study list: wrapped Location cells stay with their centred row
+wrap: cells
+now: Thu Dec 3 2026 10:00 AM
+text:
+[20] Cloud Studies
+[20] 71 - Patterns of Clouds
+Grade Type: Letter Grade
+Final Exam: Tuesday March 16, 2027 8am-11am
+Check back on 02/22/2027 (Monday of 8th week) for final exam location
+
+Section | Status | Waitlist Status | Days | Time | Location | Units | Instructor
+Lec 1 | Enrolled | Not Applicable | MW | 5pm-6:50pm | Pine Science / 4100B | 5.0 | Lin, R.
+Dis 1B | Enrolled | Not Applicable | F | 10am-10:50am | Cedar Hall 215 | 0.0 | Vale, T.
+
+[20] Lantern Arts
+[20] 42 - Light and Form
+Grade Type: Letter Grade
+Final Exam: Friday March 19, 2027 11:30am-2:30pm
+Check back on 02/22/2027 (Monday of 8th week) for final exam location
+
+Section | Status | Waitlist Status | Days | Time | Location | Units | Instructor
+Lec 2 | Enrolled | Not Applicable | TR | 9am-10:15am | Willow Hall 302 | 4.0 | Reed, N.
+Dis 2B | Enrolled | Not Applicable | T | 11am-11:50am | Harbor Life Sciences / Building 2210 | 0.0 | Moss, J.
+expect:
+events: 6
+repeating: 4
+questions: none
+unknown:
+unticked:
+event 1: Cloud Studies 71 Final Exam | Tue Mar 16 2027 8:00 AM–11:00 AM | - | -
+event 2: Cloud Studies 71 Lec 1 | Mon Jan 4 2027 5:00 PM–6:50 PM | Pine Science 4100B | weekly Mon Wed until Wed Mar 10 2027 (guess)
+event 3: Cloud Studies 71 Dis 1B | Fri Jan 8 2027 10:00 AM–10:50 AM | Cedar Hall 215 | weekly Fri until Fri Mar 12 2027 (guess)
+event 4: Lantern Arts 42 Final Exam | Fri Mar 19 2027 11:30 AM–2:30 PM | - | -
+event 5: Lantern Arts 42 Lec 2 | Tue Jan 5 2027 9:00 AM–10:15 AM | Willow Hall 302 | weekly Tue Thu until Thu Mar 11 2027 (guess)
+event 6: Lantern Arts 42 Dis 2B | Tue Jan 5 2027 11:00 AM–11:50 AM | Harbor Life Sciences Building 2210 | weekly Tue until Tue Mar 9 2027 (guess)
+
 # ── Review 2026-12-03 (second): exam titles take only a real course name; wrapped cells don't swallow chats or emails ──
 === Review: a "Page 2 of 3" toolbar above an exam list isn't a course name
 now: Tue Dec 1 2026 10:00 AM

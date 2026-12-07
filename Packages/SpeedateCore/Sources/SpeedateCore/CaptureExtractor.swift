@@ -659,16 +659,53 @@ public final class CaptureExtractor: @unchecked Sendable {  // only constants af
     static func rows(from lines: [OCRLine]) -> [Row] {
         var rows: [[OCRLine]] = []
         for line in lines.sorted(by: { $0.y < $1.y }) {
-            if let i = rows.firstIndex(where: { row in
-                row.contains { other in
+            let matching = rows.indices.filter { i in
+                rows[i].contains { other in
                     let overlap = min(line.maxY, other.maxY) - max(line.y, other.y)
                     return overlap >= 0.5 * min(line.height, other.height)
                 }
-            }) {
+            }
+            if let i = matching.first {
                 rows[i].append(line)
+                // A wrapped cell can start a group above the centred cells. A later cell may overlap both
+                // groups: join all of them so the time and the section cannot remain in separate rows.
+                for j in matching.dropFirst().reversed() {
+                    rows[i].append(contentsOf: rows[j])
+                    rows.remove(at: j)
+                }
             } else {
                 rows.append([line])
             }
+        }
+        // At web-table line spacing neither half of a wrapped cell may overlap half of the centred cells.
+        // Two aligned, nearby lines straddling a table row still form one later-column cell in that row.
+        var pair = 0
+        while pair < rows.count {
+            if rows[pair].count == 1 {
+                let top = rows[pair][0]
+                if let bottomIndex = rows.indices.first(where: { i in
+                    guard i > pair, rows[i].count == 1 else { return false }
+                    let bottom = rows[i][0]
+                    let gap = bottom.y - top.maxY
+                    return abs(bottom.x - top.x) < 8 && gap >= -4 && gap <= 0.5 * min(top.height, bottom.height)
+                }) {
+                    let bottom = rows[bottomIndex][0]
+                    let centre = (top.y + bottom.maxY) / 2
+                    if let table = rows.indices.first(where: { i in
+                        rows[i].count >= 2 && top.x > (rows[i].map(\.x).min() ?? top.x)
+                            && abs(Self.median(rows[i].map { $0.y + $0.height / 2 }) - centre) < 0.5 * min(top.height, bottom.height)
+                            && [top, bottom].allSatisfy { part in
+                                rows[i].contains { min($0.maxY, part.maxY) - max($0.y, part.y) > 2 }
+                            }
+                    }) {
+                        rows[table] += [top, bottom]
+                        rows.remove(at: bottomIndex)
+                        rows.remove(at: pair)
+                        continue
+                    }
+                }
+            }
+            pair += 1
         }
         // A table cell that wraps onto a line of its own ("Science Learning" over "Center 1020"): a one-line row
         // right next to a table row's cell at the same x joins that row (paragraph lines never join each other).

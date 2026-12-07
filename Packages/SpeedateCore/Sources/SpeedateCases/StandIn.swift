@@ -11,7 +11,7 @@ public enum StandIn {
 
     public static func render(_ c: CaptureCases.Case) -> CGImage {
         if c.style == "terminal" { return renderTerminal(c) }
-        let lines = CaptureCases.layout(c.text)
+        let lines = CaptureCases.layout(c.text, wrapCells: c.wrapCells)
         let width = max(480, (lines.map { $0.x + $0.width }.max() ?? 0) + 60)
         let height = max(160, (lines.map(\.maxYForDrawing).max() ?? 0) + 40)
         let ctx = CGContext(data: nil, width: Int(width * scale), height: Int(height * scale), bitsPerComponent: 8, bytesPerRow: 0,

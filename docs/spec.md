@@ -19,6 +19,7 @@ A shortcut is refused, with the reason shown next to its recorder, when it has n
 1. **OCR with layout:** Vision text recognition. Keep each line's text and bounding box. Pre-warm the request at launch. Compare fast vs. accurate recognition on the test set and pick the fastest one that's accurate enough.
    - Accurate reading retries captures whose median equivalent text height (twice the width per character) is under 16 px at 3× with high-quality scaling, uses that reading for day-cell repair, then returns positions in the original image's pixels; normal-size captures keep one read.
 2. **Group into blocks:** consecutive lines with small vertical gaps form one block, and a large gap starts a new one. Table rows, paragraphs and flyer sections each become their own block. Every date belongs to its block.
+   - A table cell wrapped across two lines stays with the vertically centred cells beside it, keeping both location lines, the row's days and time, and its title together without extra events.
 3. **Find dates** (also day-month forms "29-Oct", "Nov-12", "29-Oct-2026", "Thu 29-Oct"; the date wins over a weekday, a mismatch is a guess): `NSDataDetector` (date type) over each block, keeping text ranges.
    - **Merge fragments:** a date-only match and a time-only match in the same block become one event ("Saturday, Dec 6" + "from 12–3pm").
    - **Reference date ("written at"):** relative words (*today, tomorrow, tmr, Friday, this weekend, in 2 days, next week*) and year-less dates are read relative to **when the text was written**, not when it's captured.
