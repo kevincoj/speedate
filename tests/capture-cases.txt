@@ -3,6 +3,7 @@
 #
 # text:   one screen line per line · [24] sets the line height (bigger = larger text, default 16)
 #         " | " splits table cells on one row · a blank line is a gap between blocks
+# style: terminal (before text:) draws Menlo 10 px, grey on near-black, at 1× with 11.8 px line pitch and 4 px margins
 # expect: events: N · past: N · best: Title | when | place · event N: Title | when | place
 #         reference: <part of the timestamp it was read from> or none · undated: Title · no text
 #         notes: <text the best event's (or undated popup's) notes must contain> (everything captured is kept)
@@ -2482,6 +2483,24 @@ expect:
 event 2: CS 101 Problem set 3 | deadline all-day Tue Jan 19 2027 (guess) | - | -
 
 # Accuracy step 3: GuessReviewTests checks AM/PM markers on rows 1 and 4 only, using this case's text.
+=== Small text: five dated lines keep spaces and AM/PM confidence
+style: terminal
+now: Mon Jan 4 2027 10:00 AM
+text:
+[10] Review session Mon Jan 11 2027 at 7
+[10] Art talk Tue Jan 12 2027 at 7pm
+[10] Film screening Wed Jan 13 2027 at 19:00
+[10] Workshop Thu Jan 14 2027 9–10
+[10] Study group Fri Jan 15 2027 9–10am
+expect:
+events: 5
+questions: none
+best: Review session | Mon Jan 11 2027 7:00 PM–8:00 PM (guess) | - | -
+event 2: Art talk | Tue Jan 12 2027 7:00 PM–8:00 PM (sure) | - | -
+event 3: Film screening | Wed Jan 13 2027 7:00 PM–8:00 PM (sure) | - | -
+event 4: Workshop | Thu Jan 14 2027 9:00 AM–10:00 AM (guess) | - | -
+event 5: Study group | Fri Jan 15 2027 9:00 AM–10:00 AM (sure) | - | -
+
 === Guess review: only ambiguous hours get an AM/PM marker
 now: Mon Jan 4 2027 10:00 AM
 text:

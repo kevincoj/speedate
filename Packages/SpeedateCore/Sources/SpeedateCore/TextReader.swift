@@ -13,6 +13,32 @@ public enum TextReader {
 
     /// Lines of text with their positions (pixels, origin at the top left).
     public static func read(_ image: CGImage, level: Level = defaultLevel) throws -> [OCRLine] {
+        let lines = try recognize(image, level: level)
+        guard level == .accurate else { return lines }
+
+        // Box heights vary with the letters. Approximate text height as twice the average character width.
+        let heights = lines.filter { !$0.text.isEmpty && $0.width > 0 }
+            .map { 2 * $0.width / Double($0.text.count) }.sorted()
+        if !heights.isEmpty, heights[heights.count / 2] < 16, let enlarged = enlarged(image) {
+            let reread = try recognize(enlarged, level: level)
+            // Day-cell crops must use the same image and coordinates as the reading we keep.
+            return DayCells.fill(reread, image: enlarged).map {
+                OCRLine(text: $0.text, x: $0.x / 3, y: $0.y / 3, width: $0.width / 3, height: $0.height / 3)
+            }
+        }
+        return DayCells.fill(lines, image: image)
+    }
+
+    private static func enlarged(_ image: CGImage) -> CGImage? {
+        guard let ctx = CGContext(data: nil, width: image.width * 3, height: image.height * 3,
+                                  bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width * 3, height: image.height * 3))
+        return ctx.makeImage()
+    }
+
+    private static func recognize(_ image: CGImage, level: Level) throws -> [OCRLine] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = level == .fast ? .fast : .accurate
         request.usesLanguageCorrection = level == .accurate
@@ -25,7 +51,7 @@ public enum TextReader {
             let box = obs.boundingBox  // normalized, origin at the bottom left
             return OCRLine(text: text, x: box.minX * w, y: (1 - box.maxY) * h, width: box.width * w, height: box.height * h)
         }
-        return level == .accurate ? DayCells.fill(lines, image: image) : lines
+        return lines
     }
 
     /// What the app does with a capture: load the image, then delete the file at once (the image is never kept).

@@ -10,6 +10,7 @@ public enum StandIn {
     public static let scale = 2.0
 
     public static func render(_ c: CaptureCases.Case) -> CGImage {
+        if c.style == "terminal" { return renderTerminal(c) }
         let lines = CaptureCases.layout(c.text)
         let width = max(480, (lines.map { $0.x + $0.width }.max() ?? 0) + 60)
         let height = max(160, (lines.map(\.maxYForDrawing).max() ?? 0) + 40)
@@ -28,6 +29,35 @@ public enum StandIn {
             // CoreGraphics counts from the bottom; the layout counts from the top.
             ctx.textPosition = CGPoint(x: line.x * scale, y: (height - line.y - line.height * 0.8) * scale)
             CTLineDraw(ctLine, ctx)
+        }
+        return ctx.makeImage()!
+    }
+
+    /// A small terminal at native 1× resolution, with no Retina enlargement.
+    private static func renderTerminal(_ c: CaptureCases.Case) -> CGImage {
+        let font = CTFontCreateWithName("Menlo" as CFString, 10, nil)
+        let foreground = CGColor(gray: 0.8, alpha: 1)
+        let lines = c.text.map { raw in
+            // [n] is layout metadata, never part of the screenshot's text.
+            let text = raw.replacingOccurrences(of: #"^\s*\[\d+(?:\.\d+)?\]\s*"#, with: "", options: .regularExpression)
+            return CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [
+                NSAttributedString.Key(kCTFontAttributeName as String): font,
+                NSAttributedString.Key(kCTForegroundColorAttributeName as String): foreground,
+            ]))
+        }
+        let margin = 4.0
+        let pitch = 11.8
+        let ascent = CTFontGetAscent(font)
+        let descent = CTFontGetDescent(font)
+        let width = Int(ceil(2 * margin + (lines.map { CTLineGetTypographicBounds($0, nil, nil, nil) }.max() ?? 0)))
+        let height = Int(ceil(2 * margin + Double(max(0, lines.count - 1)) * pitch + ascent + descent))
+        let ctx = CGContext(data: nil, width: max(1, width), height: max(1, height), bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.setFillColor(CGColor(gray: 0.06, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        for (index, line) in lines.enumerated() {
+            ctx.textPosition = CGPoint(x: margin, y: Double(height) - margin - ascent - Double(index) * pitch)
+            CTLineDraw(line, ctx)
         }
         return ctx.makeImage()!
     }

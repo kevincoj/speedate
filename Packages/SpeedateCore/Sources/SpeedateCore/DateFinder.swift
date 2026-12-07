@@ -465,6 +465,13 @@ public final class DateFinder: @unchecked Sendable {  // only constants after in
             let m1 = int(m, 2) ?? 0, m2 = int(m, 5) ?? 0
             let p1 = mer(m, 3), p2 = mer(m, 6)
             if isLetterMeridiem(m, 3) || isLetterMeridiem(m, 6), sectionCode(before: m.range.location) { continue }
+            // "9–18" keeps its written hours, but mixing 12-hour-looking and 24-hour hours needs review.
+            let mixedBare = p1 == nil && p2 == nil && (1...12).contains(h1) && (13...23).contains(h2)
+                && m.range(at: 2).location == NSNotFound && m.range(at: 5).location == NSNotFound
+            if mixedBare {
+                add(TimeMatch(range: m.range, hour: h1, minute: 0, end: (h2, 0), confidence: .guess, vague: false, removeFromTitle: true))
+                continue
+            }
             // Needs am/pm or a colon somewhere, so "pages 40-50" or "3-2" aren't read as times.
             guard p1 != nil || p2 != nil || m.range(at: 2).location != NSNotFound || m.range(at: 5).location != NSNotFound,
                   h1 <= 23, h2 <= 23, m1 < 60, m2 < 60 else { continue }

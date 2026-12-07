@@ -77,7 +77,9 @@ public struct Checklist: Equatable {
     private var waitingOriginals: [Int: EventDraft] = [:]
     public var waitingCount: Int { rows.filter(\.isWaiting).count }
 
-    public private(set) var rows: [Row]
+    public private(set) var rows: [Row] {
+        didSet { rememberGuessStops() }
+    }
     public private(set) var cursor: Int
     /// The row being edited, if any, and what's been typed for it.
     public private(set) var editing: Int?
@@ -90,6 +92,7 @@ public struct Checklist: Equatable {
     private var checkedGuessRows: Set<Int> = []
     private var presentedGuessRow: Int?
     private var beforeClassRows: Set<Int> = []
+    private var hadGuessStops = false
 
     /// Ticked rows with an unchecked guess about when; one Enter checks a whole row.
     public var rowsToCheck: Int { reviewApplies ? rows.indices.filter(needsGuessCheck).count : 0 }
@@ -101,7 +104,7 @@ public struct Checklist: Equatable {
     }
 
     public var guessReviewFooter: String? {
-        guard reviewApplies else { return nil }
+        guard reviewApplies, tickedCount > 0 else { return nil }
         let count = rowsToCheck
         if count == 0 { return "✓ Guesses checked · ⏎ add \(tickedCount)" }
         if let i = guessReviewRow, let description = guessDescription(ofRow: i) {
@@ -116,7 +119,11 @@ public struct Checklist: Equatable {
     }
 
     private var reviewApplies: Bool {
-        rows.count >= 5 && (!checkedGuessRows.isEmpty || rows.indices.contains(where: hasGuessStop))
+        rows.count >= 5 && hadGuessStops
+    }
+
+    private mutating func rememberGuessStops() {
+        if rows.count >= 5 && rows.indices.contains(where: hasGuessStop) { hadGuessStops = true }
     }
 
     private func needsGuessCheck(_ i: Int) -> Bool {
@@ -220,6 +227,7 @@ public struct Checklist: Equatable {
         self.now = now
         self.calendar = calendar
         isAdded = alreadyAddedIn
+        rememberGuessStops()
     }
 
     /// Where a row goes: its own calendar, else the footer's.

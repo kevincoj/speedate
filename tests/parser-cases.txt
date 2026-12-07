@@ -20,6 +20,9 @@
 # Rule: every bug that gets reported is added here first, then fixed.
 
 ## strict
+# Mixed bare ranges keep their times but require AM/PM review; explicit meridiems stay sure.
+workshop thu 9-18 | Workshop | Thu Dec 3 9:00 AM–6:00 PM (guess) | -
+workshop thu 9am-6pm | Workshop | Thu Dec 3 9:00 AM–6:00 PM (sure) | -
 dinner with sam tomorrow 6:30pm         | Dinner with sam        | Tue Dec 1 6:30 PM–7:30 PM            | *
 meeting tomorrow                        | Meeting                | all-day Tue Dec 1                    | *
 lunch tomorrow                          | Lunch                  | Tue Dec 1 12:00 PM–1:00 PM (guess)   | *

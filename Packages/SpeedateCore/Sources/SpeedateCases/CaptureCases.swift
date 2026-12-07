@@ -28,6 +28,7 @@ public enum CaptureCases {
         public var now: Date
         public var text: [String]
         public var expect: [String]
+        public var style: String = ""
     }
 
     public struct Result {
@@ -70,6 +71,12 @@ public enum CaptureCases {
                     throw NSError(domain: "CaptureCases", code: 1, userInfo: [NSLocalizedDescriptionKey: "Line \(i + 1): can't read “\(stamp)”"])
                 }
                 current!.now = d
+            } else if section.isEmpty, t.hasPrefix("style:") {
+                let style = t.dropFirst(6).trimmingCharacters(in: .whitespaces)
+                guard style == "terminal" else {
+                    throw NSError(domain: "CaptureCases", code: 1, userInfo: [NSLocalizedDescriptionKey: "Line \(i + 1): unknown capture style “\(style)”"])
+                }
+                current!.style = style
             } else if t == "text:" {
                 section = "text"
             } else if t == "expect:" {

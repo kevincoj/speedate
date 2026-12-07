@@ -17,6 +17,7 @@ A shortcut is refused, with the reason shown next to its recorder, when it has n
 
 ## Extraction pipeline (no AI)
 1. **OCR with layout:** Vision text recognition. Keep each line's text and bounding box. Pre-warm the request at launch. Compare fast vs. accurate recognition on the test set and pick the fastest one that's accurate enough.
+   - Accurate reading retries captures whose median equivalent text height (twice the width per character) is under 16 px at 3× with high-quality scaling, uses that reading for day-cell repair, then returns positions in the original image's pixels; normal-size captures keep one read.
 2. **Group into blocks:** consecutive lines with small vertical gaps form one block, and a large gap starts a new one. Table rows, paragraphs and flyer sections each become their own block. Every date belongs to its block.
 3. **Find dates** (also day-month forms "29-Oct", "Nov-12", "29-Oct-2026", "Thu 29-Oct"; the date wins over a weekday, a mismatch is a guess): `NSDataDetector` (date type) over each block, keeping text ranges.
    - **Merge fragments:** a date-only match and a time-only match in the same block become one event ("Saturday, Dec 6" + "from 12–3pm").
@@ -44,6 +45,7 @@ A shortcut is refused, with the reason shown next to its recorder, when it has n
 
 ## Quick-add parsing
 The same pipeline, minus OCR and blocks. The typed text is one block. The date phrase is removed from the title, location patterns are extracted, and what's left is the title.
+Bare mixed ranges such as “9–18” (start 1–12, end 13–23, no minutes or AM/PM) keep their written hours and mark AM/PM guessed; explicit “9am–6pm” stays sure.
 
 ## Popup
 - Field states: **confident** = normal text, **guess** = filled and pre-selected, **unknown** = empty with a placeholder. The cursor starts in the first guess or empty field.
@@ -51,6 +53,7 @@ The same pipeline, minus OCR and blocks. The typed text is one block. The date p
 - Checklist rows: checkbox · date/time · title (· place). Typing on a row opens a box under it, read like quick-add as you type (a last word that's only the start of a date word, like "f" for "fri", waits for the whole word or a 150 ms pause): a date, time or place alone changes just that (a day keeps the time, a time keeps the day, the length is kept); title words replace the title. Enter finishes and stays; Tab / ⇧Tab save and open the next / previous row's box (empty; at the ends they just close it); Esc undoes that edit. Outside a box, Tab / ⇧Tab move like ↓ / ↑. Footer: "type to edit · Tab next · Space tick · ⏎ add N · ⌘⏎ add all M · ⌘A tick all · ⌘E full edit · Esc cancel". ⇧⌘E while a list with changes is open brings it back ("⇧⌘E again for a new capture"); a second ⇧⌘E discards it and captures. Clicking the highlighted row's title opens the box with the title in it. ⌘E opens the row in the full popup. ⌘A ticks all (not already-added rows) or unticks all. With changes made, the first Esc says "Esc again to discard changes" (for 2 s), and clicking away keeps the list open.
 - Keys: Enter = save · Tab/⇧Tab = move between fields · Esc = cancel · ↑/↓ = move between rows · Space = check/uncheck · ⌘Enter = add all.
 - In capture checklists of 5 or more rows, Enter first visits each ticked row with a guess about AM/PM, the repeat end, or an all-day “before class” fallback. The footer starts “⚠ N to check · ⏎ check them”; on a guess, Enter checks the whole row and moves to the next, and typing a fix to its guessed part checks it too. While visiting: “⏎ looks right · type to fix · ⌘⏎ add now without checking · Esc cancel”. After “✓ Guesses checked · ⏎ add N”, Enter adds. Unticked and waiting rows are skipped; ⌘Enter adds immediately without checking. Checking alone isn't an edit. Small lists and quick-add keep their existing keys.
+  - Review footers appear only if the list has had a review stop since opening and has at least one ticked, addable row; otherwise it uses the usual footer, never “add 0”.
 - Appears near the selection or at screen center, above all windows, focused immediately. A capture whose read takes over 250 ms shows a small "Reading…" tag (spinner) where the drag ended, then the popup, list or bubble in its place; Esc or a click elsewhere while reading cancels.
 
 ## Saving

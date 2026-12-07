@@ -207,6 +207,8 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 
 ## Where we left off
 
+- 2026-12-06 late: owner's hand test of step 3 found inconsistent results from a tiny terminal capture (1×, ~10 px lines: the reader dropped spaces). Fixed: small text is re-read enlarged 3× (private screenshots median 0.16 → 0.24 s, slowest 0.9 → 1.5 s); "9–18"-style ranges are AM/PM guesses; the review footer appears only when the list had something to check. Waiting for the owner to retry step 3.
+
 - 2026-12-06 evening: portfolio updated (new demo and pictures, made-up examples in the notes) and its history cleaned the same way (force-pushed with the owner's OK; old demo media replaced, local backups deleted). Privacy policy published (History). Step 3 (guess review) built via /delegate: owner approved the tests (footer counts rows: "⚠ 2 to check"); waiting for the owner's hand test.
 
 - 2026-12-06 later: cleaned history force-pushed (owner's OK; no private text, real exam dates, real section label or real deadline left in any version; syllabi 07/08/16/24/30 pictures edited, course codes kept as the owner allowed); backup and the old Codex branch deleted. README demo now the new 3-scene recording; step strips and social preview remade (docs/). Waiting for the owner: push these, upload docs/social-preview.png in GitHub Settings → Social preview, portfolio copies, privacy policy. Apple Calendar check run 2026-12-06: all 19 passed, throwaway calendar removed.
