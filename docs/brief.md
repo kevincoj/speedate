@@ -207,7 +207,7 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 
 ## Where we left off
 
-- 2026-12-07: owner confirmed steps 1, 2 and 4 work ("everything worked well"): milestone 7 (accuracy over speed) done. Still open: re-capture of the junk-row screenshot.
+- 2026-12-07: owner confirmed steps 1, 2 and 4 work ("everything worked well"): milestone 7 (accuracy over speed) done. The junk-row re-capture was dropped by the owner (not needed).
 
 - 2026-12-07: meal times back for counted relative days; study-list rows with a room wrapped onto two lines now stay whole (owner's page passes fully, also in partial drags). Owner: "seems to work well". Pushed.
 
