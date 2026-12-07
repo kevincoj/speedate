@@ -207,6 +207,8 @@ Open `Speedate.xcodeproj` in Xcode and press ⌘R (signed with the Personal Team
 
 ## Where we left off
 
+- 2026-12-07: meal times back for counted relative days; study-list rows with a room wrapped onto two lines now stay whole (owner's page passes fully, also in partial drags). Owner: "seems to work well". Pushed.
+
 - 2026-12-06 late night: owner's bug (week-number line + relative dinners) fixed; relative dates on a 4+ list now ask one question, "Relative dates count from" (today filled in; owner's design, replaces typing a day on each row); ⌘A in a question box selects its text. Owner hand-tested: "looks good". Pushed.
 
 - 2026-12-06 night: owner retried step 3 with the five-line capture: "works fine". Step 3 done.
